@@ -57,7 +57,7 @@ impl ContainerPackage {
                 manifest.len() as u64 <= MAX_MANIFEST,
                 "package manifest exceeds 1 MiB"
             );
-            let checksum = format!("{:x}", Sha256::digest(&manifest));
+            let checksum = hex::encode(Sha256::digest(&manifest));
             archive.append_data(
                 &mut member_header(manifest.len() as u64),
                 MANIFEST,
@@ -99,7 +99,7 @@ impl ContainerPackage {
         let mut expected = [0; 64];
         checksum.read_exact(&mut expected)?;
         ensure!(
-            expected.as_slice() == format!("{:x}", Sha256::digest(&bytes)).as_bytes(),
+            expected.as_slice() == hex::encode(Sha256::digest(&bytes)).as_bytes(),
             "package manifest SHA-256 mismatch"
         );
         ensure!(
@@ -197,7 +197,7 @@ impl<W> HashWriter<W> {
     }
 
     fn digest(self) -> String {
-        format!("{:x}", self.hash.finalize())
+        hex::encode(self.hash.finalize())
     }
 }
 

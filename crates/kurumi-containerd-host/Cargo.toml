@@ -18,6 +18,7 @@ kurumi-containerd-error = { workspace = true, features = ["runtime"] }
 kurumi-containerd-helper.workspace = true
 fs2.workspace = true
 flate2.workspace = true
+hex.workspace = true
 libc.workspace = true
 mio.workspace = true
 procfs.workspace = true

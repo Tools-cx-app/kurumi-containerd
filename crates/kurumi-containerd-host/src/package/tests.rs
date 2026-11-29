@@ -7,6 +7,21 @@ use serde_json::json;
 use super::*;
 use crate::rootfs::Rootfs;
 
+#[test]
+fn package_digests_match_sha256_vectors() {
+    assert_eq!(
+        HashWriter::new(io::sink()).digest(),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    let mut writer = HashWriter::new(io::sink());
+    writer.write_all(b"a").unwrap();
+    writer.write_all(b"bc").unwrap();
+    assert_eq!(
+        writer.digest(),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+}
+
 fn package(directory: &Path) -> PathBuf {
     let root = directory.join("source");
     fs::create_dir_all(root.join("sbin")).unwrap();
