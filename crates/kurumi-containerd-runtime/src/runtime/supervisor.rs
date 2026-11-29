@@ -6,13 +6,16 @@ use std::{fs::File, io, os::fd::AsFd};
 use std::time::{Duration, Instant};
 
 use kurumi_containerd_helper::{
-    process::{WaitStatus, dup_stdio, is_interrupted, read, waitpid},
-    signal::{Signal, SignalActionFlags, SignalHandler, set_signal_handler},
+    process::{WaitStatus, dup_stdio, is_interrupted, read, waitpid, write},
+    signal::{Signal, SignalActionFlags, SignalHandler, SignalNumber, set_signal_handler},
 };
 #[cfg(feature = "servicectl")]
 use kurumi_containerd_helper::terminal::{PollEvents, poll};
 
-use crate::{Result, error::ErrorContext as _};
+use crate::{
+    Result,
+    error::{ErrorContext as _, bail, ensure},
+};
 #[cfg(feature = "servicectl")]
 use crate::host::{
     cgroup::{Cgroup, terminate_cgroup},
@@ -91,6 +94,59 @@ fn reap_children(main_pid: i32, main_status: &mut Option<WaitStatus>) -> Result<
 
 pub(super) fn is_reboot_status(status: WaitStatus) -> bool {
     matches!(status, WaitStatus::Signaled(_, signal, _) if signal == Signal::Hangup.into())
+}
+
+/// Reports the init status separately from the worker's shell-style exit code.
+pub(super) fn write_generation_status(fd: &impl AsFd, status: WaitStatus) -> Result<()> {
+    let (kind, value) = match status {
+        WaitStatus::Exited(_, code) => (b'E', code),
+        WaitStatus::Signaled(_, signal, false) => (b'S', signal.raw()),
+        WaitStatus::Signaled(_, signal, true) => (b'C', signal.raw()),
+        status => bail!("unexpected init status: {status:?}"),
+    };
+    let mut payload = [kind; 5];
+    payload[1..].copy_from_slice(&value.to_ne_bytes());
+    let length = loop {
+        match write(fd, &payload) {
+            Err(error) if is_interrupted(&error) => {}
+            result => break result.context("failed to report init status")?,
+        }
+    };
+    ensure!(length == payload.len(), "incomplete init status report");
+    Ok(())
+}
+
+/// Restores init's terminal status only when the worker completed its report.
+pub(super) fn read_generation_status(
+    fd: &impl AsFd,
+    init_pid: i32,
+    worker_status: WaitStatus,
+) -> Result<WaitStatus> {
+    let mut payload = [0_u8; 5];
+    let mut received = 0;
+    while received < payload.len() {
+        let length =
+            read_retry(fd, &mut payload[received..]).context("failed to read generation result")?;
+        ensure!(
+            length != 0,
+            "generation worker exited without a verified init result"
+        );
+        received += length;
+    }
+    let value = i32::from_ne_bytes(payload[1..].try_into().expect("four-byte status value"));
+    let status = match payload[0] {
+        b'E' if (0..=255).contains(&value) => WaitStatus::Exited(init_pid, value),
+        b'S' | b'C' if value > 0 => {
+            let signal = SignalNumber::new(value).context("invalid init signal number")?;
+            WaitStatus::Signaled(init_pid, signal, payload[0] == b'C')
+        }
+        _ => bail!("invalid generation result"),
+    };
+    ensure!(
+        matches!(worker_status, WaitStatus::Exited(_, code) if code == wait_status_code(status)),
+        "generation worker did not complete successfully: {worker_status:?}"
+    );
+    Ok(status)
 }
 
 pub(super) fn waitpid_retry(pid: i32) -> io::Result<WaitStatus> {

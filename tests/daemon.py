@@ -27,7 +27,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "exit")) {
         puts("command stdout"); fputs("command stderr\n", stderr); return 23;
     }
-    signal(SIGTERM, stop);
+    signal(SIGTERM, access("/ignore-term", F_OK) == 0 ? SIG_IGN : stop);
     char output[4096]; memset(output, 'x', sizeof(output));
     for (int i = 0; i < 256; ++i) {
         size_t written = 0;
@@ -188,6 +188,8 @@ def main(binary):
             saved_log.replace(client_log)
             assert cli("pid", check=False).returncode != 0
             assert "command failed" in client_log.read_text()
+            # Force the first stop to reach its timeout and send SIGKILL.
+            (rootfs / "ignore-term").touch()
             cli("start")
             wait_for("background output drained", lambda: (rootfs / "ready").exists())
             marker = f"[{name}] background stderr marker".encode()
@@ -211,6 +213,9 @@ def main(binary):
             assert "request completed" in log.read_text() and "exit_code=23" in log.read_text()
             cli("stop")
             assert not live(init_pid)
+            assert "monitor failed" not in log.read_text(), log.read_text()
+            (rootfs / "ignore-term").unlink()
+            print("PASS: requested SIGKILL shutdown does not report monitor failure")
             console_size = console_log.stat().st_size
             (rootfs / "ready").unlink()
             with (directory / "foreground-output").open("w") as output:
@@ -260,6 +265,14 @@ def main(binary):
             assert "container log unavailable" in log.read_text()
             assert saved_console.stat().st_size == saved_size
             print("PASS: private client and background console logs, append, foreground separation and continued PTY draining on log failure")
+            (rootfs / "ready").unlink()
+            cli("start")
+            wait_for("init ready before unexpected kill", lambda: (rootfs / "ready").exists())
+            os.kill(int(cli("pid").stdout), signal.SIGKILL)
+            wait_for("unexpected init SIGKILL diagnostic", lambda:
+                     "container terminated by SIGKILL (signal 9, exit status 137)" in log.read_text())
+            assert cli("pid", check=False).returncode != 0
+            print("PASS: unexpected SIGKILL retains its signal diagnostic")
             os.kill(current_daemon, signal.SIGTERM)
             wait_for("daemon socket removal", lambda: not SOCKET.exists())
             current_daemon = None

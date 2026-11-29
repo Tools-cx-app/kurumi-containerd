@@ -25,8 +25,9 @@ use uuid::Uuid;
 #[cfg(feature = "servicectl")]
 use super::supervisor::supervise_shared;
 use super::supervisor::{
-    configure_monitor_signals, ignore_foreground_parent_signals, is_reboot_status, read_retry,
-    redirect_stdio_to_null, reset_init_signals, wait_status_code, waitpid_retry,
+    configure_monitor_signals, ignore_foreground_parent_signals, is_reboot_status,
+    read_generation_status, redirect_stdio_to_null, reset_init_signals, wait_status_code,
+    waitpid_retry, write_generation_status,
 };
 #[cfg(target_os = "android")]
 use crate::host::android;
@@ -229,8 +230,7 @@ impl Runtime {
             let (network_reader, network_writer) =
                 pipe().context("failed to create network pipe")?;
             let (pid_reader, mut pid_writer) = pipe().context("failed to create PID pipe")?;
-            let (result_reader, mut result_writer) =
-                pipe().context("failed to create result pipe")?;
+            let (result_reader, result_writer) = pipe().context("failed to create result pipe")?;
             let (lifetime_reader, lifetime_writer) =
                 pipe().context("failed to create monitor lifetime pipe")?;
 
@@ -295,8 +295,7 @@ impl Runtime {
                                     tracing::error!(error = %format_args!("{error:#}"), "generation cleanup failed");
                                     std::process::exit(125);
                                 });
-                                let result = if !shared && is_reboot_status(status) { b'R' } else { b'E' };
-                                write(&mut result_writer, &[result])
+                                write_generation_status(&result_writer, status)
                                     .unwrap_or_else(|_| std::process::exit(125));
                                 std::process::exit(wait_status_code(status));
                             }
@@ -480,19 +479,20 @@ impl Runtime {
             };
             // The console wait has reaped this direct child. Never signal a recycled PID.
             processes.worker = None;
-            let mut generation_result = [0_u8; 1];
-            let result_length = read_retry(&result_reader, &mut generation_result)
-                .context("failed to read generation result")?;
+            let init_status = read_generation_status(&result_reader, init_pid, status);
             network.cleanup();
-            if result_length != 1 || !matches!(generation_result[0], b'R' | b'E') {
-                let _ = init_process.send_signal(Signal::Kill);
-                if !shared {
-                    self.remove_state_for(&state).ok();
+            let init_status = match init_status {
+                Ok(status) => status,
+                Err(error) => {
+                    let _ = init_process.send_signal(Signal::Kill);
+                    if !shared {
+                        self.remove_state_for(&state).ok();
+                    }
+                    cgroup.remove().ok();
+                    return Err(error);
                 }
-                cgroup.remove().ok();
-                bail!("generation worker exited without a verified init result");
-            }
-            if generation_result[0] == b'R' {
+            };
+            if !shared && is_reboot_status(init_status) {
                 let Some(reboot_lock) = wait_for_reboot_lock(&self.store)? else {
                     self.remove_state_for(&state)?;
                     cgroup.remove()?;
@@ -505,14 +505,10 @@ impl Runtime {
                 continue;
             }
 
+            let stop_requested = self.store.stop_requested()?;
             cgroup.remove()?;
             self.remove_state_for(&state)?;
-            return match status {
-                WaitStatus::Exited(_, 0) => Ok(()),
-                WaitStatus::Exited(_, code) => bail!("container exited with status {code}"),
-                WaitStatus::Signaled(_, signal, _) => bail!("container terminated by {signal}"),
-                status => bail!("unexpected generation status: {status:?}"),
-            };
+            return container_exit_result(init_status, stop_requested);
         }
     }
 
@@ -619,6 +615,30 @@ impl Runtime {
         let lock = self.lock()?;
         self.stop_locked()?;
         self.start_locked(foreground, lock)
+    }
+}
+
+/// Accepts requested shutdown signals while retaining unexpected init failures.
+fn container_exit_result(status: WaitStatus, stop_requested: bool) -> Result<()> {
+    match status {
+        WaitStatus::Exited(_, 0) => Ok(()),
+        WaitStatus::Exited(_, code) => bail!("container exited with status {code}"),
+        WaitStatus::Signaled(_, signal, _) => {
+            if stop_requested
+                && [Signal::Kill, Signal::Terminate, Signal::Interrupt]
+                    .into_iter()
+                    .any(|expected| signal == expected.into())
+            {
+                return Ok(());
+            }
+            bail!(
+                "container terminated by {} (signal {}, exit status {})",
+                signal.name(),
+                signal.raw(),
+                wait_status_code(status)
+            )
+        }
+        status => bail!("unexpected generation status: {status:?}"),
     }
 }
 

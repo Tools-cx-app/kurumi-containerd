@@ -190,3 +190,30 @@ fn failed_systemd_shutdown_request_still_escalates_after_timeout() {
     result.unwrap();
     assert_eq!(status.signal(), Some(Signal::Kill.raw()));
 }
+
+#[test]
+fn requested_stop_accepts_shutdown_signals_but_preserves_unexpected_failures() {
+    for signal in [Signal::Kill, Signal::Terminate, Signal::Interrupt] {
+        let status = WaitStatus::Signaled(42, signal.into(), false);
+        assert!(container_exit_result(status, true).is_ok());
+        assert!(container_exit_result(status, false).is_err());
+    }
+    for requested in [false, true] {
+        assert!(container_exit_result(WaitStatus::Exited(42, 0), requested).is_ok());
+        for code in [1, 125, 137] {
+            assert!(container_exit_result(WaitStatus::Exited(42, code), requested).is_err());
+        }
+        assert!(
+            container_exit_result(
+                WaitStatus::Signaled(42, Signal::Quit.into(), true),
+                requested,
+            )
+            .is_err()
+        );
+    }
+    let error = container_exit_result(WaitStatus::Signaled(42, Signal::Kill.into(), false), false)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("SIGKILL"), "{error}");
+    assert!(error.contains("137"), "{error}");
+}
