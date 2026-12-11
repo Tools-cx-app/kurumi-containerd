@@ -63,7 +63,7 @@ release 构建启用 `servicectl`，debug 不启用；Linux 另有 `-with-tui` �
 
 ## 跨平台编译
 
-CI 同时构建 debug 和 release。Linux 对应命令如下；debug 去掉 `--release`：
+CI 和 Release workflow 仅发布 release 构建。本地 debug 构建去掉 `--release`：
 
 ```sh
 cargo xtask build --target x86_64-unknown-linux-gnu --release

@@ -69,10 +69,9 @@ jobs:
           cache-all-crates: "true"
           save-if: ${{ github.event_name != 'pull_request' }}
 
-      - name: Build debug and release
+      - name: Build release
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host, even with a cross toolchain.
-          cargo xtask build --target ${{ matrix.target }}
           cargo xtask build --target ${{ matrix.target }} --release
 
       - name: Upload release artifact
@@ -80,13 +79,6 @@ jobs:
         with:
           name: kurumi-containerd-android-${{ matrix.abi }}
           path: target/${{ matrix.target }}/release/kurumi-containerd
-          if-no-files-found: error
-
-      - name: Upload debug artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: kurumi-containerd-android-${{ matrix.abi }}-debug
-          path: target/${{ matrix.target }}/debug/kurumi-containerd
           if-no-files-found: error
 
   android-module:
@@ -150,10 +142,9 @@ jobs:
           cache-all-crates: "true"
           save-if: ${{ github.event_name != 'pull_request' }}
 
-      - name: Build debug and release
+      - name: Build release
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host, even with a cross toolchain.
-          cargo xtask build --target ${{ matrix.target }}
           cargo xtask build --target ${{ matrix.target }} --release
 
       - name: Upload release artifact
@@ -161,13 +152,6 @@ jobs:
         with:
           name: kurumi-containerd-linux-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/kurumi-containerd
-          if-no-files-found: error
-
-      - name: Upload debug artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: kurumi-containerd-linux-${{ matrix.target }}-debug
-          path: target/${{ matrix.target }}/debug/kurumi-containerd
           if-no-files-found: error
 
   with-tui:
@@ -202,10 +186,9 @@ jobs:
           cache-all-crates: "true"
           save-if: ${{ github.event_name != 'pull_request' }}
 
-      - name: Build debug and release with TUI
+      - name: Build release with TUI
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host.
-          cargo xtask build --target ${{ matrix.target }} --with-tui
           cargo xtask build --target ${{ matrix.target }} --with-tui --release
 
       - name: Upload release artifact
@@ -213,13 +196,6 @@ jobs:
         with:
           name: kurumi-containerd-linux-${{ matrix.target }}-with-tui
           path: target/${{ matrix.target }}/release/kurumi-containerd
-          if-no-files-found: error
-
-      - name: Upload debug artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: kurumi-containerd-linux-${{ matrix.target }}-with-tui-debug
-          path: target/${{ matrix.target }}/debug/kurumi-containerd
           if-no-files-found: error
 
   artifacts:

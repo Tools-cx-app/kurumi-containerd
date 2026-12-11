@@ -71,7 +71,8 @@ combinations when changing gated code.
 
 ## Cross-compilation
 
-CI builds debug and release. Remove `--release` for a debug build:
+CI and release workflows publish release builds only. For a local debug build,
+omit `--release`:
 
 ```sh
 cargo xtask build --target x86_64-unknown-linux-gnu --release

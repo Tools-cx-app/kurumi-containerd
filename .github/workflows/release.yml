@@ -84,10 +84,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
-      - name: Build and package debug and release
+      - name: Build and package release
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host, even with a cross toolchain.
-          cargo xtask dist --target "${{ matrix.target }}"
           cargo xtask dist --target "${{ matrix.target }}" --release
       - name: Upload Android module binary
         if: matrix.platform == 'android'
@@ -96,7 +95,7 @@ jobs:
           name: kurumi-containerd-android-${{ matrix.abi }}
           path: target/${{ matrix.target }}/release/kurumi-containerd
           if-no-files-found: error
-      - name: Upload debug and release artifacts
+      - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.target }}
@@ -131,12 +130,11 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: release-with-tui-${{ matrix.target }}
-      - name: Build and package debug and release with TUI
+      - name: Build and package release with TUI
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host.
-          cargo xtask dist --target "${{ matrix.target }}" --with-tui
           cargo xtask dist --target "${{ matrix.target }}" --with-tui --release
-      - name: Upload debug and release artifacts
+      - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.target }}-with-tui

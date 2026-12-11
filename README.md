@@ -73,7 +73,7 @@ Android builds need the NDK and cargo-ndk, using API 21.
 
 CI and releases build Linux artifacts for x86_64, aarch64, armv7 and riscv64
 with musl; Android artifacts use the NDK for all four CI ABIs and omit TUI.
-Linux artifacts include `-with-tui` debug and release variants. See [Development](docs/en/development.md)
+Linux artifacts include release builds with and without TUI. See [Development](docs/en/development.md)
 for module packaging and cross-compilation examples, or run `cargo xtask --help`.
 Direct Cargo builds still support `--features tui,servicectl`; both features are
 disabled by default and Cargo profiles alone do not enable them.
@@ -126,12 +126,10 @@ as prereleases. Publication waits for all platform builds to succeed.
 - musl Linux (x86_64, aarch64, armv7, riscv64) and Android (all four CI ABIs): `.tar.xz`.
 - `SHA256SUMS` contains checksums for all release packages.
 
-CI and tagged releases upload both debug and release builds for every target.
-Release filenames are unchanged; debug filenames add `-debug` before the extension.
+CI and tagged releases provide release builds only, including Linux builds with TUI.
 Debug builds write diagnostic logs to stdout; release builds use stderr.
 Both Debian/RPM variants install the same package and executable paths; install one
 variant at a time. The Android root module continues to use release binaries.
-The CI combined artifact includes separate debug and release ZIPs.
 
 To enable Telegram notifications for successful CI builds and published releases,
 configure the repository Actions secrets `BOT_TOKEN` and `CHAT_ID`. After packaging, CI sends one message

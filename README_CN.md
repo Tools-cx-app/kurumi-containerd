@@ -67,8 +67,8 @@ musl、Android 生成 tar.xz。原生包需要 `readelf`、`dpkg-deb`、`rpmbuil
 Android 构建需要 NDK 和 cargo-ndk，使用 API 21。
 
 CI 和 Release 的 Linux 产物统一使用 musl，覆盖 x86_64、aarch64、armv7 和 riscv64；
-Android 产物使用 NDK 覆盖四种 CI ABI，且不含 TUI。Linux 还提供带 `-with-tui` 的
-debug/release 产物。模块打包及交叉编译示例见[开发与验证](docs/zh/development.md)，
+Android 产物使用 NDK 覆盖四种 CI ABI，且不含 TUI。Linux 仅提供 release 构建，
+包含带和不带 TUI 的版本。模块打包及交叉编译示例见[开发与验证](docs/zh/development.md)，
 全部命令见 `cargo xtask --help`。仍可直接用 Cargo 的 `--features tui,servicectl`
 构建；两项 feature 均默认关闭，Cargo profile 本身不会启用它们。
 
@@ -123,12 +123,10 @@ sudo python3 tests/shared_pid_ipc_bench.py target/release/kurumi-containerd --it
 - musl Linux（x86_64、aarch64、armv7、riscv64）和 Android（CI 中的四种 ABI）：`.tar.xz`。
 - `SHA256SUMS` 包含所有发布包的校验和。
 
-CI 和标签发布均为每个目标上传 debug、release 两种构建。
-release 文件名保持不变，debug 文件名在扩展名前追加 `-debug`。
+CI 和标签发布仅提供 release 构建，Linux 也提供带 TUI 的版本。
 debug 构建的诊断日志输出到 stdout，release 构建输出到 stderr。
 两种 Debian/RPM 包使用相同的包名和安装路径，一次只安装其中一种。
 Android root 模块继续使用 release 二进制。
-CI 汇总 artifact 包含独立的 debug、release ZIP 包。
 
 在仓库 Actions secrets 中配置 `BOT_TOKEN` 和 `CHAT_ID`，即可启用 CI 构建成功及
 GitHub Release 发布后的 Telegram 通知。CI 打包完成后发送一条消息，包含所有平台

@@ -37,7 +37,7 @@ cgroup 根目录 bind mount 进该 rootfs。可选的 D-Bus 激活需要单独�
 ## 构建运行时
 
 共享模式要求 Kurumi 使用可选 Cargo feature `servicectl` 构建。CI 和标签发布产物会在
-release profile 中启用它；debug 产物不启用。本地构建命令如下：
+release profile 中启用它；本地 debug 构建不启用。本地构建命令如下：
 
 ```sh
 cargo build --release -p kurumi-containerd --features servicectl

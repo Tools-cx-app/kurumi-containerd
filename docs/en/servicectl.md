@@ -44,7 +44,7 @@ spill/degraded status; the example does not bind a host logging socket.
 
 Shared mode requires a Kurumi binary built with the optional `servicectl`
 Cargo feature. CI and tagged release artifacts enable it in the release profile;
-debug artifacts omit it. For a local build:
+local debug builds omit it. For a local build:
 
 ```sh
 cargo build --release -p kurumi-containerd --features servicectl
