@@ -4,6 +4,7 @@
 """sudo python3 tests/daemon.py BINARY. Uses a private mount namespace and socket directory."""
 
 import concurrent.futures
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -20,12 +21,34 @@ INIT = r"""
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 static void stop(int sig) { (void)sig; _exit(0); }
+static void command_stop(int sig) {
+    int fd = open("/command-signal", O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    unsigned char value = sig;
+    if (fd >= 0) { write(fd, &value, 1); close(fd); }
+    _exit(128 + sig);
+}
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "exit")) {
         puts("command stdout"); fputs("command stderr\n", stderr); return 23;
+    }
+    if (argc > 2 && !strcmp(argv[1], "signal")) {
+        return kill(atoi(argv[2]), SIGTERM) == 0 ? 0 : 1;
+    }
+    if (argc > 1 && (!strcmp(argv[1], "wait") || !strcmp(argv[1], "spawn"))) {
+        if (!strcmp(argv[1], "spawn")) {
+            if (fork() != 0) return 0;
+            int fd = open("/dev/null", O_RDWR);
+            for (int i = 0; i < 3; ++i) dup2(fd, i);
+            if (fd > 2) close(fd);
+        }
+        signal(SIGINT, command_stop); signal(SIGTERM, command_stop);
+        FILE *ready = fopen("/command-ready", "w");
+        fprintf(ready, "%d", getpid()); fclose(ready);
+        for (;;) pause();
     }
     signal(SIGTERM, access("/ignore-term", F_OK) == 0 ? SIG_IGN : stop);
     char output[4096]; memset(output, 'x', sizeof(output));
@@ -206,6 +229,36 @@ def main(binary):
             command = cli("run", "/init", "exit", check=False)
             assert command.returncode == 23 and "command stdout" in command.stdout
             assert "command stderr" in command.stderr
+            for requested_signal in [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]:
+                (rootfs / "command-ready").unlink(missing_ok=True)
+                (rootfs / "command-signal").unlink(missing_ok=True)
+                command = subprocess.Popen([binary, "run", "/init", "wait"], env=environment,
+                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                try:
+                    wait_for("command readiness", lambda: (rootfs / "command-ready").exists())
+                    command.send_signal(requested_signal)
+                    command.communicate(timeout=10)
+                    expected = signal.SIGTERM if requested_signal == signal.SIGKILL else requested_signal
+                    if requested_signal != signal.SIGKILL:
+                        assert command.returncode == 128 + requested_signal
+                    wait_for("command signal delivery", lambda: (rootfs / "command-signal").exists())
+                    assert (rootfs / "command-signal").read_bytes() == bytes([expected])
+                    assert live(init_pid), "command cancellation stopped container init"
+                finally:
+                    if command.poll() is None:
+                        command.kill()
+                    command.communicate(timeout=10)
+            print("PASS: run SIGINT/SIGTERM forwarding and client-disconnect cancellation")
+            (rootfs / "command-ready").unlink()
+            (rootfs / "command-signal").unlink()
+            cli("run", "/init", "spawn")
+            wait_for("background command readiness", lambda:
+                     (rootfs / "command-ready").exists() and
+                     (rootfs / "command-ready").read_text().isdigit())
+            # A successful run must leave intentionally backgrounded work alive.
+            cli("run", "/init", "signal", (rootfs / "command-ready").read_text())
+            wait_for("background command termination", lambda: (rootfs / "command-signal").exists())
+            assert (rootfs / "command-signal").read_bytes() == bytes([signal.SIGTERM])
             assert b"command stdout" not in console_log.read_bytes()
             assert "command stdout" not in client_log.read_text()
             assert not Path(f"/run/kurumi-containerd/state/{name}.json").exists()
@@ -216,6 +269,28 @@ def main(binary):
             assert "monitor failed" not in log.read_text(), log.read_text()
             (rootfs / "ignore-term").unlink()
             print("PASS: requested SIGKILL shutdown does not report monitor failure")
+            lifecycle, = [fd for fd in Path(f"/proc/{current_daemon}/fd").iterdir()
+                          if "memfd:kurumi-lifecycle" in os.readlink(fd)]
+            # Block backup on the lifecycle lock without depending on archive
+            # size or machine speed. Reload must cancel it while this lock is held.
+            with lifecycle.open("r+b") as locked:
+                fcntl.flock(locked, fcntl.LOCK_EX)
+                before = log.read_text().count('operation="backup"')
+                blocked_output = directory / "blocked.tar"
+                backup = subprocess.Popen([binary, "backup", name, str(blocked_output)],
+                                          env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                try:
+                    wait_for("blocked backup request", lambda:
+                             log.read_text().count('operation="backup"') > before)
+                    cli("daemon-reload")
+                    current_daemon = detached()
+                    backup.communicate(timeout=10)
+                    assert backup.returncode != 0 and not blocked_output.exists()
+                finally:
+                    if backup.poll() is None:
+                        backup.kill()
+                    backup.communicate(timeout=10)
+            print("PASS: daemon reload cancels a blocked archive worker")
             console_size = console_log.stat().st_size
             (rootfs / "ready").unlink()
             with (directory / "foreground-output").open("w") as output:

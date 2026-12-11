@@ -146,9 +146,10 @@ impl Runtime {
     #[allow(unsafe_code)]
     #[allow(clippy::too_many_lines)]
     fn monitor(&self, startup: &mut Option<OwnedFd>, foreground: bool) -> Result<()> {
-        if !foreground {
-            setsid().context("failed to detach monitor session")?;
-        }
+        // The monitor owns console forwarding through passed descriptors. Keep
+        // it outside the request worker's group even for foreground startup so
+        // cancelling a request cannot kill the monitor during resource cleanup.
+        setsid().context("failed to detach monitor session")?;
         configure_monitor_signals()?;
         let console = terminal::Console::open()?;
         #[cfg(target_os = "android")]

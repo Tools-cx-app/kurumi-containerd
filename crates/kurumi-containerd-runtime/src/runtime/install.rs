@@ -25,6 +25,7 @@ impl Runtime {
             "container '{}' is running",
             self.config.container.name
         );
+        self.isolate_archive_mounts()?;
         self.rootfs
             .install(archive, size, force, |rootfs| self.init.prepare(rootfs))
     }

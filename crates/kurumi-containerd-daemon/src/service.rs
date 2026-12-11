@@ -133,6 +133,10 @@ impl Service {
 }
 
 impl Job {
+    pub(crate) fn cancellable(&self) -> bool {
+        matches!(self.operation, Operation::Run { .. })
+    }
+
     /// Executes a prepared operation in a dedicated single-threaded process.
     /// Frontends should submit requests through `Client` when running on a threaded executor.
     /// # Errors

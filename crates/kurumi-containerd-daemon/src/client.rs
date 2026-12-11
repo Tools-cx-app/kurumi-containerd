@@ -1,12 +1,12 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
 use kurumi_containerd_error::{ErrorContext as _, Result, bail, ensure};
@@ -112,7 +112,10 @@ impl Client {
                 .config
                 .as_ref()
                 .is_some_and(|config| config.container.foreground));
-        let _signals = foreground.then(ForegroundSignals::install).transpose()?;
+        let cancellable = matches!(request.operation, Operation::Run { .. });
+        let _signals = (foreground || cancellable)
+            .then(ForegroundSignals::install)
+            .transpose()?;
         let stream = self.connect()?;
         write_frame(
             &stream,
@@ -137,6 +140,8 @@ impl Client {
         }
         if foreground {
             self.wait_foreground(&stream, request)?;
+        } else if cancellable {
+            wait_command(&stream)?;
         }
         match read_frame(&stream).context("failed to receive daemon response")? {
             Response::Error(message) => bail!("{message}"),
@@ -146,7 +151,7 @@ impl Client {
 
     fn wait_foreground(&self, stream: &UnixStream, request: &Request) -> Result<()> {
         loop {
-            if STOP_FOREGROUND.swap(false, Ordering::Relaxed) {
+            if STOP_FOREGROUND.swap(0, Ordering::Relaxed) != 0 {
                 let stop = Request {
                     config: request.config.clone(),
                     operation: crate::Operation::Stop,
@@ -238,16 +243,33 @@ struct WireRequestRef<'a> {
     attach_stdio: bool,
 }
 
-static STOP_FOREGROUND: AtomicBool = AtomicBool::new(false);
+fn wait_command(mut stream: &UnixStream) -> Result<()> {
+    loop {
+        let signal = STOP_FOREGROUND.swap(0, Ordering::Relaxed);
+        if signal != 0 {
+            stream.write_all(&[u8::try_from(signal)?])?;
+        }
+        match poll([(stream.as_fd(), PollEvents::READABLE)], 100) {
+            Ok([events]) if events.intersects(PollEvents::READABLE | PollEvents::HANGUP) => {
+                return Ok(());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+static STOP_FOREGROUND: AtomicI32 = AtomicI32::new(0);
 
 struct ForegroundSignals;
 
 impl ForegroundSignals {
     fn install() -> Result<Self> {
-        extern "C" fn record(_: i32) {
-            STOP_FOREGROUND.store(true, Ordering::Relaxed);
+        extern "C" fn record(signal: i32) {
+            STOP_FOREGROUND.store(signal, Ordering::Relaxed);
         }
-        STOP_FOREGROUND.store(false, Ordering::Relaxed);
+        STOP_FOREGROUND.store(0, Ordering::Relaxed);
         for signal in [Signal::Interrupt, Signal::Terminate] {
             set_signal_handler(
                 signal,

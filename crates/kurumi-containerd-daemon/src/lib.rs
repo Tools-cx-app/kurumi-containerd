@@ -8,6 +8,7 @@ use kurumi_containerd_error::Result;
 mod client;
 mod server;
 mod service;
+mod worker;
 
 pub use client::Client;
 pub use kurumi_containerd_host::logs::SOCKET_PATH;

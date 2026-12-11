@@ -37,6 +37,7 @@ impl Runtime {
             "container '{}' is running; stop it before backup",
             self.config.container.name
         );
+        self.isolate_archive_mounts()?;
         write()
     }
 }

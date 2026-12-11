@@ -175,12 +175,10 @@ fn bind() -> Result<Option<(UnixListener, File)>> {
 #[allow(unsafe_code)]
 fn event_loop(listener: UnixListener, _lock: &File) -> Result<()> {
     let mut service = Service::default();
+    let mut workers = Workers::default();
     let mut sequence = 0_u64;
     while !STOPPING.load(Ordering::Relaxed) {
-        while matches!(
-            waitpid(-1, true),
-            Ok(WaitStatus::Exited(..) | WaitStatus::Signaled(..))
-        ) {}
+        workers.reap();
         match poll([(listener.as_fd(), PollEvents::READABLE)], 100) {
             Ok([events]) if events.contains(PollEvents::READABLE) => {}
             Ok(_) => continue,
@@ -212,21 +210,42 @@ fn event_loop(listener: UnixListener, _lock: &File) -> Result<()> {
                 continue;
             }
         };
+        let cancellable = job.cancellable();
+        let (shutdown, control) = UnixStream::pair()?;
         // SAFETY: this process is single-threaded. The request worker owns its job
         // and can use the runtime's existing single-threaded fork and namespace paths.
         match unsafe { fork() } {
-            Ok(ForkResult::Parent { .. }) => {}
+            Ok(ForkResult::Parent { child }) => {
+                workers.0.push((child, shutdown));
+            }
             Ok(ForkResult::Child) => {
                 drop(listener);
+                drop(shutdown);
+                // Other supervisors must observe EOF when the daemon exits.
+                // Do not run the parent's shutdown guard in a forked child.
+                workers.0.clear();
                 for signal in [Signal::Terminate, Signal::Interrupt, Signal::Hangup] {
                     set_signal_handler(signal, SignalHandler::Default, SignalActionFlags::empty())?;
                 }
-                let attached = attach_stdio(&stdio);
-                drop(stdio);
-                let result = attached.and_then(|()| job.execute());
-                let response = result.unwrap_or_else(|error| Response::Error(format!("{error:#}")));
-                log.complete(&response);
-                reply(&stream, &response);
+                let result = crate::worker::supervise(
+                    stream,
+                    control,
+                    || {
+                        let attached = attach_stdio(&stdio);
+                        drop(stdio);
+                        attached.and_then(|()| job.execute())
+                    },
+                    cancellable,
+                );
+                match result {
+                    Ok((stream, response)) => {
+                        log.complete(&response);
+                        reply(&stream, &response);
+                    }
+                    Err(error) => {
+                        log.complete(&Response::Error(format!("{error:#}")));
+                    }
+                }
                 std::process::exit(0);
             }
             Err(error) => {
@@ -237,6 +256,36 @@ fn event_loop(listener: UnixListener, _lock: &File) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[derive(Default)]
+struct Workers(Vec<(i32, UnixStream)>);
+
+impl Workers {
+    fn reap(&mut self) {
+        // Reap adopted monitors too, but retain supervisor PIDs until waitpid
+        // confirms exit so shutdown never signals a recycled process.
+        while let Ok(WaitStatus::Exited(pid, _) | WaitStatus::Signaled(pid, _, _)) =
+            waitpid(-1, true)
+        {
+            self.0.retain(|(worker, _)| *worker != pid);
+        }
+    }
+}
+
+impl Drop for Workers {
+    fn drop(&mut self) {
+        // Closing every control channel requests cancellation concurrently.
+        let children: Vec<_> = self.0.drain(..).map(|(pid, _)| pid).collect();
+        for child in children {
+            loop {
+                match waitpid(child, false) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    _ => break,
+                }
+            }
+        }
+    }
 }
 
 struct Prepared {
