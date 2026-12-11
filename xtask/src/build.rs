@@ -27,6 +27,8 @@ impl FromStr for Target {
             "riscv64gc-unknown-linux-gnu" => ("riscv64gc-unknown-linux-gnu", None),
             "x86_64-unknown-linux-musl" => ("x86_64-unknown-linux-musl", None),
             "aarch64-unknown-linux-musl" => ("aarch64-unknown-linux-musl", None),
+            "armv7-unknown-linux-musleabihf" => ("armv7-unknown-linux-musleabihf", None),
+            "riscv64gc-unknown-linux-musl" => ("riscv64gc-unknown-linux-musl", None),
             "aarch64-linux-android" | "arm64-v8a" => ("aarch64-linux-android", Some("arm64-v8a")),
             "armv7-linux-androideabi" | "armeabi-v7a" => {
                 ("armv7-linux-androideabi", Some("armeabi-v7a"))

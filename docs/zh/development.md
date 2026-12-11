@@ -70,8 +70,8 @@ cargo xtask build --target x86_64-unknown-linux-gnu --release
 ```
 
 修改 helper 时，必须验证受影响的 Linux target 和 Android ABI，不能用宿主构建代替。
-Linux 本地矩阵包括 x86_64/aarch64 GNU、armv7 GNU hard-float，以及 x86_64/aarch64
-musl。本地无需验证 riscv64；CI 配置保持不变。
+CI 和 Release 的 Linux 产物统一使用 musl，覆盖 x86_64、aarch64、armv7 和 riscv64。
+本地无需验证 riscv64。GNU target 仍可用于本地 Debian/RPM 打包检查。
 Android 需要 NDK 和 cargo-ndk，ABI 为 `arm64-v8a`、`armeabi-v7a`、`x86_64`、`x86`：
 
 ```sh

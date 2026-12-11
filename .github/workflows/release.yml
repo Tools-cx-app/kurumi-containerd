@@ -44,17 +44,13 @@ jobs:
       matrix:
         include:
           - platform: linux
-            target: x86_64-unknown-linux-gnu
-          - platform: linux
-            target: aarch64-unknown-linux-gnu
-          - platform: linux
-            target: armv7-unknown-linux-gnueabihf
-          - platform: linux
-            target: riscv64gc-unknown-linux-gnu
-          - platform: linux
             target: x86_64-unknown-linux-musl
           - platform: linux
             target: aarch64-unknown-linux-musl
+          - platform: linux
+            target: armv7-unknown-linux-musleabihf
+          - platform: linux
+            target: riscv64gc-unknown-linux-musl
           - platform: android
             target: aarch64-linux-android
             abi: arm64-v8a
@@ -79,15 +75,11 @@ jobs:
         with:
           target: ${{ matrix.target }}
           runner: none
-          package: ${{ matrix.platform == 'linux' && contains(matrix.target, '-gnu') && 'liblzma-dev' || '' }}
       - name: Install cargo-ndk
         if: matrix.platform == 'android'
         uses: taiki-e/install-action@v2.87.28
         with:
           tool: cargo-ndk
-      - name: Install native package tools
-        if: matrix.platform == 'linux' && contains(matrix.target, '-gnu')
-        run: sudo apt-get update && sudo apt-get install --yes rpm
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
@@ -120,12 +112,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-unknown-linux-gnu
-          - target: aarch64-unknown-linux-gnu
-          - target: armv7-unknown-linux-gnueabihf
-          - target: riscv64gc-unknown-linux-gnu
           - target: x86_64-unknown-linux-musl
           - target: aarch64-unknown-linux-musl
+          - target: armv7-unknown-linux-musleabihf
+          - target: riscv64gc-unknown-linux-musl
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
@@ -137,10 +127,6 @@ jobs:
         with:
           target: ${{ matrix.target }}
           runner: none
-          package: ${{ contains(matrix.target, '-gnu') && 'liblzma-dev' || '' }}
-      - name: Install native package tools
-        if: contains(matrix.target, '-gnu')
-        run: sudo apt-get update && sudo apt-get install --yes rpm
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:

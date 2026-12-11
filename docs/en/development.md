@@ -78,9 +78,9 @@ cargo xtask build --target x86_64-unknown-linux-gnu --release
 ```
 
 Helper changes require builds for every affected Linux target and Android ABI.
-A host build alone is insufficient. The local Linux matrix includes x86_64 and
-aarch64 GNU, armv7 GNU hard-float, and x86_64 and aarch64 musl. Local verification
-may skip riscv64; leave its CI configuration unchanged.
+A host build alone is insufficient. CI and releases build Linux artifacts for
+x86_64, aarch64, armv7 and riscv64 with musl. Local verification may skip
+riscv64. GNU targets remain available for local Debian/RPM packaging checks.
 Android needs the NDK and cargo-ndk. Its ABIs are `arm64-v8a`, `armeabi-v7a`,
 `x86_64` and `x86`:
 

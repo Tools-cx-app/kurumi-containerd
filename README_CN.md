@@ -66,8 +66,9 @@ triple/ABI，产物位于 `target/<triple>/<profile>/`。
 musl、Android 生成 tar.xz。原生包需要 `readelf`、`dpkg-deb`、`rpmbuild` 和 `rpm`；
 Android 构建需要 NDK 和 cargo-ndk，使用 API 21。
 
-CI 和 Release 为所有 Linux target 提供带 `-with-tui` 后缀的 debug/release 产物，
-Android 产物不含 TUI。模块打包及交叉编译示例见[开发与验证](docs/zh/development.md)，
+CI 和 Release 的 Linux 产物统一使用 musl，覆盖 x86_64、aarch64、armv7 和 riscv64；
+Android 产物使用 NDK 覆盖四种 CI ABI，且不含 TUI。Linux 还提供带 `-with-tui` 的
+debug/release 产物。模块打包及交叉编译示例见[开发与验证](docs/zh/development.md)，
 全部命令见 `cargo xtask --help`。仍可直接用 Cargo 的 `--features tui,servicectl`
 构建；两项 feature 均默认关闭，Cargo profile 本身不会启用它们。
 
@@ -117,10 +118,9 @@ sudo python3 tests/shared_pid_ipc_bench.py target/release/kurumi-containerd --it
 
 推送与 `Cargo.toml` 中 `[workspace.package].version` 一致的版本标签
 （例如 `git tag v0.2.1 && git push origin v0.2.1`）后，自动构建并创建 GitHub Release。
-带预发布后缀的版本标记为 prerelease，全部 10 个目标构建成功后才发布。
+带预发布后缀的版本标记为 prerelease，所有平台构建成功后才发布。
 
-- GNU Linux（x86_64、aarch64、armv7、riscv64）：`.deb`、`.rpm`、`.tar.xz`。
-- musl Linux（x86_64、aarch64）和 Android（CI 中的四种 ABI）：`.tar.xz`。
+- musl Linux（x86_64、aarch64、armv7、riscv64）和 Android（CI 中的四种 ABI）：`.tar.xz`。
 - `SHA256SUMS` 包含所有发布包的校验和。
 
 CI 和标签发布均为每个目标上传 debug、release 两种构建。

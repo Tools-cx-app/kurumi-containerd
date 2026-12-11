@@ -26,6 +26,15 @@ use crate::{
 
 #[test]
 fn builds_preserve_profile_features_and_android_platform() {
+    for target in [
+        "x86_64-unknown-linux-musl",
+        "aarch64-unknown-linux-musl",
+        "armv7-unknown-linux-musleabihf",
+        "riscv64gc-unknown-linux-musl",
+    ] {
+        assert_eq!(target.parse::<Target>().unwrap().platform(), "linux");
+    }
+
     for (target, abi) in [
         ("aarch64-linux-android", "arm64-v8a"),
         ("armv7-linux-androideabi", "armeabi-v7a"),

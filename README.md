@@ -71,8 +71,9 @@ GNU Linux targets produce tar.xz, Debian and RPM packages; musl and Android
 produce tar.xz. Native packages need `readelf`, `dpkg-deb`, `rpmbuild` and `rpm`.
 Android builds need the NDK and cargo-ndk, using API 21.
 
-CI and releases provide `-with-tui` debug and release artifacts for every Linux
-target. Android artifacts omit TUI. See [Development](docs/en/development.md)
+CI and releases build Linux artifacts for x86_64, aarch64, armv7 and riscv64
+with musl; Android artifacts use the NDK for all four CI ABIs and omit TUI.
+Linux artifacts include `-with-tui` debug and release variants. See [Development](docs/en/development.md)
 for module packaging and cross-compilation examples, or run `cargo xtask --help`.
 Direct Cargo builds still support `--features tui,servicectl`; both features are
 disabled by default and Cargo profiles alone do not enable them.
@@ -120,10 +121,9 @@ cargo bench -p kurumi-containerd-host --bench archive -- --baseline before
 Push a version tag matching `[workspace.package].version` in `Cargo.toml`
 (for example, `git tag v0.2.1 && git push origin v0.2.1`) to automatically
 build and publish a GitHub Release. Tags with a prerelease suffix are marked
-as prereleases. Publication waits for all ten build targets to succeed.
+as prereleases. Publication waits for all platform builds to succeed.
 
-- GNU Linux (x86_64, aarch64, armv7, riscv64): `.deb`, `.rpm`, and `.tar.xz`.
-- musl Linux (x86_64, aarch64) and Android (all four CI ABIs): `.tar.xz`.
+- musl Linux (x86_64, aarch64, armv7, riscv64) and Android (all four CI ABIs): `.tar.xz`.
 - `SHA256SUMS` contains checksums for all release packages.
 
 CI and tagged releases upload both debug and release builds for every target.
