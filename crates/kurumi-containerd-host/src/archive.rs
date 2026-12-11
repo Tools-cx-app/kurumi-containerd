@@ -9,7 +9,7 @@ use std::{
 };
 
 use flate2::read::GzDecoder;
-use kurumi_containerd_helper::{
+use kurumi_containerd_abi::{
     fs::{OPEN_CLOEXEC, OPEN_NOFOLLOW},
     process::effective_uid,
 };

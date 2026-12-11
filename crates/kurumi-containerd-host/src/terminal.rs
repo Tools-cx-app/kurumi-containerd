@@ -7,7 +7,7 @@ use std::{
     sync::atomic::{AtomicI32, Ordering},
 };
 
-use kurumi_containerd_helper::{
+use kurumi_containerd_abi::{
     fs::set_file_mode,
     process::{
         ForkResult, WaitStatus, dup_stdio, effective_uid, fork, is_interrupted, is_io_error,

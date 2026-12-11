@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kurumi_containerd_helper::{
+use kurumi_containerd_abi::{
     process::{is_interrupted, pidfd_open},
     signal::{SignalNumber, pidfd_send_signal},
 };

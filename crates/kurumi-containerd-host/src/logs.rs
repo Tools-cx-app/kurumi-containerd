@@ -4,8 +4,8 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 use anstyle_parse::state::{Action, State, state_change};
-use kurumi_containerd_helper::fs::{OPEN_CLOEXEC, OPEN_NOFOLLOW, OPEN_NONBLOCK};
-use kurumi_containerd_helper::process::effective_uid;
+use kurumi_containerd_abi::fs::{OPEN_CLOEXEC, OPEN_NOFOLLOW, OPEN_NONBLOCK};
+use kurumi_containerd_abi::process::effective_uid;
 
 use crate::Result;
 use crate::error::{ErrorContext as _, ensure};

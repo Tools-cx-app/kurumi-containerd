@@ -11,8 +11,8 @@ use std::{
 
 use kurumi_containerd_config::{IsolationMode, NetworkMode};
 #[cfg(feature = "servicectl")]
-use kurumi_containerd_helper::process::set_child_subreaper;
-use kurumi_containerd_helper::{
+use kurumi_containerd_abi::process::set_child_subreaper;
+use kurumi_containerd_abi::{
     fs::{MountFlags, mount},
     process::{
         ForkResult, NamespaceFlags, WaitStatus, current_pid, fork, pipe, setsid, unshare, waitpid,
@@ -738,7 +738,7 @@ impl Drop for GenerationProcesses<'_> {
                 Ok(WaitStatus::StillAlive) => {}
                 Ok(_) => return,
                 Err(error) if error.raw_os_error() == Some(libc::ECHILD) => return,
-                Err(error) if kurumi_containerd_helper::process::is_interrupted(&error) => {}
+                Err(error) if kurumi_containerd_abi::process::is_interrupted(&error) => {}
                 Err(error) => {
                     tracing::error!(%error, "failed to check generation worker before cleanup");
                     return;

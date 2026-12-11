@@ -491,10 +491,10 @@ fn recursive_membership_preserves_permission_denied() {
     use std::{os::unix::fs::PermissionsExt, process::Command};
     const CHILD: &str = "KURUMI_CGROUP_PERMISSION_TEST";
     if let Some(path) = std::env::var_os(CHILD) {
-        if kurumi_containerd_helper::process::effective_uid() == 0 {
-            kurumi_containerd_helper::process::set_groups(&[]).unwrap();
-            kurumi_containerd_helper::process::set_gid(65534).unwrap();
-            kurumi_containerd_helper::process::set_uid(65534).unwrap();
+        if kurumi_containerd_abi::process::effective_uid() == 0 {
+            kurumi_containerd_abi::process::set_groups(&[]).unwrap();
+            kurumi_containerd_abi::process::set_gid(65534).unwrap();
+            kurumi_containerd_abi::process::set_uid(65534).unwrap();
         }
         let directory = File::open(path).unwrap();
         let error = super::cgroup_processes(&directory).unwrap_err();
@@ -607,10 +607,10 @@ fn termination_does_not_fall_back_on_kill_permission_denied() {
     use std::{os::unix::fs::PermissionsExt, process::Command};
     const CHILD: &str = "KURUMI_CGROUP_KILL_PERMISSION_TEST";
     if let Some(path) = std::env::var_os(CHILD) {
-        if kurumi_containerd_helper::process::effective_uid() == 0 {
-            kurumi_containerd_helper::process::set_groups(&[]).unwrap();
-            kurumi_containerd_helper::process::set_gid(65534).unwrap();
-            kurumi_containerd_helper::process::set_uid(65534).unwrap();
+        if kurumi_containerd_abi::process::effective_uid() == 0 {
+            kurumi_containerd_abi::process::set_groups(&[]).unwrap();
+            kurumi_containerd_abi::process::set_gid(65534).unwrap();
+            kurumi_containerd_abi::process::set_uid(65534).unwrap();
         }
         let error = super::terminate_cgroup(
             &File::open(path).unwrap(),

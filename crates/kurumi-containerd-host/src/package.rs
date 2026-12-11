@@ -4,7 +4,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use kurumi_containerd_config::Config;
-use kurumi_containerd_helper::fs::OPEN_NONBLOCK;
+use kurumi_containerd_abi::fs::OPEN_NONBLOCK;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;

@@ -14,7 +14,7 @@ use std::{
 };
 
 use kurumi_containerd_config::Config;
-use kurumi_containerd_helper::{
+use kurumi_containerd_abi::{
     fs::{OPEN_CLOEXEC, OPEN_NOFOLLOW, OPEN_NONBLOCK},
     process::{
         ForkResult, NamespaceFlags, WaitStatus, chdir, chroot, close_fds_except, execve, fchdir,

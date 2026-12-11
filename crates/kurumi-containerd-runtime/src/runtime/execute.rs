@@ -16,7 +16,7 @@ use std::{
 };
 
 use kurumi_containerd_config::{AndroidConfig, IsolationMode};
-use kurumi_containerd_helper::{
+use kurumi_containerd_abi::{
     process::{
         ForkResult, NamespaceFlags, WaitStatus, chdir, chroot, close_fds_except, current_pid,
         execve, fchdir, fork, init_groups, set_gid, set_uid, setns, waitpid,

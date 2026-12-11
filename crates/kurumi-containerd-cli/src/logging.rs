@@ -1,6 +1,6 @@
 use std::io::{self, IsTerminal, Write};
 
-use kurumi_containerd_helper::process::effective_uid;
+use kurumi_containerd_abi::process::effective_uid;
 use kurumi_containerd_host::logs::LogFile;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::filter_fn;

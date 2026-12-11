@@ -3,7 +3,7 @@
 
 use std::{fs, path::Path};
 
-use kurumi_containerd_helper::fs::{MountFlags, mount, unmount};
+use kurumi_containerd_abi::fs::{MountFlags, mount, unmount};
 
 use super::{create_mountpoint_file, make_bind_tree_read_only};
 

@@ -9,7 +9,7 @@ use std::{
 };
 
 use kurumi_containerd_config::Config;
-use kurumi_containerd_helper::fs::{LoopController, LoopDevice, MountFlags, mount, unmount};
+use kurumi_containerd_abi::fs::{LoopController, LoopDevice, MountFlags, mount, unmount};
 
 use crate::{
     Result,

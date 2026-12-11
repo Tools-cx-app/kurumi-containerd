@@ -11,7 +11,7 @@ use std::{
 };
 
 use kurumi_containerd_config::{BinfmtArch, BinfmtConfig};
-use kurumi_containerd_helper::fs::{MountFlags, mount, unmount};
+use kurumi_containerd_abi::fs::{MountFlags, mount, unmount};
 use tempfile::TempDir;
 use uuid::Uuid;
 

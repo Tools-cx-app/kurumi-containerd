@@ -123,7 +123,7 @@ impl RuntimeRegistry {
             }
         }
         runtime.owner = Some(host::process::ProcessHandle::open(
-            kurumi_containerd_helper::process::current_pid(),
+            kurumi_containerd_abi::process::current_pid(),
         )?);
         Ok(runtime)
     }
@@ -253,5 +253,5 @@ pub(crate) fn runtime_workdir() -> Result<PathBuf> {
 /// Reports whether the current kernel exposes pidfd process handles.
 #[must_use]
 pub fn pidfd_available() -> bool {
-    host::process::ProcessHandle::open(kurumi_containerd_helper::process::current_pid()).is_ok()
+    host::process::ProcessHandle::open(kurumi_containerd_abi::process::current_pid()).is_ok()
 }

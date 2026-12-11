@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kurumi_containerd_error::{ErrorContext as _, Result, bail, ensure};
-use kurumi_containerd_helper::signal::{Signal, SignalActionFlags, SignalHandler, set_signal_handler};
-use kurumi_containerd_helper::terminal::{PollEvents, poll};
+use kurumi_containerd_abi::signal::{Signal, SignalActionFlags, SignalHandler, set_signal_handler};
+use kurumi_containerd_abi::terminal::{PollEvents, poll};
 use kurumi_containerd_host::process::ProcessHandle;
 use uds::UnixStreamExt;
 

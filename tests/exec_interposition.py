@@ -14,7 +14,7 @@ import tempfile
 def main():
     root = Path(__file__).resolve().parent.parent
     build = subprocess.run(
-        ["cargo", "test", "--locked", "-p", "kurumi-containerd-helper", "--lib",
+        ["cargo", "test", "--locked", "-p", "kurumi-containerd-abi", "--lib",
          "--no-run", "--message-format=json"],
         cwd=root, capture_output=True, text=True, check=True,
     )

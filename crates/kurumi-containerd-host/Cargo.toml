@@ -15,7 +15,7 @@ servicectl = ["kurumi-containerd-config/servicectl"]
 anstyle-parse = { version = "1.0.0", default-features = false }
 kurumi-containerd-config = { path = "../kurumi-containerd-config" }
 kurumi-containerd-error = { workspace = true, features = ["runtime"] }
-kurumi-containerd-helper.workspace = true
+kurumi-containerd-abi.workspace = true
 fs2.workspace = true
 flate2.workspace = true
 hex.workspace = true

@@ -8,7 +8,7 @@ members = [
   "crates/kurumi-containerd-error",
   "crates/kurumi-containerd-daemon",
   "crates/kurumi-containerd-host",
-  "crates/kurumi-containerd-helper",
+  "crates/kurumi-containerd-abi",
   "crates/kurumi-containerd-runtime",
   "crates/kurumi-containerd-tui",
   "xtask",
@@ -33,7 +33,7 @@ hex = "0.4.3"
 flate2 = { version = "1.1.11", default-features = false, features = [
   "rust_backend",
 ] }
-kurumi-containerd-helper = { path = "crates/kurumi-containerd-helper" }
+kurumi-containerd-abi = { path = "crates/kurumi-containerd-abi" }
 kurumi-containerd-error = { path = "crates/kurumi-containerd-error", default-features = false }
 kurumi-containerd-host = { path = "crates/kurumi-containerd-host" }
 libc = "0.2.191"

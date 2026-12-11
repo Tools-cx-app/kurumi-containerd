@@ -6,7 +6,7 @@ use std::io::{self, Seek, Write};
 use std::os::fd::AsRawFd;
 
 use fs2::FileExt;
-use kurumi_containerd_helper::fs::anonymous_memory_file;
+use kurumi_containerd_abi::fs::anonymous_memory_file;
 use serde::{Serialize, de::DeserializeOwned};
 
 /// An anonymous, fork-shared file used to coordinate host and runtime processes.

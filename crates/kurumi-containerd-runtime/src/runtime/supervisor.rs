@@ -5,12 +5,12 @@ use std::{fs::File, io, os::fd::AsFd};
 #[cfg(feature = "servicectl")]
 use std::time::{Duration, Instant};
 
-use kurumi_containerd_helper::{
+use kurumi_containerd_abi::{
     process::{WaitStatus, dup_stdio, is_interrupted, read, waitpid, write},
     signal::{Signal, SignalActionFlags, SignalHandler, SignalNumber, set_signal_handler},
 };
 #[cfg(feature = "servicectl")]
-use kurumi_containerd_helper::terminal::{PollEvents, poll};
+use kurumi_containerd_abi::terminal::{PollEvents, poll};
 
 use crate::{
     Result,
@@ -31,7 +31,7 @@ pub(super) fn supervise_shared(
     cgroup: &mut Cgroup,
     state_store: &StateStore,
 ) -> Result<WaitStatus> {
-    let worker_pid = kurumi_containerd_helper::process::current_pid();
+    let worker_pid = kurumi_containerd_abi::process::current_pid();
     let worker_start_time = crate::host::process::process_start_time(worker_pid)?;
     let directory = cgroup.directory()?;
     let init = ProcessHandle::open(child)?;

@@ -8,8 +8,8 @@ use std::{
 };
 
 use kurumi_containerd_config::AndroidConfig;
-use kurumi_containerd_helper::fs::{MountFlags, mount};
-use kurumi_containerd_helper::kernelsu::KernelSu;
+use kurumi_containerd_abi::fs::{MountFlags, mount};
+use kurumi_containerd_abi::kernelsu::KernelSu;
 
 pub use crate::selinux::{SelinuxGuard, SelinuxState};
 use crate::{

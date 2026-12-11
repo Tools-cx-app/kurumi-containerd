@@ -19,9 +19,9 @@ use std::{
 };
 
 use kurumi_containerd_config::ResourceConfig;
-use kurumi_containerd_helper::fs::{MountFlags, TMPFS_MAGIC, filesystem_type, mount, unmount};
+use kurumi_containerd_abi::fs::{MountFlags, TMPFS_MAGIC, filesystem_type, mount, unmount};
 #[cfg(feature = "servicectl")]
-use kurumi_containerd_helper::{process::current_pid, signal::Signal};
+use kurumi_containerd_abi::{process::current_pid, signal::Signal};
 use procfs::{
     ProcessCGroup,
     process::{MountInfo, Process},

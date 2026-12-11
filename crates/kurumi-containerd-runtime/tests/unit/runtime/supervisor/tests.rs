@@ -27,7 +27,7 @@ fn generation_report_preserves_init_exit_and_signal_identity() {
         let child = Command::new("sh").args(["-c", command]).spawn().unwrap();
         let pid = i32::try_from(child.id()).unwrap();
         let init_status = waitpid_retry(pid).unwrap();
-        let (reader, writer) = kurumi_containerd_helper::process::pipe().unwrap();
+        let (reader, writer) = kurumi_containerd_abi::process::pipe().unwrap();
         write_generation_status(&writer, init_status).unwrap();
         drop(writer);
         let worker_status = WaitStatus::Exited(42, wait_status_code(init_status));
@@ -45,7 +45,7 @@ fn generation_report_preserves_init_exit_and_signal_identity() {
             _ => assert_eq!(received, WaitStatus::Exited(pid, 0)),
         }
     }
-    let (reader, writer) = kurumi_containerd_helper::process::pipe().unwrap();
+    let (reader, writer) = kurumi_containerd_abi::process::pipe().unwrap();
     let status = WaitStatus::Signaled(43, Signal::Quit.into(), true);
     write_generation_status(&writer, status).unwrap();
     drop(writer);
@@ -63,7 +63,7 @@ fn generation_report_preserves_init_exit_and_signal_identity() {
 #[test]
 fn generation_report_rejects_truncated_or_invalid_results() {
     for payload in [b"".as_slice(), b"E", b"E\0\0", b"E\0\0\0"] {
-        let (reader, writer) = kurumi_containerd_helper::process::pipe().unwrap();
+        let (reader, writer) = kurumi_containerd_abi::process::pipe().unwrap();
         write(&writer, payload).unwrap();
         drop(writer);
         let error = read_generation_status(&reader, 43, WaitStatus::Exited(42, 0))
@@ -78,7 +78,7 @@ fn generation_report_rejects_truncated_or_invalid_results() {
         (b'S', 0),
         (b'C', i32::MAX),
     ] {
-        let (reader, writer) = kurumi_containerd_helper::process::pipe().unwrap();
+        let (reader, writer) = kurumi_containerd_abi::process::pipe().unwrap();
         let mut payload = [kind; 5];
         payload[1..].copy_from_slice(&value.to_ne_bytes());
         write(&writer, &payload).unwrap();
@@ -93,7 +93,7 @@ fn generation_report_does_not_hide_worker_failures() {
         WaitStatus::Exited(42, 125),
         WaitStatus::Signaled(42, Signal::Kill.into(), false),
     ] {
-        let (reader, writer) = kurumi_containerd_helper::process::pipe().unwrap();
+        let (reader, writer) = kurumi_containerd_abi::process::pipe().unwrap();
         write_generation_status(&writer, WaitStatus::Exited(43, 0)).unwrap();
         drop(writer);
         assert!(read_generation_status(&reader, 43, worker_status).is_err());

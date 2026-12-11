@@ -5,12 +5,12 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use kurumi_containerd_helper::fs::LoopController;
-use kurumi_containerd_helper::process::{
+use kurumi_containerd_abi::fs::LoopController;
+use kurumi_containerd_abi::process::{
     ForkResult, NamespaceFlags, WaitStatus, current_pid, fork, unshare, waitpid,
 };
-use kurumi_containerd_helper::security::{FilterInstruction, SECCOMP_ALLOW, install_seccomp};
-use kurumi_containerd_helper::terminal::{open_pty, socket_pair};
+use kurumi_containerd_abi::security::{FilterInstruction, SECCOMP_ALLOW, install_seccomp};
+use kurumi_containerd_abi::terminal::{open_pty, socket_pair};
 use procfs::process::MountInfo;
 
 use crate::{Result, error::ErrorContext as _, memory::MemoryFile, process::ProcessHandle};
@@ -278,7 +278,7 @@ fn probe_in_child(probe: impl FnOnce() -> std::io::Result<()>) -> bool {
         Ok(ForkResult::Parent { child }) => loop {
             match waitpid(child, false) {
                 Ok(status) => break matches!(status, WaitStatus::Exited(_, 0)),
-                Err(error) if kurumi_containerd_helper::process::is_interrupted(&error) => {}
+                Err(error) if kurumi_containerd_abi::process::is_interrupted(&error) => {}
                 Err(_) => break false,
             }
         },

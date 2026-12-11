@@ -4,7 +4,7 @@
 use std::fs;
 use std::sync::{Arc, OnceLock};
 
-use kurumi_containerd_helper::process::current_pid;
+use kurumi_containerd_abi::process::current_pid;
 use procfs::process::Process;
 use serde::{Deserialize, Serialize};
 

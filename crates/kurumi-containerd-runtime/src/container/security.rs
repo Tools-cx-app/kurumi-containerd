@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use kurumi_containerd_config::{IsolationMode, SecurityConfig};
-use kurumi_containerd_helper::{
+use kurumi_containerd_abi::{
     fs::{MountFlags, mount},
     security::{
         ADDRESS_FAMILY_ALG, FilterInstruction, SECCOMP_ALLOW, SECCOMP_ERRNO_NOT_IMPLEMENTED,
@@ -14,7 +14,7 @@ use kurumi_containerd_helper::{
     },
 };
 #[cfg(feature = "servicectl")]
-use kurumi_containerd_helper::security::syscall_reboot;
+use kurumi_containerd_abi::security::syscall_reboot;
 
 use crate::{Result, error::ErrorContext as _};
 

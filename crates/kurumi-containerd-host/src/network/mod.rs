@@ -10,7 +10,7 @@ use std::{
 };
 
 use kurumi_containerd_config::{Config, NetworkMode, Protocol};
-use kurumi_containerd_helper::process::{NamespaceFlags, setns};
+use kurumi_containerd_abi::process::{NamespaceFlags, setns};
 
 use crate::{
     Result, RuntimeError,

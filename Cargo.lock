@@ -874,15 +874,25 @@ name = "kurumi-containerd"
 version = "0.4.0"
 dependencies = [
  "clap",
+ "kurumi-containerd-abi",
  "kurumi-containerd-config",
  "kurumi-containerd-daemon",
  "kurumi-containerd-error",
- "kurumi-containerd-helper",
  "kurumi-containerd-host",
  "kurumi-containerd-runtime",
  "kurumi-containerd-tui",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "kurumi-containerd-abi"
+version = "0.4.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
+ "tempfile",
+ "uds",
 ]
 
 [[package]]
@@ -905,9 +915,9 @@ name = "kurumi-containerd-daemon"
 version = "0.4.0"
 dependencies = [
  "fs2",
+ "kurumi-containerd-abi",
  "kurumi-containerd-config",
  "kurumi-containerd-error",
- "kurumi-containerd-helper",
  "kurumi-containerd-host",
  "kurumi-containerd-runtime",
  "serde",
@@ -930,16 +940,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurumi-containerd-helper"
-version = "0.4.0"
-dependencies = [
- "bitflags 2.13.2",
- "libc",
- "tempfile",
- "uds",
-]
-
-[[package]]
 name = "kurumi-containerd-host"
 version = "0.4.0"
 dependencies = [
@@ -948,9 +948,9 @@ dependencies = [
  "flate2",
  "fs2",
  "hex",
+ "kurumi-containerd-abi",
  "kurumi-containerd-config",
  "kurumi-containerd-error",
- "kurumi-containerd-helper",
  "libc",
  "mio",
  "procfs",
@@ -973,9 +973,9 @@ name = "kurumi-containerd-runtime"
 version = "0.4.0"
 dependencies = [
  "fs2",
+ "kurumi-containerd-abi",
  "kurumi-containerd-config",
  "kurumi-containerd-error",
- "kurumi-containerd-helper",
  "kurumi-containerd-host",
  "libc",
  "procfs",

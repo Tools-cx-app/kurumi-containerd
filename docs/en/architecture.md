@@ -16,7 +16,7 @@ crates/
   kurumi-containerd-config/   strict JSON schema, path resolution, and validation
   kurumi-containerd-error/    shared error types, result aliases, and context
   kurumi-containerd-daemon/   UDS client/server, autostart, and request dispatch
-  kurumi-containerd-helper/   target-aware Linux and Android syscall wrappers
+  kurumi-containerd-abi/   target-aware Linux and Android syscall wrappers
   kurumi-containerd-host/     host resources and platform integration
   kurumi-containerd-runtime/  lifecycle, isolation, and state
   kurumi-containerd-tui/      ratatui manager and CLI action dispatch

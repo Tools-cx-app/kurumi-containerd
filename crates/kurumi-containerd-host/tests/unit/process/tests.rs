@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn opens_and_probes_current_process() {
-    let pid = kurumi_containerd_helper::process::current_pid();
+    let pid = kurumi_containerd_abi::process::current_pid();
     let process = ProcessHandle::open(pid).unwrap();
     process.send_signal(SignalNumber::NONE).unwrap();
     assert_eq!(process.pid().as_raw(), pid);

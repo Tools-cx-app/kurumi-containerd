@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use kurumi_containerd_config::IsolationMode;
-use kurumi_containerd_helper::process::effective_uid;
+use kurumi_containerd_abi::process::effective_uid;
 #[cfg(test)]
-use kurumi_containerd_helper::process::parent_pid as current_parent_pid;
+use kurumi_containerd_abi::process::parent_pid as current_parent_pid;
 use procfs::process::Process;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

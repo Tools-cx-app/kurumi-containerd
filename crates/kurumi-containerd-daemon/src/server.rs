@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 
 use fs2::FileExt;
 use kurumi_containerd_error::{ErrorContext as _, Result, RuntimeError, ensure};
-use kurumi_containerd_helper::process::{ForkResult, StandardStream, WaitStatus};
-use kurumi_containerd_helper::process::{duplicate_standard_stream, fork};
-use kurumi_containerd_helper::process::{set_child_subreaper, setsid, waitpid};
-use kurumi_containerd_helper::signal::{Signal, SignalActionFlags, SignalHandler, set_signal_handler};
-use kurumi_containerd_helper::terminal::{PollEvents, poll, receive_stream_fds};
+use kurumi_containerd_abi::process::{ForkResult, StandardStream, WaitStatus};
+use kurumi_containerd_abi::process::{duplicate_standard_stream, fork};
+use kurumi_containerd_abi::process::{set_child_subreaper, setsid, waitpid};
+use kurumi_containerd_abi::signal::{Signal, SignalActionFlags, SignalHandler, set_signal_handler};
+use kurumi_containerd_abi::terminal::{PollEvents, poll, receive_stream_fds};
 use kurumi_containerd_host::logs::{LogFile, socket_directory};
 use tracing::level_filters::LevelFilter;
 use uds::UnixStreamExt;

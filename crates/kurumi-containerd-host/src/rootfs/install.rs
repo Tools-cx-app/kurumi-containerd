@@ -11,7 +11,7 @@ use std::{
     process::Command,
 };
 
-use kurumi_containerd_helper::{
+use kurumi_containerd_abi::{
     fs::{
         LoopController, LoopDevice, MountFlags, mount, rename_exchange, sync_filesystem, unmount,
     },

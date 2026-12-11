@@ -19,7 +19,7 @@ kurumi-containerd-config = { path = "../kurumi-containerd-config" }
 fs2.workspace = true
 kurumi-containerd-error = { workspace = true, features = ["runtime"] }
 kurumi-containerd-host.workspace = true
-kurumi-containerd-helper.workspace = true
+kurumi-containerd-abi.workspace = true
 libc.workspace = true
 procfs.workspace = true
 serde.workspace = true

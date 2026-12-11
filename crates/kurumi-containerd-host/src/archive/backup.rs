@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use kurumi_containerd_helper::fs::{OPEN_CLOEXEC, OPEN_NOFOLLOW};
+use kurumi_containerd_abi::fs::{OPEN_CLOEXEC, OPEN_NOFOLLOW};
 use tempfile::Builder;
 use zip::{ZipWriter, write::SimpleFileOptions};
 

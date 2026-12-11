@@ -3,7 +3,7 @@
 
 use std::os::fd::{AsFd, AsRawFd};
 
-use kurumi_containerd_helper::kernelsu::KernelSu;
+use kurumi_containerd_abi::kernelsu::KernelSu;
 
 pub fn wrap_stdio() {
     let driver = match KernelSu::open() {
