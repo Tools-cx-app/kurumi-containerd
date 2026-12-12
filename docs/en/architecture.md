@@ -5,7 +5,7 @@
 [Documentation](README.md)
 
 KurumiContainerd separates command presentation, container policy, and host
-resources across nine workspace crates. This page describes those boundaries,
+resources across ten application crates. This page describes those boundaries,
 resource ownership, daemon communication, and in-memory process identity checks.
 
 ## Workspace boundaries
@@ -13,6 +13,7 @@ resource ownership, daemon communication, and in-memory process identity checks.
 ```text
 crates/
   kurumi-containerd-cli/      command parsing and output
+  kurumi-containerd-api/      Axum HTTP routes, file transfers, tasks and SSE
   kurumi-containerd-config/   strict JSON schema, path resolution, and validation
   kurumi-containerd-error/    shared error types, result aliases, and context
   kurumi-containerd-daemon/   UDS client/server, autostart, and request dispatch
@@ -25,7 +26,7 @@ crates/
 
 The CLI package and executable are named `kurumi-containerd`; the other crates
 provide internal implementation boundaries. Dependencies run toward lower-level
-services: CLI uses TUI, daemon, runtime output types, configuration, and host; TUI uses daemon, runtime output types, and
+services: CLI uses API, TUI, daemon, runtime output types, configuration, and host; TUI uses daemon, runtime output types, and
 configuration; daemon uses runtime, configuration, helper, and error; runtime uses fs, host, configuration, helper, and error; host uses
 fs, configuration, helper, and error; fs uses ABI and error; configuration uses error. Helper and error do
 not depend on other workspace crates. Host never imports runtime lifecycle state
@@ -195,6 +196,15 @@ Directory modules group related production submodules: host `network` and
 modules use `<module>.rs`; terminal, configuration, and TUI rendering helpers
 stay together when they share lifecycle or rendering state. Test files retain
 their locations and visibility through explicit paths where needed.
+
+### HTTP API process
+
+The CLI always includes the [HTTP API](api.md). The daemon launches it in a separate
+process so Tokio never runs in the single-threaded daemon or its forked runtime
+workers. The API reports readiness after binding and exits when its control
+channel closes. Its UDS client checks the root peer and parent PID and cannot
+autostart a replacement daemon. Only tasks, temporary file handles and sampling
+snapshots live in the API process. The daemon retains the sole runtime registry.
 
 ### TUI backend and presentation
 

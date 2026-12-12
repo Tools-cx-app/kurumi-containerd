@@ -78,6 +78,9 @@ TUI 会捕获非交互操作的结果和诊断输出。
 日志跨多次启动持续追加。
 Android 的 `/dev` 通常位于 tmpfs，重启设备会清空日志。
 
+daemon 会自动启动 [HTTP API](api.md)，默认监听 `127.0.0.1:8080`。它使用 socket 旁的
+`api.token` 和 daemon 启动时的 `HOME`。
+
 升级正在运行的 daemon 时，`sudo kurumi-containerd daemon-reload` 会加载新二进制并停止它管理的容器。
 重新在后台启动容器后，即可查看控制台日志。
 

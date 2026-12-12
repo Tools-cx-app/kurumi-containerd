@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-v3-only
 
 use std::fs::{self, File, Permissions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -82,6 +83,10 @@ fn run_server(listener: UnixListener, lock: &File, verbose: bool) -> Result<()> 
             SignalActionFlags::empty(),
         )?;
     }
+    let mut workers = Workers::default();
+    if let Err(error) = workers.launch_api() {
+        tracing::error!(%error, "HTTP API unavailable; continuing with Unix socket only");
+    }
     tracing::info!(
         pid = std::process::id(),
         socket = SOCKET_PATH,
@@ -93,7 +98,7 @@ fn run_server(listener: UnixListener, lock: &File, verbose: bool) -> Result<()> 
     duplicate_standard_stream(&null, StandardStream::Output)?;
     duplicate_standard_stream(&null, StandardStream::Error)?;
     drop(null);
-    let result = event_loop(listener, lock);
+    let result = event_loop(listener, lock, workers);
     tracing::info!("daemon stopped");
     result
 }
@@ -173,9 +178,8 @@ fn bind() -> Result<Option<(UnixListener, File)>> {
 }
 
 #[allow(unsafe_code)]
-fn event_loop(listener: UnixListener, _lock: &File) -> Result<()> {
+fn event_loop(listener: UnixListener, _lock: &File, mut workers: Workers) -> Result<()> {
     let mut service = Service::default();
-    let mut workers = Workers::default();
     let mut sequence = 0_u64;
     while !STOPPING.load(Ordering::Relaxed) {
         workers.reap();
@@ -262,6 +266,28 @@ fn event_loop(listener: UnixListener, _lock: &File) -> Result<()> {
 struct Workers(Vec<(i32, UnixStream)>);
 
 impl Workers {
+    fn launch_api(&mut self) -> Result<()> {
+        let (mut control, child) = UnixStream::pair()?;
+        control.set_read_timeout(Some(Duration::from_secs(10)))?;
+        let mut process = Command::new(std::env::current_exe()?)
+            .arg("__api")
+            .stdin(Stdio::from(OwnedFd::from(child.try_clone()?)))
+            .stdout(Stdio::from(OwnedFd::from(child)))
+            .stderr(LogFile::Daemon.open()?)
+            .spawn()?;
+        let mut ready = [0];
+        if control.read_exact(&mut ready).is_err() || ready != *b"R" {
+            let _ = process.kill();
+            let _ = process.wait();
+            return Err(RuntimeError::Message(
+                "API failed its startup handshake".into(),
+            ));
+        }
+        self.0.push((i32::try_from(process.id())?, control));
+        tracing::info!(pid = process.id(), "HTTP API started");
+        Ok(())
+    }
+
     fn reap(&mut self) {
         // Reap adopted monitors too, but retain supervisor PIDs until waitpid
         // confirms exit so shutdown never signals a recycled process.

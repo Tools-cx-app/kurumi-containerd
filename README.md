@@ -213,6 +213,11 @@ and `container.log` records background console output prefixed by container name
 Runtime state and recovery metadata
 stay in memory. Daemon exit terminates tracked containers and triggers cleanup.
 
+The daemon also launches the built-in [HTTP API](docs/en/api.md) at `127.0.0.1:8080/api/v1`.
+All requests require a Bearer token from the private `api.token` next to `socket.sock`.
+The API uses the daemon's startup `HOME`. Set `KURUMI_API_READ_ONLY=true` or change
+`KURUMI_API_LISTEN` to another loopback address before starting the daemon.
+
 ## Commands
 
 ```text

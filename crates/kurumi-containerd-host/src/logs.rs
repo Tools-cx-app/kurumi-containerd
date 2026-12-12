@@ -54,7 +54,51 @@ pub enum LogFile {
     Daemon,
 }
 
+/// # Errors
+/// Returns errors when the private daemon directory or token cannot be provisioned.
+pub fn api_token_path() -> Result<std::path::PathBuf> {
+    let _directory = socket_directory()?;
+    let path = Path::new(SOCKET_PATH).with_file_name("api.token");
+    match File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+    {
+        Ok(mut file) => {
+            writeln!(
+                file,
+                "{}{}",
+                uuid::Uuid::new_v4().simple(),
+                uuid::Uuid::new_v4().simple()
+            )?;
+            file.sync_all()?;
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(path)
+}
+
 impl LogFile {
+    /// # Errors
+    /// Returns an error for unsafe ownership, permissions or I/O failures.
+    pub fn read_console() -> Result<Option<File>> {
+        let _directory = socket_directory()?;
+        let path = Path::new(SOCKET_PATH).with_file_name("container.log");
+        let file = match File::options()
+            .read(true)
+            .custom_flags(OPEN_CLOEXEC | OPEN_NOFOLLOW | OPEN_NONBLOCK)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        Self::validate(&file, &path)?;
+        Ok(Some(file))
+    }
+
     /// Opens a private, append-only writer beside the daemon socket.
     /// # Errors
     /// Returns an error for an unsafe directory, unsafe file or I/O failure.
@@ -72,6 +116,11 @@ impl LogFile {
             .custom_flags(OPEN_CLOEXEC | OPEN_NOFOLLOW | OPEN_NONBLOCK | libc::O_NOCTTY)
             .open(&path)
             .with_context(|| format!("cannot open {}", path.display()))?;
+        Self::validate(&file, &path)?;
+        Ok(file)
+    }
+
+    fn validate(file: &File, path: &Path) -> Result<()> {
         let metadata = file.metadata()?;
         ensure!(
             metadata.is_file()
@@ -81,7 +130,7 @@ impl LogFile {
             "log must be a private root-owned regular file with one link: {}",
             path.display()
         );
-        Ok(file)
+        Ok(())
     }
 }
 

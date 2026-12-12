@@ -44,6 +44,7 @@ pub enum Operation {
         command: Vec<String>,
     },
     Info,
+    Stats,
     Pid,
     List,
     Scan,
@@ -61,6 +62,7 @@ impl Operation {
             Self::Enter { .. } => "enter",
             Self::Run { .. } => "run",
             Self::Info => "info",
+            Self::Stats => "stats",
             Self::Pid => "pid",
             Self::List => "list",
             Self::Scan => "scan",
@@ -85,6 +87,7 @@ pub enum Response {
     },
     Status(i32),
     Info(ContainerInfo),
+    Stats(kurumi_containerd_host::cgroup::ResourceUsage),
     Pid(i32),
     Containers(Vec<ContainerState>),
     Error(String),
@@ -177,6 +180,7 @@ impl Job {
             }
             Operation::Run { command } => Response::Status(runtime.run(&command)?),
             Operation::Info => Response::Info(runtime.info()?),
+            Operation::Stats => Response::Stats(runtime.usage()?),
             Operation::Pid => Response::Pid(runtime.pid()?),
             Operation::List | Operation::Scan => unreachable!("handled by the registry"),
         })

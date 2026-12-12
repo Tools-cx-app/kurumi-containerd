@@ -4,7 +4,7 @@
 
 [文档目录](README.md)
 
-KurumiContainerd 用九个工作区 crate 分别承担命令呈现、容器策略和宿主资源管理。
+KurumiContainerd 用十个应用 crate 分别承担命令呈现、容器策略和宿主资源管理。
 本文说明各层边界、资源归属、daemon 通讯和内存状态的进程身份校验。
 
 ## 工作区边界
@@ -12,6 +12,7 @@ KurumiContainerd 用九个工作区 crate 分别承担命令呈现、容器策�
 ```text
 crates/
   kurumi-containerd-cli/      command parsing and output
+  kurumi-containerd-api/      Axum HTTP routes, file transfers, tasks and SSE
   kurumi-containerd-config/   strict JSON schema, path resolution, and validation
   kurumi-containerd-error/    shared error types, result aliases, and context
   kurumi-containerd-daemon/   UDS client/server, autostart, and request dispatch
@@ -23,11 +24,16 @@ crates/
 ```
 
 CLI 的包名和可执行文件名均为 `kurumi-containerd`，其他 crate 则划分内部实现职责。
-依赖指向较低层服务：CLI 使用 TUI、daemon、runtime 输出类型、configuration 和 host；TUI 使用 daemon、runtime
+依赖指向较低层服务：CLI 使用 API、TUI、daemon、runtime 输出类型、configuration 和 host；TUI 使用 daemon、runtime
 输出类型和 configuration；daemon 使用 runtime、configuration、helper 和 error；runtime 使用 fs、host、configuration、helper 和 error；host 使用
 fs、configuration、helper 和 error；fs 使用 ABI 和 error；configuration 使用 error。helper 和 error 不依赖其他
 工作区 crate。host 不导入 runtime 的生命周期状态或 init 家族策略；共享所有权记录和关机
 回调由 runtime 传入。
+
+CLI 始终包含 [HTTP API](api.md)。daemon 在独立子进程中启动它，确保 Tokio 不进入单线程 daemon
+或其 fork 的运行时 worker。API 绑定端口后报告就绪，控制通道关闭后退出。它的 UDS client
+校验 root 对端和父进程 PID，不能反向拉起替代 daemon。API 进程仅保留任务、临时文件句柄
+和采样快照，唯一的运行时注册表仍由 daemon 管理。
 
 CLI 默认关闭 `tui` feature。执行 `cargo build -p kurumi-containerd` 时不会引入可选
 TUI 依赖及其终端依赖；添加 `--features tui` 才会包含它们及 `tui` 子命令。

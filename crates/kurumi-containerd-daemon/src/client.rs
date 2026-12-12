@@ -24,14 +24,30 @@ use crate::{
 pub struct Client {
     executable: std::path::PathBuf,
     verbose: bool,
+    owner: Option<i32>,
 }
 
 impl Client {
+    #[must_use]
+    pub fn is_available(&self) -> bool {
+        self.existing().and_then(|stream| probe(&stream)).is_ok()
+    }
+
+    #[must_use]
+    pub fn for_parent() -> Self {
+        Self {
+            executable: std::path::PathBuf::new(),
+            verbose: false,
+            owner: Some(kurumi_containerd_abi::process::parent_pid()),
+        }
+    }
+
     #[must_use]
     pub fn new(executable: &Path, verbose: bool) -> Self {
         Self {
             executable: executable.to_path_buf(),
             verbose,
+            owner: None,
         }
     }
 
@@ -41,6 +57,10 @@ impl Client {
     /// # Errors
     /// Returns errors from peer verification, shutdown, or replacement startup.
     pub fn reload_daemon(&self) -> Result<()> {
+        ensure!(
+            self.owner.is_none(),
+            "a managed frontend cannot reload its daemon"
+        );
         match UnixStream::connect(SOCKET_PATH) {
             Ok(stream) => {
                 let peer = root_peer(&stream)?;
@@ -171,9 +191,21 @@ impl Client {
         }
     }
 
+    fn existing(&self) -> Result<UnixStream> {
+        let stream = connect()?;
+        if let Some(owner) = self.owner {
+            let pid = root_peer(&stream)?
+                .pid()
+                .context("daemon peer PID is unavailable")?;
+            ensure!(i32::try_from(pid.get())? == owner, "daemon owner changed");
+        }
+        Ok(stream)
+    }
+
     fn connect(&self) -> Result<UnixStream> {
-        match connect() {
+        match self.existing() {
             Ok(stream) => return Ok(stream),
+            Err(error) if self.owner.is_some() => return Err(error),
             Err(error) => tracing::debug!(%error, socket = SOCKET_PATH, "starting daemon"),
         }
         let mut command = Command::new(&self.executable);

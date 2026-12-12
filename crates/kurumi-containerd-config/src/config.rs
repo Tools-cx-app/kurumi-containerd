@@ -438,7 +438,8 @@ pub(crate) fn safe_container_path(path: &Path) -> bool {
         && !path.starts_with("/.old_root")
 }
 
-pub(crate) fn valid_name(name: &str) -> bool {
+#[must_use]
+pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
         && name != ".."

@@ -19,6 +19,7 @@ first. Android root-module users can start with [Android deployment](android-mod
 | [Getting started](getting-started.md) | Build, install the first rootfs, verify operation and stop the container |
 | [Host kernel requirements](kernel-features.md) | Kconfig options for startup, isolation, networking, storage and resource limits |
 | [CLI and TUI](usage.md) | Container selection, lifecycle, command execution, backup, restore and systemd/OpenRC service management |
+| [HTTP API v1](api.md) | Daemon startup, authentication, container operations, archive transfers, monitoring and SSE |
 | [Portable container packages](usage.md#portable-packages) | Move a stopped container's rootfs and configuration to another host and map its external files |
 | [Configuration reference](configuration.md) | JSON fields, defaults, paths, isolation, networking, limits and Android options |
 | [Troubleshooting](troubleshooting.md) | Configuration, startup, cgroup, console, archive and recovery failures |
@@ -26,7 +27,7 @@ first. Android root-module users can start with [Android deployment](android-mod
 | [Shared-mode services](servicectl.md) | Dinit, s6-rc and servicectl prerequisites, installation, startup, rollback and acceptance |
 | [Configuration migration](migration-config-pointer.md) | Convert old TOML and pointer entries into one JSON registry |
 | [Shared-mode compatibility](shared-isolation-release.md) | Features, configuration, Rust API and persisted-state compatibility |
-| [Runtime architecture](architecture.md) | Seven crate boundaries, lifecycle, host resources and state trust |
+| [Runtime architecture](architecture.md) | Ten application crate boundaries, lifecycle, host resources and state trust |
 | [Development and verification](development.md) | Local checks, feature builds, cross-compilation, privileged tests and benchmarks |
 | [Implementation status and limits](status.md) | Available behavior, deployment requirements and remaining gaps |
 

@@ -83,6 +83,30 @@ impl ContainerInfo {
 }
 
 impl Runtime {
+    /// # Errors
+    /// Returns an error if the running container identity cannot be confirmed.
+    pub fn usage(&self) -> Result<crate::host::cgroup::ResourceUsage> {
+        use crate::host::cgroup::Cgroup;
+        use super::{validate_monitor_identity_for, validate_process_identity_for};
+        use procfs::process::Process;
+
+        let state = self.require_state()?;
+        let init = Process::new(state.init_pid)?;
+        let monitor = Process::new(state.monitor_pid)?;
+        let validate = || -> Result<()> {
+            kurumi_containerd_error::ensure!(
+                validate_process_identity_for(&state, &init)
+                    && validate_monitor_identity_for(&state, &monitor),
+                "container identity changed during resource sampling"
+            );
+            Ok(())
+        };
+        validate()?;
+        let groups = Cgroup::capture_membership(&state.name, &init, &monitor)?;
+        validate()?;
+        Ok(groups.usage())
+    }
+
     /// Returns the current container state and resource usage.
     ///
     /// # Errors

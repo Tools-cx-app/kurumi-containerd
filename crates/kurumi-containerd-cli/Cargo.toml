@@ -18,6 +18,7 @@ servicectl = [
 tui = ["dep:kurumi-containerd-tui"]
 
 [dependencies]
+kurumi-containerd-api = { path = "../kurumi-containerd-api" }
 kurumi-containerd-error = { workspace = true, features = ["runtime"] }
 clap.workspace = true
 kurumi-containerd-config = { path = "../kurumi-containerd-config" }

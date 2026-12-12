@@ -84,6 +84,9 @@ partially written console lines can span records. Log files grow by appending
 across starts. Android's `/dev`
 normally resides on tmpfs and is cleared at reboot.
 
+The daemon automatically starts the [HTTP API](api.md) on `127.0.0.1:8080` by
+default. It uses `api.token` beside the socket and the daemon's startup `HOME`.
+
 When upgrading a running daemon, `sudo kurumi-containerd daemon-reload` loads
 the new binary and stops its containers. Start them again in the background to
 capture their consoles.

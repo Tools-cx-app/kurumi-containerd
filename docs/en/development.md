@@ -43,6 +43,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+Run `cargo test -p kurumi-containerd-api` for unprivileged HTTP, file transfer,
+monitoring and SSE tests. After the host capability check, run
+`sudo python3 crates/kurumi-containerd-api/tests/daemon.py target/release/kurumi-containerd`
+on Linux with a release binary to test automatic API startup, authentication,
+reload and shutdown in private mount and PID namespaces.
+
 Use `cargo test -p kurumi-containerd-config` for one package, or append a test-name
 substring to narrow the run. Do not add `--locked` to Cargo commands.
 

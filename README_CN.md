@@ -183,6 +183,11 @@ TUI 选择容器后使用 Backup 输入输出路径；备份不包含 config.jso
 日志与 `socket.sock` 同目录，Linux 为 `/var/kurumi/`，Android 为 `/dev/kurumi/`。
 `client.log` 记录客户端诊断，`daemon.log` 记录请求，`container.log` 按容器名记录后台控制台输出。
 
+daemon 同时拉起内置的 [Axum HTTP API](docs/zh/api.md)，默认地址为 `127.0.0.1:8080/api/v1`。
+Bearer 令牌保存在 `socket.sock` 同目录的 `api.token`，仅限 root 使用。无需单独启动或启用 Cargo feature。
+API 使用 daemon 启动时的 `HOME`。启动前可设置 `KURUMI_API_READ_ONLY=true`，
+也可用 `KURUMI_API_LISTEN` 指定其他回环地址。
+
 缺少 PID/IPC namespace 的内核可显式设置 `"isolation": "shared-pid-ipc"`，
 使用前台服务 supervisor；不会在隔离启动失败后自动降级。该模式共享宿主可见 PID
 和 IPC，仅供可信工作负载，必须有 cgroup v2，但不要求 `cgroup.kill`。不支持普通

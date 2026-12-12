@@ -35,6 +35,19 @@ enum Commands {
     Daemon,
     /// Restart the daemon, stopping all containers it manages. Start it if absent.
     DaemonReload,
+    #[command(name = "__api", hide = true, about = "Run the daemon-managed HTTP API")]
+    Api {
+        #[arg(long, env = "KURUMI_API_LISTEN", default_value = "127.0.0.1:8080")]
+        listen: std::net::SocketAddr,
+        #[arg(long, env = "KURUMI_API_TOKEN_FILE")]
+        token_file: Option<PathBuf>,
+        #[arg(long, env = "KURUMI_API_READ_ONLY")]
+        read_only: bool,
+        #[arg(long, env = "KURUMI_API_MAX_CONNECTIONS", default_value_t = 64, value_parser = clap::value_parser!(u16).range(1..=1024))]
+        max_connections: u16,
+        #[arg(long = "map", env = "KURUMI_API_MAPPINGS", value_delimiter = ',', value_name = "KEY=PATH", value_parser = migration::parse_mapping)]
+        mappings: Vec<(String, PathBuf)>,
+    },
     /// Install a local rootfs archive into the configured target.
     Install {
         /// Local tar or ZIP rootfs archive.
@@ -121,7 +134,12 @@ fn main() -> std::process::ExitCode {
     let mut matches = Cli::command().get_matches();
     let command = matches.subcommand_name().unwrap_or_default().to_owned();
     let cli = Cli::from_arg_matches_mut(&mut matches).unwrap_or_else(|error| error.exit());
-    if !matches!(cli.command, Commands::Daemon) {
+    if matches!(cli.command, Commands::Api { .. }) {
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(std::io::stderr)
+            .init();
+    } else if !matches!(cli.command, Commands::Daemon) {
         logging::init(cli.verbose, &command, cli.name.as_deref());
         #[cfg(target_os = "android")]
         android::wrap_stdio();
@@ -147,6 +165,22 @@ fn run(cli: Cli) -> Result<()> {
     }
     if matches!(cli.command, Commands::Daemon) {
         return serve(cli.verbose);
+    }
+    if let Commands::Api {
+        listen,
+        token_file,
+        read_only,
+        max_connections,
+        mappings,
+    } = cli.command
+    {
+        return kurumi_containerd_api::serve(
+            listen,
+            token_file.as_deref(),
+            read_only,
+            max_connections,
+            mappings,
+        );
     }
     let executable = std::env::current_exe()?;
     let client = Client::new(&executable, cli.verbose);

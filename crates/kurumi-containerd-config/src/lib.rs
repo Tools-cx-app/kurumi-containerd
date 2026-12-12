@@ -9,7 +9,7 @@ mod migration;
 mod model;
 mod registry;
 
-pub use config::{ConfigError, Result, resolve_container_path};
+pub use config::{ConfigError, Result, resolve_container_path, valid_name};
 pub use environment::parse_environment;
 pub use model::{
     AndroidConfig, BindMount, BinfmtArch, BinfmtConfig, Config, ContainerConfig, IsolationMode,

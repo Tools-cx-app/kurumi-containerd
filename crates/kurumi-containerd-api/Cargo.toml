@@ -1,0 +1,28 @@
+[package]
+name = "kurumi-containerd-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum.workspace = true
+futures-util.workspace = true
+kurumi-containerd-abi.workspace = true
+kurumi-containerd-config = { path = "../kurumi-containerd-config" }
+kurumi-containerd-daemon = { path = "../kurumi-containerd-daemon" }
+kurumi-containerd-error = { workspace = true, features = ["runtime"] }
+kurumi-containerd-host.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+
+[lints]
+workspace = true

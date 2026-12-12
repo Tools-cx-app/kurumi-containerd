@@ -36,6 +36,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+运行 `cargo test -p kurumi-containerd-api` 可在无特权下验证 HTTP、文件传输、监控和 SSE。
+主机能力检查通过后，在 Linux 使用 release 二进制运行
+`sudo python3 crates/kurumi-containerd-api/tests/daemon.py target/release/kurumi-containerd`，
+在独立挂载和 PID 命名空间内验证 API 自动启动、认证、重载和关闭。
+
 缩小测试范围可使用 `cargo test -p kurumi-containerd-config`，或在包名后追加
 测试名称子串。不要在 Cargo 命令中添加 `--locked`。
 

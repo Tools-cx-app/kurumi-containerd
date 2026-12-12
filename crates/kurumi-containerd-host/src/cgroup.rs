@@ -53,6 +53,9 @@ pub struct CgroupMembership {
     directories: Vec<File>,
 }
 
+mod usage;
+pub use usage::ResourceUsage;
+
 impl CgroupMembership {
     /// Joins the captured hierarchies without changing their limits.
     ///
