@@ -77,3 +77,7 @@ impl MemoryFile {
             .open(format!("/proc/self/fd/{}", self.0.as_raw_fd()))
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/memory/tests.rs"]
+mod tests;

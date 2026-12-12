@@ -46,3 +46,6 @@ struct WireRequest {
     request: Request,
     attach_stdio: bool,
 }
+
+#[cfg(test)]
+mod tests;

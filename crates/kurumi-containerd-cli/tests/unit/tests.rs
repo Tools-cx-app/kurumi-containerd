@@ -128,3 +128,66 @@ fn rejects_invalid_sizes() {
         assert!(parse_size(value).is_err(), "accepted {value}");
     }
 }
+
+#[test]
+fn run_preserves_command_arguments_and_rejects_missing_command() {
+    let cli = Cli::try_parse_from([
+        "kurumi-containerd",
+        "--name",
+        "test",
+        "run",
+        "/bin/sh",
+        "-c",
+        "printf '%s' \"$1\"",
+        "--",
+        "hello world",
+    ])
+    .unwrap();
+    assert_eq!(cli.name.as_deref(), Some("test"));
+    assert!(
+        matches!(cli.command, Commands::Run { command } if command == ["/bin/sh", "-c", "printf '%s' \"$1\"", "--", "hello world"])
+    );
+    for command in ["run", "exec"] {
+        assert!(Cli::try_parse_from(["kurumi-containerd", command]).is_err());
+    }
+}
+
+#[test]
+fn import_mapping_requires_a_key_and_absolute_host_path() {
+    for mapping in [
+        "",
+        "mount.0",
+        "=/data",
+        "mount.0=",
+        "mount.0=relative",
+        "mount.0=../escape",
+    ] {
+        assert!(
+            Cli::try_parse_from([
+                "kurumi-containerd",
+                "import",
+                "system.kurumi",
+                "--map",
+                mapping
+            ])
+            .is_err(),
+            "{mapping}"
+        );
+    }
+    let cli = Cli::try_parse_from([
+        "kurumi-containerd",
+        "import",
+        "system.kurumi",
+        "--map",
+        "mount.0=/new data",
+        "--map",
+        "environment_file=/etc/guest.env",
+        "--size",
+        "1GiB",
+    ])
+    .unwrap();
+    assert!(
+        matches!(cli.command, Commands::Import { mappings, size: Some(size), inspect: false, .. }
+        if mappings == [("mount.0".into(), PathBuf::from("/new data")), ("environment_file".into(), PathBuf::from("/etc/guest.env"))] && size == 1024_u64.pow(3))
+    );
+}

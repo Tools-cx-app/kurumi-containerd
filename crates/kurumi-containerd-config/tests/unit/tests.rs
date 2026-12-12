@@ -524,3 +524,23 @@ fn shared_isolation_requires_servicectl_feature() {
     let error = serde_json::from_value::<Config>(value).unwrap_err();
     assert!(error.to_string().contains("shared-pid-ipc"));
 }
+
+#[test]
+fn loading_shared_isolation_matches_compiled_feature_without_rewriting_config() {
+    let (dir, config) = test_config();
+    let mut value = serde_json::to_value(config).unwrap();
+    value["container"]["isolation"] = "shared-pid-ipc".into();
+    let source = serde_json::to_vec(&vec![value]).unwrap();
+    let path = dir.path().join("config.json");
+    fs::write(&path, &source).unwrap();
+
+    let result = Config::load(&path);
+    #[cfg(feature = "servicectl")]
+    assert_eq!(
+        result.unwrap().container.isolation,
+        IsolationMode::SharedPidIpc
+    );
+    #[cfg(not(feature = "servicectl"))]
+    assert!(result.unwrap_err().to_string().contains("shared-pid-ipc"));
+    assert_eq!(fs::read(path).unwrap(), source);
+}

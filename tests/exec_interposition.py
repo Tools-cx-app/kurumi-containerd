@@ -14,7 +14,7 @@ import tempfile
 def main():
     root = Path(__file__).resolve().parent.parent
     build = subprocess.run(
-        ["cargo", "test", "--locked", "-p", "kurumi-containerd-abi", "--lib",
+        ["cargo", "test", "-p", "kurumi-containerd-abi", "--lib",
          "--no-run", "--message-format=json"],
         cwd=root, capture_output=True, text=True, check=True,
     )
@@ -40,8 +40,14 @@ int execve(const char *path, char *const argv[], char *const envp[]) {
             env=environment,
         )
         assert probe.returncode == 99, "execve interposer was not loaded"
+        test = "process::tests::closes_non_stdio_descriptors_on_exec"
+        listed = subprocess.run(
+            [binary, "--exact", test, "--list"],
+            capture_output=True, text=True, check=True,
+        )
+        assert f"{test}: test" in listed.stdout, "descriptor exec test was not found"
         subprocess.run(
-            [binary, "--exact", "process::tests::closes_non_stdio_descriptors_on_exec"],
+            [binary, "--exact", test],
             env=dict(environment, KURUMI_FD_EXEC_TEST="1"), check=True,
         )
     print("PASS: helper executes the shell without invoking the host execve interposer")

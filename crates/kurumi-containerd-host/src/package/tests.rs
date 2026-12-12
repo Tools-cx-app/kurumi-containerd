@@ -103,3 +103,127 @@ fn rejects_corrupt_payload_and_manifest_before_install() {
     fs::write(&path, &bytes[..600]).unwrap();
     assert!(ContainerPackage::open(&path).is_err());
 }
+
+fn portable_manifest() -> serde_json::Value {
+    json!({
+        "version": 1,
+        "config": {"runtime": {}, "container": {"name": "portable"}},
+        "rootfs_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    })
+}
+
+fn write_package_members(path: &Path, members: &[(&str, &[u8])]) {
+    let mut archive = tar::Builder::new(fs::File::create(path).unwrap());
+    for (name, contents) in members {
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o600);
+        header.set_size(u64::try_from(contents.len()).unwrap());
+        header.set_cksum();
+        archive.append_data(&mut header, name, *contents).unwrap();
+    }
+    archive.finish().unwrap();
+}
+
+#[test]
+fn rejects_unsupported_or_machine_specific_manifests_even_with_valid_checksums() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("invalid.kurumi");
+    for (field, value, message) in [
+        (
+            "/version",
+            json!(2),
+            "unsupported container package version",
+        ),
+        ("/rootfs_sha256", json!("bad"), "invalid rootfs SHA-256"),
+        (
+            "/rootfs_sha256",
+            json!("A".repeat(64)),
+            "invalid rootfs SHA-256",
+        ),
+        (
+            "/rootfs_sha256",
+            json!("g".repeat(64)),
+            "invalid rootfs SHA-256",
+        ),
+        (
+            "/config/container/rootfs",
+            json!("/host/rootfs"),
+            "machine-specific",
+        ),
+        (
+            "/config/container/rootfs_image",
+            json!("/host/disk.img"),
+            "machine-specific",
+        ),
+        (
+            "/config/container/uuid",
+            json!(uuid::Uuid::new_v4()),
+            "machine-specific",
+        ),
+        (
+            "/unknown",
+            json!(true),
+            "invalid container package manifest",
+        ),
+    ] {
+        let mut manifest = portable_manifest();
+        // Insert missing leaf fields while keeping the surrounding manifest valid.
+        let (parent, key) = field.rsplit_once('/').unwrap();
+        manifest.pointer_mut(parent).unwrap()[key] = value;
+        let metadata = serde_json::to_vec(&manifest).unwrap();
+        let checksum = hex::encode(Sha256::digest(&metadata));
+        write_package_members(
+            &path,
+            &[
+                (PAYLOAD, b"abc"),
+                (MANIFEST, &metadata),
+                (MANIFEST_HASH, checksum.as_bytes()),
+            ],
+        );
+        let error = ContainerPackage::open(&path).err().unwrap();
+        assert!(error.to_string().contains(message), "{field}: {error}");
+    }
+}
+
+#[test]
+fn rejects_missing_reordered_duplicate_and_oversized_package_members() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("layout.kurumi");
+    let metadata = serde_json::to_vec(&portable_manifest()).unwrap();
+    let checksum = hex::encode(Sha256::digest(&metadata));
+    let payload = (PAYLOAD, b"abc".as_slice());
+    let manifest = (MANIFEST, metadata.as_slice());
+    let hash = (MANIFEST_HASH, checksum.as_bytes());
+    write_package_members(&path, &[payload, manifest, hash]);
+    assert!(ContainerPackage::open(&path).is_ok());
+
+    let oversized = vec![b' '; usize::try_from(MAX_MANIFEST + 1).unwrap()];
+    for (members, message) in [
+        (vec![manifest, hash], "expected regular package member"),
+        (
+            vec![payload, hash, manifest],
+            "expected regular package member",
+        ),
+        (vec![payload, manifest], "missing package member"),
+        (
+            vec![payload, manifest, hash, manifest],
+            "unexpected package member",
+        ),
+        (
+            vec![(PAYLOAD, b"".as_slice()), manifest, hash],
+            "empty package rootfs",
+        ),
+        (
+            vec![payload, (MANIFEST, oversized.as_slice()), hash],
+            "manifest exceeds 1 MiB",
+        ),
+        (
+            vec![payload, manifest, (MANIFEST_HASH, b"short".as_slice())],
+            "invalid manifest checksum length",
+        ),
+    ] {
+        write_package_members(&path, &members);
+        let error = ContainerPackage::open(&path).err().unwrap();
+        assert!(error.to_string().contains(message), "{message}: {error}");
+    }
+}
