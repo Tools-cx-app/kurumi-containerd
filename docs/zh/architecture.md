@@ -4,7 +4,7 @@
 
 [文档目录](README.md)
 
-KurumiContainerd 用八个工作区 crate 分别承担命令呈现、容器策略和宿主资源管理。
+KurumiContainerd 用九个工作区 crate 分别承担命令呈现、容器策略和宿主资源管理。
 本文说明各层边界、资源归属、daemon 通讯和内存状态的进程身份校验。
 
 ## 工作区边界
@@ -16,6 +16,7 @@ crates/
   kurumi-containerd-error/    shared error types, result aliases, and context
   kurumi-containerd-daemon/   UDS client/server, autostart, and request dispatch
   kurumi-containerd-abi/   target-aware Linux and Android syscall wrappers
+  kurumi-containerd-fs/       filesystem image and OverlayFS mounts
   kurumi-containerd-host/     host resources and platform integration
   kurumi-containerd-runtime/  lifecycle, isolation, and state
   kurumi-containerd-tui/      ratatui manager and CLI action dispatch
@@ -23,8 +24,8 @@ crates/
 
 CLI 的包名和可执行文件名均为 `kurumi-containerd`，其他 crate 则划分内部实现职责。
 依赖指向较低层服务：CLI 使用 TUI、daemon、runtime 输出类型、configuration 和 host；TUI 使用 daemon、runtime
-输出类型和 configuration；daemon 使用 runtime、configuration、helper 和 error；runtime 使用 host、configuration、helper 和 error；host 使用
-configuration、helper 和 error；configuration 使用 error。helper 和 error 不依赖其他
+输出类型和 configuration；daemon 使用 runtime、configuration、helper 和 error；runtime 使用 fs、host、configuration、helper 和 error；host 使用
+fs、configuration、helper 和 error；fs 使用 ABI 和 error；configuration 使用 error。helper 和 error 不依赖其他
 工作区 crate。host 不导入 runtime 的生命周期状态或 init 家族策略；共享所有权记录和关机
 回调由 runtime 传入。
 
@@ -141,6 +142,12 @@ src/
 | `network/state.rs` | 内存网络状态与 NAT 租约 |
 | `cgroup.rs` | cgroup v1/v2 限制和层级检测 |
 | `android.rs` | Android 宿主集成，仅在 Android 目标上公开 |
+
+fs crate 包含 `image.rs` 和 `overlay.rs`，通过 `Filesystem` 枚举识别 ext4/Btrfs，
+通过 `ImageMount` 管理镜像 loop 或块设备挂载、同步和卸载，并负责临时 OverlayFS 准备。
+host 和 runtime 直接调用 fs；host 不重新导出 fs API。fs 只依赖 ABI 和共享错误 crate。
+rootfs 配置、归档安装、备份和可移植包仍归 host；原始 OS 操作仍在 ABI，生命周期和挂载
+命名空间策略仍在 runtime。
 
 宿主资源 API 只接收实际需要的配置：`Rootfs` 接收 rootfs 路径；网络设置接收容器名、网络
 模式和网络选项。接收完整 Config 的构造方法作为 runtime 以外调用方的兼容适配器保留。

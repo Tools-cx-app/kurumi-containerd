@@ -349,38 +349,8 @@ impl Runtime {
     }
 
     fn setup_volatile_root(&self, lower: &Path) -> Result<PathBuf> {
-        tracing::debug!(lower = %lower.display(), "setting up volatile rootfs");
         let base = self.volatile_dir.join(&self.config.container.name);
-        fs::create_dir_all(&base)?;
-        mount(
-            Some(Path::new("tmpfs")),
-            &base,
-            Some("tmpfs"),
-            MountFlags::NOSUID | MountFlags::NODEV,
-            Some("mode=700"),
-        )
-        .context("failed to mount volatile tmpfs")?;
-        let upper = base.join("upper");
-        let work = base.join("work");
-        let merged = base.join("merged");
-        for directory in [&upper, &work, &merged] {
-            fs::create_dir_all(directory)?;
-        }
-        let options = format!(
-            "lowerdir={},upperdir={},workdir={}",
-            lower.display(),
-            upper.display(),
-            work.display()
-        );
-        mount(
-            Some(Path::new("overlay")),
-            &merged,
-            Some("overlay"),
-            MountFlags::EMPTY,
-            Some(options.as_str()),
-        )
-        .context("failed to mount volatile overlay")?;
-        Ok(merged)
+        kurumi_containerd_fs::overlay::prepare(lower, &base)
     }
 }
 

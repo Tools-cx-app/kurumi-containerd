@@ -3,20 +3,13 @@
 
 use std::{
     fs::{self, File, OpenOptions},
-    os::{
-        fd::AsFd,
-        unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
-    },
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Command,
 };
 
-use kurumi_containerd_abi::{
-    fs::{
-        LoopController, LoopDevice, MountFlags, mount, rename_exchange, sync_filesystem, unmount,
-    },
-    process::effective_uid,
-};
+use kurumi_containerd_abi::{fs::rename_exchange, process::effective_uid};
+use kurumi_containerd_fs::image::ImageMount;
 use uuid::Uuid;
 
 use crate::{
@@ -106,7 +99,7 @@ fn install_image(
         format_ext4(&staged)?;
 
         let mountpoint = mount_base.with_extension(format!("install-{}", Uuid::new_v4()));
-        let mut mounted = MountedImage::mount(&staged, &mountpoint)?;
+        let mut mounted = ImageMount::mount(&staged, &mountpoint)?;
         archive::extract(archive_path, mounted.path())?;
         validate(mounted.path())?;
         mounted.finish()?;
@@ -142,65 +135,6 @@ fn format_ext4(path: &Path) -> Result<()> {
         String::from_utf8_lossy(&output.stderr).trim()
     );
     Ok(())
-}
-
-struct MountedImage {
-    path: PathBuf,
-    loop_device: Option<LoopDevice>,
-    mounted: bool,
-}
-
-impl MountedImage {
-    fn mount(image: &Path, path: &Path) -> Result<Self> {
-        fs::create_dir_all(path)?;
-        let mut device = LoopController::open()
-            .context("failed to open /dev/loop-control")?
-            .attach(image)
-            .context("failed to attach temporary rootfs image")?;
-        if let Err(error) = mount(
-            Some(device.path()),
-            path,
-            Some("ext4"),
-            MountFlags::NOATIME | MountFlags::NODIRATIME,
-            None,
-        ) {
-            let _ = device.clear();
-            let _ = fs::remove_dir(path);
-            return Err(error).context("failed to mount temporary rootfs image");
-        }
-        Ok(Self {
-            path: path.to_path_buf(),
-            loop_device: Some(device),
-            mounted: true,
-        })
-    }
-
-    fn path(&self) -> &Path {
-        &self.path
-    }
-
-    fn finish(&mut self) -> Result<()> {
-        let root = File::open(&self.path)?;
-        sync_filesystem(root.as_fd())?;
-        unmount(&self.path, false).context("failed to unmount temporary rootfs image")?;
-        self.mounted = false;
-        if let Some(device) = self.loop_device.take() {
-            let mut device = device;
-            device.clear()?;
-        }
-        fs::remove_dir(&self.path)?;
-        Ok(())
-    }
-}
-
-impl Drop for MountedImage {
-    fn drop(&mut self) {
-        if self.mounted {
-            let _ = unmount(&self.path, true);
-        }
-        self.loop_device.take();
-        let _ = fs::remove_dir(&self.path);
-    }
 }
 
 fn reject_unsafe_target(target: &Path, force: bool, directory: bool) -> Result<()> {

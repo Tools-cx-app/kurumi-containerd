@@ -1,0 +1,19 @@
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
+[package]
+name = "kurumi-containerd-fs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kurumi-containerd-abi.workspace = true
+kurumi-containerd-error = { workspace = true, features = ["runtime"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

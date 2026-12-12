@@ -5,7 +5,7 @@
 [Documentation](README.md)
 
 KurumiContainerd separates command presentation, container policy, and host
-resources across eight workspace crates. This page describes those boundaries,
+resources across nine workspace crates. This page describes those boundaries,
 resource ownership, daemon communication, and in-memory process identity checks.
 
 ## Workspace boundaries
@@ -17,6 +17,7 @@ crates/
   kurumi-containerd-error/    shared error types, result aliases, and context
   kurumi-containerd-daemon/   UDS client/server, autostart, and request dispatch
   kurumi-containerd-abi/   target-aware Linux and Android syscall wrappers
+  kurumi-containerd-fs/       filesystem image and OverlayFS mounts
   kurumi-containerd-host/     host resources and platform integration
   kurumi-containerd-runtime/  lifecycle, isolation, and state
   kurumi-containerd-tui/      ratatui manager and CLI action dispatch
@@ -25,8 +26,8 @@ crates/
 The CLI package and executable are named `kurumi-containerd`; the other crates
 provide internal implementation boundaries. Dependencies run toward lower-level
 services: CLI uses TUI, daemon, runtime output types, configuration, and host; TUI uses daemon, runtime output types, and
-configuration; daemon uses runtime, configuration, helper, and error; runtime uses host, configuration, helper, and error; host uses
-configuration, helper, and error; configuration uses error. Helper and error do
+configuration; daemon uses runtime, configuration, helper, and error; runtime uses fs, host, configuration, helper, and error; host uses
+fs, configuration, helper, and error; fs uses ABI and error; configuration uses error. Helper and error do
 not depend on other workspace crates. Host never imports runtime lifecycle state
 or init-family policy. Runtime passes shared ownership records and shutdown callbacks.
 
@@ -167,6 +168,14 @@ Host resources live in the host crate's `src/`:
 | `network/state.rs` | In-memory network ownership and NAT leases |
 | `cgroup.rs` | Cgroup v1/v2 limits and hierarchy detection |
 | `android.rs` | Android host integration, exposed only on Android targets |
+
+The fs crate contains `image.rs` and `overlay.rs`. It owns ext4/Btrfs image
+recognition through the `Filesystem` enum, loop-backed or block-device image
+mounts through `ImageMount`, sync/unmount cleanup, and ephemeral OverlayFS
+preparation. Host and runtime call fs directly; host does not re-export its APIs.
+Fs depends only on ABI and shared errors. Rootfs configuration, archive
+installation, backup, and portable packages remain in host. Raw OS operations
+remain in ABI; lifecycle and mount namespace policy remain in runtime.
 
 Host resource APIs take the configuration data they need: rootfs paths for
 `Rootfs`, and the container name, network mode, and network options for network

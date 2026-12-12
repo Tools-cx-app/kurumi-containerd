@@ -130,6 +130,9 @@ jobs:
           - package: kurumi-containerd-config
             features: servicectl
             args: "--no-default-features --features servicectl"
+          - package: kurumi-containerd-fs
+            features: minimal
+            args: "--no-default-features"
           - package: kurumi-containerd-host
             features: servicectl
             args: "--no-default-features --features servicectl"

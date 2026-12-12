@@ -940,6 +940,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kurumi-containerd-fs"
+version = "0.4.0"
+dependencies = [
+ "kurumi-containerd-abi",
+ "kurumi-containerd-error",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "kurumi-containerd-host"
 version = "0.4.0"
 dependencies = [
@@ -951,6 +961,7 @@ dependencies = [
  "kurumi-containerd-abi",
  "kurumi-containerd-config",
  "kurumi-containerd-error",
+ "kurumi-containerd-fs",
  "libc",
  "mio",
  "procfs",
@@ -976,6 +987,7 @@ dependencies = [
  "kurumi-containerd-abi",
  "kurumi-containerd-config",
  "kurumi-containerd-error",
+ "kurumi-containerd-fs",
  "kurumi-containerd-host",
  "libc",
  "procfs",

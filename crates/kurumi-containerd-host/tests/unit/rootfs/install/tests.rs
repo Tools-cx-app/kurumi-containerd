@@ -3,7 +3,8 @@
 
 use tempfile::tempdir;
 
-use super::{super::detect_filesystem, *};
+use super::*;
+use kurumi_containerd_fs::image::{Filesystem, detect_filesystem};
 
 #[test]
 fn directory_install_commits_valid_archive() {
@@ -112,7 +113,7 @@ fn formatted_sparse_file_is_ext4() {
     let file = File::create(&path).unwrap();
     file.set_len(64 * 1024 * 1024).unwrap();
     format_ext4(&path).unwrap();
-    assert_eq!(detect_filesystem(&path).unwrap(), "ext4");
+    assert_eq!(detect_filesystem(&path).unwrap(), Filesystem::Ext4);
     let metadata = fs::metadata(path).unwrap();
     assert_eq!(metadata.len(), 64 * 1024 * 1024);
     assert!(std::os::unix::fs::MetadataExt::blocks(&metadata) * 512 < metadata.len());

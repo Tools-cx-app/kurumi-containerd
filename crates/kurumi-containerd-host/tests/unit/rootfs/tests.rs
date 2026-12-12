@@ -9,6 +9,9 @@ use std::os::unix::{
 use tempfile::{TempDir, tempdir};
 
 use super::*;
+use std::fs::{self, File};
+use kurumi_containerd_abi::fs::{MountFlags, mount, unmount};
+use kurumi_containerd_fs::image::{Filesystem, detect_filesystem};
 
 fn backup_fixture() -> (TempDir, Rootfs) {
     let directory = tempdir().unwrap();
@@ -218,10 +221,10 @@ fn btrfs_images_archive_nested_subvolumes_and_reject_mounts() {
             .unwrap()
             .success()
     );
-    assert_eq!(detect_filesystem(&image).unwrap(), "btrfs");
+    assert_eq!(detect_filesystem(&image).unwrap(), Filesystem::Btrfs);
     let rootfs = Rootfs::from_paths(None, Some(&image), &directory.path().join("mount"));
     {
-        let prepared = rootfs.prepare().unwrap();
+        let mut prepared = ImageMount::mount(&image, &directory.path().join("mount")).unwrap();
         let root = prepared.as_ref();
         fs::write(root.join("file"), b"root").unwrap();
         fs::hard_link(root.join("file"), root.join("linked-file")).unwrap();
@@ -244,6 +247,7 @@ fn btrfs_images_archive_nested_subvolumes_and_reject_mounts() {
                 fs::metadata(&path).unwrap().dev()
             );
         }
+        prepared.finish().unwrap();
     }
 
     for extension in ["tar", "xz", "zst", "zip"] {
