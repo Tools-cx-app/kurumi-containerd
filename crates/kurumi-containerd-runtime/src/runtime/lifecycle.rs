@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-v3-only
 
 use std::{
+    cell::Cell,
     fs::File,
-    io::Read,
-    os::fd::OwnedFd,
+    io::{Read, Write as _},
+    os::fd::{AsFd as _, OwnedFd},
     path::{Path, PathBuf},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use kurumi_containerd_config::{IsolationMode, NetworkMode};
@@ -19,6 +20,7 @@ use kurumi_containerd_abi::{
         write,
     },
     signal::{Signal, kill},
+    terminal::{PollEvents, poll},
 };
 use uuid::Uuid;
 
@@ -32,7 +34,7 @@ use super::supervisor::{
 #[cfg(target_os = "android")]
 use crate::host::android;
 use crate::{
-    ContainerState, Result, Runtime, RuntimeError,
+    ContainerState, Result, Runtime, RuntimeError, RuntimeOwner, RuntimeRegistry,
     container::init,
     error::{ErrorContext as _, bail, ensure},
     host::{
@@ -47,6 +49,43 @@ use crate::{
     },
     runtime::state::{namespace_inode, store::StateStore, validate_process_identity},
 };
+
+impl RuntimeRegistry {
+    /// Broadcasts a stop to all monitors and waits for their inherited readers to close.
+    ///
+    /// # Errors
+    /// Returns an error if notification fails or cleanup exceeds the shutdown budget.
+    pub fn shutdown(self, timeout: Duration) -> Result<()> {
+        let Some((owner, writer)) = self.owner else {
+            return Ok(());
+        };
+        let mut writer = File::from(writer);
+        writer.write_all(b"S")?;
+        drop(owner);
+        let started = Instant::now();
+        loop {
+            let remaining = timeout.saturating_sub(started.elapsed());
+            let millis = i32::try_from(remaining.as_millis()).unwrap_or(i32::MAX);
+            match poll([(writer.as_fd(), PollEvents::empty())], millis) {
+                Ok([events]) if events.contains(PollEvents::ERROR) => return Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error.into()),
+                Ok(_) => bail!("timed out waiting for container monitors to stop"),
+            }
+        }
+    }
+}
+
+impl RuntimeOwner {
+    fn stopping(&self) -> Result<bool> {
+        loop {
+            match poll([(self.shutdown.as_fd(), PollEvents::READABLE)], 0) {
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                result => return Ok(result?[0].contains(PollEvents::READABLE)),
+            }
+        }
+    }
+}
 
 impl Runtime {
     /// Starts the configured container and returns its live runtime state.
@@ -223,8 +262,8 @@ impl Runtime {
         loop {
             if let Some(owner) = &self.owner {
                 ensure!(
-                    !owner.wait_for_exit(Duration::ZERO)?,
-                    "daemon exited before container startup"
+                    !owner.process.wait_for_exit(Duration::ZERO)? && !owner.stopping()?,
+                    "daemon stopped before container startup"
                 );
             }
             let (boot_reader, boot_writer) = pipe().context("failed to create boot pipe")?;
@@ -440,11 +479,22 @@ impl Runtime {
                 }
             }
 
+            let stopping = Cell::new(None::<Instant>);
+            let timeout = Duration::from_secs(self.config.runtime.stop_timeout_seconds);
             let check_owner = || -> Result<()> {
-                if let Some(owner) = &self.owner
-                    && owner.wait_for_exit(Duration::ZERO)?
-                {
+                let Some(owner) = &self.owner else {
+                    return Ok(());
+                };
+                let timed_out = stopping
+                    .get()
+                    .is_some_and(|start| start.elapsed() >= timeout);
+                if timed_out || owner.process.wait_for_exit(Duration::ZERO)? {
                     let _ = init_process.send_signal(Signal::Kill);
+                } else if stopping.get().is_none() && owner.stopping()? {
+                    if let Err(error) = init::request_shutdown(init_process, init_system) {
+                        tracing::warn!(%error, "daemon shutdown request failed; waiting before forced termination");
+                    }
+                    stopping.set(Some(Instant::now()));
                 }
                 Ok(())
             };
@@ -493,8 +543,14 @@ impl Runtime {
                     return Err(error);
                 }
             };
+            let daemon_stopping = stopping.get().is_some();
             if !shared && is_reboot_status(init_status) {
-                let Some(reboot_lock) = wait_for_reboot_lock(&self.store)? else {
+                let reboot_lock = if daemon_stopping {
+                    None
+                } else {
+                    wait_for_reboot_lock(&self.store)?
+                };
+                let Some(reboot_lock) = reboot_lock else {
                     self.remove_state_for(&state)?;
                     cgroup.remove()?;
                     return Ok(());
@@ -506,7 +562,7 @@ impl Runtime {
                 continue;
             }
 
-            let stop_requested = self.store.stop_requested()?;
+            let stop_requested = daemon_stopping || self.store.stop_requested()?;
             cgroup.remove()?;
             self.remove_state_for(&state)?;
             return container_exit_result(init_status, stop_requested);

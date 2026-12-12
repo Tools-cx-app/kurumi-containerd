@@ -105,6 +105,10 @@ pub struct Job {
 }
 
 impl Service {
+    pub(crate) fn shutdown(self) -> Result<()> {
+        self.registry.shutdown(std::time::Duration::from_secs(25))
+    }
+
     /// Resolves the request against the daemon's state before handing it to a worker.
     /// # Errors
     /// Returns an error when configuration or in-memory state is unavailable.

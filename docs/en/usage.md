@@ -420,9 +420,12 @@ against process identities. Runtime state and recovery metadata remain in memory
 The CLI automatically starts the daemon when its socket cannot be connected,
 printing startup logs. Linux uses `/var/kurumi/socket.sock` and Android uses
 `/dev/kurumi/socket.sock`. Request logs append to `daemon.log` beside the socket.
-The daemon detaches from the terminal and is adopted by PID 1. Daemon exit
-terminates its containers and triggers resource cleanup. Run `sudo kurumi-containerd daemon-reload`
-to restart it with an empty registry, or start it if absent. The command waits until
+The daemon detaches from the terminal and is adopted by PID 1. Run
+`sudo kurumi-containerd daemon-reload` to restart it with an empty registry, or
+start it if absent. The old daemon requests an orderly shutdown of all containers
+in parallel. Each monitor force-stops its init after `runtime.stop_timeout_seconds`.
+The old daemon waits up to 25 seconds for monitor cleanup before exiting, which
+triggers forced termination of any remaining containers. The command waits until
 the new daemon answers. JSON configuration and rootfs contents remain on disk.
 
 ## Host checks

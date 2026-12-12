@@ -259,7 +259,9 @@ fn event_loop(listener: UnixListener, _lock: &File, mut workers: Workers) -> Res
             }
         }
     }
-    Ok(())
+    drop(listener);
+    drop(workers);
+    service.shutdown()
 }
 
 #[derive(Default)]

@@ -4,7 +4,9 @@
 //! Core container lifecycle and host-integration primitives for `KurumiContainerd`.
 
 use std::collections::BTreeMap;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kurumi_containerd_config::Config;
 use kurumi_containerd_error as error;
@@ -89,6 +91,7 @@ pub trait ContainerRuntime {
 #[derive(Default)]
 pub struct RuntimeRegistry {
     stores: BTreeMap<String, StateStore>,
+    owner: Option<(Arc<RuntimeOwner>, OwnedFd)>,
     network: Option<host::network::NetworkState>,
     #[cfg(target_os = "android")]
     selinux: Option<host::android::SelinuxState>,
@@ -122,9 +125,13 @@ impl RuntimeRegistry {
                 runtime.selinux = selinux.clone();
             }
         }
-        runtime.owner = Some(host::process::ProcessHandle::open(
-            kurumi_containerd_abi::process::current_pid(),
-        )?);
+        if self.owner.is_none() {
+            let (shutdown, writer) = kurumi_containerd_abi::process::pipe()?;
+            let process =
+                host::process::ProcessHandle::open(kurumi_containerd_abi::process::current_pid())?;
+            self.owner = Some((Arc::new(RuntimeOwner { process, shutdown }), writer));
+        }
+        runtime.owner = self.owner.as_ref().map(|(owner, _)| Arc::clone(owner));
         Ok(runtime)
     }
 
@@ -139,6 +146,11 @@ impl RuntimeRegistry {
     }
 }
 
+struct RuntimeOwner {
+    process: host::process::ProcessHandle,
+    shutdown: OwnedFd,
+}
+
 /// A configured container runtime.
 pub struct Runtime {
     pub(crate) config: Config,
@@ -150,7 +162,7 @@ pub struct Runtime {
     pub(crate) network: host::network::NetworkState,
     #[cfg(target_os = "android")]
     pub(crate) selinux: host::android::SelinuxState,
-    pub(crate) owner: Option<host::process::ProcessHandle>,
+    owner: Option<Arc<RuntimeOwner>>,
 }
 
 impl Runtime {

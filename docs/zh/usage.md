@@ -339,7 +339,9 @@ sudo -H kurumi-containerd scan
 运行状态与恢复元数据均保存在内存。CLI 在 socket 连接失败时自动拉起 daemon 并打印日志。
 Linux socket 为 `/var/kurumi/socket.sock`，Android 为 `/dev/kurumi/socket.sock`。
 请求日志追加到 socket 同目录的 `daemon.log`。daemon 脱离终端并由 PID 1 收养。
-执行 `sudo kurumi-containerd daemon-reload` 会重启 daemon。旧 daemon 退出时会终止它管理的所有容器并触发资源清理，
+执行 `sudo kurumi-containerd daemon-reload` 会重启 daemon。旧 daemon 并行请求所有容器正常关机，
+各容器的 monitor 在 `runtime.stop_timeout_seconds` 到期后强制终止仍在运行的 init。
+旧 daemon 最多等待 25 秒让 monitor 完成清理，随后退出。此时仍在运行的容器会被强制终止。
 新 daemon 使用空注册表。若 daemon 尚未运行，此命令会直接启动它。命令在新 daemon 响应后返回。
 配置 JSON 和 rootfs 内容继续保存在磁盘。
 

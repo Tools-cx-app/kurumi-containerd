@@ -24,7 +24,15 @@ INIT = r"""
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-static void stop(int sig) { (void)sig; _exit(0); }
+static void stop(int sig) {
+    (void)sig;
+    char buffer[4096] = {0};
+    for (int chunk = 0; chunk < 32; ++chunk) {
+        if (write(1, buffer, sizeof(buffer)) < 0) _exit(1);
+    }
+    close(open("/stopped", O_WRONLY | O_CREAT, 0600));
+    _exit(0);
+}
 static void command_stop(int sig) {
     int fd = open("/command-signal", O_WRONLY | O_CREAT | O_TRUNC, 0600);
     unsigned char value = sig;
@@ -323,11 +331,32 @@ def main(binary):
             cli("start")
             wait_for("container ready before reload", lambda: (rootfs / "ready").exists())
             init_pid = int(cli("pid").stdout)
+            (rootfs / "stopped").unlink(missing_ok=True)
+            other_home = directory / "other-home"
+            other_rootfs = other_home / "rootfs"
+            other_rootfs.mkdir(parents=True)
+            (other_rootfs / "init").hardlink_to(rootfs / "init")
+            (other_rootfs / "ignore-term").touch()
+            other_registry = other_home / ".kurumi-containerd"
+            other_registry.mkdir()
+            (other_registry / "config.json").write_text(json.dumps([{
+                "runtime": {"stop_timeout_seconds": 1},
+                "container": {"name": name + "-other", "rootfs": str(other_rootfs),
+                              "init": "/init", "network": "host"}
+            }]))
+            cli("start", registry_home=other_home)
+            wait_for("unresponsive init ready", lambda: (other_rootfs / "ready").exists())
+            other_pid = int(cli("pid", registry_home=other_home).stdout)
+            failures = log.read_text().count("monitor failed")
             old_daemon = current_daemon
             cli("daemon-reload")
             current_daemon = detached()
             assert current_daemon != old_daemon and not live(old_daemon)
+            assert (rootfs / "stopped").exists(), "reload skipped graceful init shutdown"
+            assert not live(other_pid), "reload left unresponsive init running"
+            assert log.read_text().count("monitor failed") == failures
             assert not live(init_pid) and name not in cli("show").stdout
+            print("PASS: reload drains shutdown output and stops containers across registries")
             migrate_container(cli, directory, rootfs, name)
             (rootfs / "ready").unlink(missing_ok=True)
             saved_console = console_log.with_suffix(".saved")
