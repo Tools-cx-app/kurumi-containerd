@@ -167,16 +167,13 @@ jobs:
       - name: Generate checksums
         working-directory: dist
         run: |
-          sha256sum -- *.deb *.rpm *.tar.xz *.zip > SHA256SUMS
+          sha256sum -- kurumi-containerd-* > SHA256SUMS
           sha256sum --check SHA256SUMS
       - name: Create release
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            dist/*.deb
-            dist/*.rpm
-            dist/*.tar.xz
-            dist/*.zip
+            dist/kurumi-containerd-*
             dist/SHA256SUMS
           body_path: /tmp/changelog.md
           prerelease: ${{ contains(needs.validate.outputs.version, '-') }}
@@ -186,23 +183,32 @@ jobs:
     name: Notify Telegram release
     needs: publish
     runs-on: ubuntu-latest
+    concurrency: telegram-notification-bot
     permissions:
       contents: read
     env:
-      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-      CHAT_ID: ${{ secrets.CHAT_ID }}
+      TELEGRAM_ENABLED: ${{ secrets.BOT_TOKEN != '' && secrets.CHAT_ID != '' }}
     steps:
-      - name: Send Telegram release links
-        if: env.BOT_TOKEN != '' && env.CHAT_ID != ''
+      - name: Download published release assets
+        if: env.TELEGRAM_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir dist \
+            --pattern 'kurumi-containerd-*' --pattern SHA256SUMS
+          cd dist
+          sha256sum --check SHA256SUMS
+      - name: Send release packages and checksums to Telegram
+        if: env.TELEGRAM_ENABLED == 'true'
         uses: Tools-cx-app/telegram-upload-bot@master
         with:
           bot-token: ${{ secrets.BOT_TOKEN }}
           chat-id: ${{ secrets.CHAT_ID }}
           tags: containerd
           is-release: "true"
-          artifact-names: |
-            kurumi-containerd-*
-            SHA256SUMS
+          path: |
+            dist/kurumi-containerd-*
+            dist/SHA256SUMS
 
   module:
     name: Package Android module

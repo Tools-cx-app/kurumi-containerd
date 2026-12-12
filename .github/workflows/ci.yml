@@ -199,22 +199,45 @@ jobs:
           if-no-files-found: error
 
   artifacts:
-    name: Package build artifacts
+    name: Send CI builds to Telegram
     runs-on: ubuntu-latest
     needs: [android, android-module, linux, with-tui]
     if: github.event_name != 'pull_request'
+    concurrency: telegram-notification-bot
     permissions:
       contents: read
       actions: read
     env:
-      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-      CHAT_ID: ${{ secrets.CHAT_ID }}
+      TELEGRAM_ENABLED: ${{ secrets.BOT_TOKEN != '' && secrets.CHAT_ID != '' }}
     steps:
-      - name: Send Telegram artifact links
-        if: env.BOT_TOKEN != '' && env.CHAT_ID != ''
+      - name: Check out commit history
+        if: env.TELEGRAM_ENABLED == 'true'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download build artifacts
+        if: env.TELEGRAM_ENABLED == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: kurumi-containerd-*
+          path: artifacts
+      - name: Package binaries by platform and architecture
+        if: env.TELEGRAM_ENABLED == 'true'
+        run: |
+          mkdir -p dist
+          for binary in artifacts/kurumi-containerd-*/kurumi-containerd; do
+            directory=${binary%/*}
+            chmod +x "$binary"
+            tar -czf "dist/${directory##*/}.tar.gz" -C "$directory" kurumi-containerd
+          done
+      - name: Send builds and Android module to Telegram
+        if: env.TELEGRAM_ENABLED == 'true'
         uses: Tools-cx-app/telegram-upload-bot@master
         with:
           bot-token: ${{ secrets.BOT_TOKEN }}
           chat-id: ${{ secrets.CHAT_ID }}
           tags: containerd
-          artifact-names: "kurumi-containerd-*"
+          path: |
+            dist/*.tar.gz
+            artifacts/kurumi-containerd-android-module/*.zip

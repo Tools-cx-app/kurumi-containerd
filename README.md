@@ -132,15 +132,13 @@ Both Debian/RPM variants install the same package and executable paths; install 
 variant at a time. The Android root module continues to use release binaries.
 
 To enable Telegram notifications for successful CI builds and published releases,
-configure the repository Actions secrets `BOT_TOKEN` and `CHAT_ID`. After packaging, CI sends one message
-with GitHub artifact links for all platform builds, the Android module and the
-combined archives. After a GitHub Release is published, the release workflow sends
-a release notification with the release page and direct download links for its
-packages and `SHA256SUMS`.
-Pull requests and runs without both secrets skip notifications.
-Downloading CI artifacts requires GitHub sign-in and repository access; links expire
-when the artifacts expire or are deleted. Public release assets can be downloaded
-without signing in; private release assets require repository access.
+configure the repository Actions secrets `BOT_TOKEN` and `CHAT_ID`. The bot needs
+permission to send messages and documents to the target chat. CI attaches one
+`.tar.gz` per platform build, including Linux TUI variants, and the Android module
+ZIP. After publication, the release workflow downloads the published packages,
+verifies them against `SHA256SUMS` and attaches both the packages and checksum file.
+Chat members can download these files directly from Telegram without GitHub access.
+Pull requests and runs missing either secret skip notifications.
 
 Archives contain the executable, license, READMEs and example configuration.
 Debian/RPM packages install the executable into `/usr/bin` and documentation

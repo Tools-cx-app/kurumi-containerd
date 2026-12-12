@@ -129,12 +129,11 @@ debug 构建的诊断日志输出到 stdout，release 构建输出到 stderr。
 Android root 模块继续使用 release 二进制。
 
 在仓库 Actions secrets 中配置 `BOT_TOKEN` 和 `CHAT_ID`，即可启用 CI 构建成功及
-GitHub Release 发布后的 Telegram 通知。CI 打包完成后发送一条消息，包含所有平台
-构建、Android 模块和汇总包的 GitHub artifact 下载链接。Release 发布成功后发送
-发布通知，包含 Release 页面、发布包和 `SHA256SUMS` 的直接下载链接。
-Pull Request 或未同时配置两个 secret 时跳过通知。
-下载 CI artifact 需要登录 GitHub 并具有仓库访问权限；artifact 过期或被删除后，链接失效。
-公开 Release 附件无需登录即可下载；私有仓库的 Release 附件仍需要仓库访问权限。
+GitHub Release 发布后的 Telegram 通知。机器人需要在目标聊天中发送消息和文件的权限。
+CI 将各平台的二进制文件（含 Linux TUI 版本）分别打包为 `.tar.gz`，与 Android 模块
+ZIP 一起作为附件发送。Release 发布后，工作流下载已发布的包，按 `SHA256SUMS`
+校验通过后，将发布包和校验文件一起发送。聊天成员无需 GitHub 访问权限即可从
+Telegram 直接下载这些文件。Pull Request 或缺少任一 secret 时跳过通知。
 
 压缩包包含可执行文件、许可证、README 和示例配置。
 Debian/RPM 包将程序安装到 `/usr/bin`，文档和示例配置安装到
