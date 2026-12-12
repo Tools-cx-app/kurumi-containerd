@@ -188,3 +188,130 @@ fn backup_rejects_live_kernel_filesystems_without_writing_output() {
     assert!(rootfs.backup(&directory.path().join("proc.tar")).is_err());
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
 }
+
+#[test]
+#[ignore = "requires root in a private mount namespace, loop devices, mkfs.btrfs and btrfs"]
+fn btrfs_images_archive_nested_subvolumes_and_reject_mounts() {
+    use std::process::Command;
+
+    use crate::package::ContainerPackage;
+
+    mount(
+        None,
+        Path::new("/"),
+        None,
+        MountFlags::REC | MountFlags::PRIVATE,
+        None,
+    )
+    .unwrap();
+    let directory = tempdir().unwrap();
+    let image = directory.path().join("rootfs.img");
+    File::create(&image)
+        .unwrap()
+        .set_len(256 * 1024 * 1024)
+        .unwrap();
+    assert!(
+        Command::new("mkfs.btrfs")
+            .args(["-q", "-f"])
+            .arg(&image)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(detect_filesystem(&image).unwrap(), "btrfs");
+    let rootfs = Rootfs::from_paths(None, Some(&image), &directory.path().join("mount"));
+    {
+        let prepared = rootfs.prepare().unwrap();
+        let root = prepared.as_ref();
+        fs::write(root.join("file"), b"root").unwrap();
+        fs::hard_link(root.join("file"), root.join("linked-file")).unwrap();
+        for (subvolume, content) in [("var", "var"), ("var/lib", "lib")] {
+            let path = root.join(subvolume);
+            assert!(
+                Command::new("btrfs")
+                    .args(["subvolume", "create"])
+                    .arg(&path)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            fs::write(path.join("file"), content).unwrap();
+            fs::hard_link(path.join("file"), path.join("linked-file")).unwrap();
+            symlink("file", path.join("link")).unwrap();
+            symlink("missing", path.join("dangling")).unwrap();
+            assert_ne!(
+                fs::metadata(root).unwrap().dev(),
+                fs::metadata(&path).unwrap().dev()
+            );
+        }
+    }
+
+    for extension in ["tar", "xz", "zst", "zip"] {
+        let output = directory.path().join(format!("backup.{extension}"));
+        rootfs.backup(&output).unwrap();
+        let restored = directory.path().join(format!("restored-{extension}"));
+        fs::create_dir(&restored).unwrap();
+        crate::archive::extract(&output, &restored).unwrap();
+        assert_btrfs_archive_contents(&restored, extension != "zip");
+    }
+
+    let prepared = rootfs.prepare().unwrap();
+    let root = prepared.as_ref();
+    let config: Config = serde_json::from_value(serde_json::json!({
+        "runtime": {}, "container": { "name": "btrfs-test", "rootfs_image": image }
+    }))
+    .unwrap();
+    let output = directory.path().join("container.tar");
+    ContainerPackage::export(root, &output, config.clone()).unwrap();
+    let mut package = ContainerPackage::open(&output).unwrap();
+    let payload = package.verified_rootfs(directory.path()).unwrap();
+    let restored = directory.path().join("restored-package");
+    fs::create_dir(&restored).unwrap();
+    crate::archive::extract(payload.path(), &restored).unwrap();
+    assert_btrfs_archive_contents(&restored, true);
+
+    let target = root.join("extra");
+    fs::create_dir(&target).unwrap();
+    let mounted_rootfs = Rootfs::from_paths(Some(root), None, &directory.path().join("unused"));
+    // Both a bind of another subvolume and a different filesystem must remain excluded.
+    for filesystem in [None, Some("tmpfs")] {
+        let source = root.join("var");
+        let flags = if filesystem.is_none() {
+            MountFlags::BIND
+        } else {
+            MountFlags::EMPTY
+        };
+        mount(Some(&source), &target, filesystem, flags, None).unwrap();
+        let backup = directory.path().join("rejected.tar");
+        assert!(mounted_rootfs.backup(&backup).is_err());
+        assert!(!backup.exists());
+        let package = directory.path().join("rejected-package.tar");
+        assert!(ContainerPackage::export(root, &package, config.clone()).is_err());
+        assert!(!package.exists());
+        unmount(&target, false).unwrap();
+    }
+}
+
+fn assert_btrfs_archive_contents(root: &Path, hardlinks: bool) {
+    for (relative, content) in [("", "root"), ("var", "var"), ("var/lib", "lib")] {
+        let path = root.join(relative);
+        assert_eq!(fs::read(path.join("file")).unwrap(), content.as_bytes());
+        assert_eq!(
+            fs::read(path.join("linked-file")).unwrap(),
+            content.as_bytes()
+        );
+        if !relative.is_empty() {
+            assert_eq!(fs::read_link(path.join("link")).unwrap(), Path::new("file"));
+            assert_eq!(
+                fs::read_link(path.join("dangling")).unwrap(),
+                Path::new("missing")
+            );
+        }
+        if hardlinks {
+            assert_eq!(
+                fs::metadata(path.join("file")).unwrap().ino(),
+                fs::metadata(path.join("linked-file")).unwrap().ino()
+            );
+        }
+    }
+}

@@ -41,11 +41,11 @@ impl ContainerPackage {
         config.container.rootfs = None;
         config.container.rootfs_image = None;
         config.container.uuid = None;
-        publish(root, output, |root, device, file| {
+        publish(root, output, |root, filesystem, file| {
             let mut archive = tar::Builder::new(file);
             let mut header = member_header(0);
             let mut entry = archive.append_writer(&mut header, PAYLOAD)?;
-            let writer = write_zstd(root, device, HashWriter::new(&mut entry))?;
+            let writer = write_zstd(root, filesystem, HashWriter::new(&mut entry))?;
             let rootfs_sha256 = writer.digest();
             entry.finish()?;
             let manifest = serde_json::to_vec_pretty(&Manifest {

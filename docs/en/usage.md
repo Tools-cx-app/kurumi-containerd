@@ -225,6 +225,11 @@ temporary file and publishes it only on success; ordinary failures remove the
 partial file. Unmount rootfs subtrees first. Kernel filesystems and special files
 (devices, sockets, and FIFOs) cause rejection rather than being silently omitted.
 
+Btrfs subvolumes reached within the rootfs mount are included. Backup and migration
+export preserve their files as ordinary directories; subvolume properties,
+snapshot relationships, and quotas are not retained. Separately mounted subvolumes
+must be unmounted before export, like other mounted subtrees.
+
 Tar and compressed tar preserve ownership, permissions, timestamps, hardlinks,
 symlinks, and xattrs. ZIP preserves ordinary permissions and safe relative
 symlinks, but loses ownership, timestamps, xattrs, special permission bits, and

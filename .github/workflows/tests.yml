@@ -313,6 +313,37 @@ jobs:
             --exact runtime::boot::tests::recursive_read_only_preserves_flags_and_host_writes \
             --ignored --test-threads=1
 
+  btrfs-images:
+    name: Btrfs image archives
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: btrfs-images
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - name: Install Btrfs tools
+        run: sudo apt-get update && sudo apt-get install --yes btrfs-progs
+      - name: Build runtime
+        run: cargo xtask build --release
+      - name: Check host capabilities
+        run: sudo target/release/kurumi-containerd check
+      - name: Build Btrfs regression test
+        run: cargo test -p kurumi-containerd-host --release --lib --no-run --message-format=json > "$RUNNER_TEMP/btrfs-test-artifacts.jsonl"
+      - name: Test nested subvolume archives and reject mounted subtrees
+        run: |
+          test_binary=$(jq -rs 'map(select(.reason == "compiler-artifact" and .target.name == "kurumi_containerd_host" and .profile.test and .executable != null)) | if length == 1 then .[0].executable else error("expected one host test binary") end' "$RUNNER_TEMP/btrfs-test-artifacts.jsonl")
+          "$test_binary" --exact rootfs::tests::btrfs_images_archive_nested_subvolumes_and_reject_mounts \
+            --ignored --list | grep -Fx 'rootfs::tests::btrfs_images_archive_nested_subvolumes_and_reject_mounts: test'
+          sudo unshare --mount --propagation private "$test_binary" \
+            --exact rootfs::tests::btrfs_images_archive_nested_subvolumes_and_reject_mounts \
+            --ignored --test-threads=1
+
   cgroup-membership:
     name: Live cgroup execution membership
     runs-on: ubuntu-26.04

@@ -6,6 +6,7 @@ use std::{
     ffi::OsString,
     fs::{self, File, Metadata, OpenOptions},
     io::{BufWriter, Write, copy},
+    os::fd::AsRawFd,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
@@ -23,22 +24,26 @@ use crate::{
 };
 use super::ensure_safe_link;
 
+#[cfg(test)]
+#[path = "../../tests/unit/archive/backup/tests.rs"]
+mod tests;
+
 pub(crate) fn backup(root: &Path, output: &Path) -> Result<()> {
     let extension = output.extension().and_then(|value| value.to_str());
     ensure!(
         matches!(extension, Some("tar" | "xz" | "zst" | "zip")),
         "unsupported backup extension; expected .tar, .xz, .zst, or .zip"
     );
-    publish(root, output, |root, device, file| {
+    publish(root, output, |root, filesystem, file| {
         let writer = BufWriter::new(file);
         match extension {
-            Some("zip") => write_zip(root, device, writer)?,
-            Some("tar") => write_tar(root, device, writer)?.flush()?,
+            Some("zip") => write_zip(root, filesystem, writer)?,
+            Some("tar") => write_tar(root, filesystem, writer)?.flush()?,
             Some("xz") => {
                 let encoder = xz2::write::XzEncoder::new(writer, 6);
-                write_tar(root, device, encoder)?.finish()?.flush()?;
+                write_tar(root, filesystem, encoder)?.finish()?.flush()?;
             }
-            Some("zst") => write_zstd(root, device, writer)?.flush()?,
+            Some("zst") => write_zstd(root, filesystem, writer)?.flush()?,
             _ => unreachable!("extension was validated"),
         }
         Ok(())
@@ -48,11 +53,15 @@ pub(crate) fn backup(root: &Path, output: &Path) -> Result<()> {
 pub(crate) fn publish(
     root: &Path,
     output: &Path,
-    write: impl FnOnce(&Path, u64, &mut File) -> Result<()>,
+    write: impl FnOnce(&Path, &SourceFilesystem, &mut File) -> Result<()>,
 ) -> Result<()> {
     let root = root.canonicalize().context("failed to resolve rootfs")?;
     let metadata = fs::metadata(&root)?;
     ensure!(metadata.is_dir(), "rootfs must be a directory");
+    let filesystem = SourceFilesystem {
+        device: metadata.dev(),
+        mount_id: mount_id(&open_file(&root)?)?,
+    };
     let parent = output
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -81,7 +90,7 @@ pub(crate) fn publish(
     temporary
         .as_file()
         .set_permissions(fs::Permissions::from_mode(0o600))?;
-    write(&root, metadata.dev(), temporary.as_file_mut())?;
+    write(&root, &filesystem, temporary.as_file_mut())?;
     temporary.as_file_mut().flush()?;
     temporary.as_file().sync_all()?;
     temporary
@@ -92,11 +101,45 @@ pub(crate) fn publish(
     Ok(())
 }
 
-pub(crate) fn write_zstd<W>(root: &Path, device: u64, writer: W) -> Result<W>
+pub(crate) fn write_zstd<W>(root: &Path, filesystem: &SourceFilesystem, writer: W) -> Result<W>
 where
     W: Write,
 {
-    Ok(write_tar(root, device, zstd::stream::write::Encoder::new(writer, 0)?)?.finish()?)
+    Ok(write_tar(
+        root,
+        filesystem,
+        zstd::stream::write::Encoder::new(writer, 0)?,
+    )?
+    .finish()?)
+}
+
+pub(crate) struct SourceFilesystem {
+    device: u64,
+    mount_id: u64,
+}
+
+impl SourceFilesystem {
+    fn contains(&self, path: &Path, metadata: &Metadata) -> Result<bool> {
+        if metadata.dev() == self.device {
+            return Ok(true);
+        }
+        // Btrfs assigns a different st_dev to each subvolume within a mount.
+        // Check the mount itself before accepting a changed device number.
+        // Inspect a symlink's parent so dangling and absolute links stay opaque.
+        let path = if metadata.file_type().is_symlink() {
+            path.parent().context("rootfs symlink has no parent")?
+        } else {
+            path
+        };
+        Ok(mount_id(&open_file(path)?)? == self.mount_id)
+    }
+}
+
+fn mount_id(file: &File) -> Result<u64> {
+    let info = fs::read_to_string(format!("/proc/self/fdinfo/{}", file.as_raw_fd()))?;
+    info.lines()
+        .find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse().ok())
+        .context("rootfs mount identity is unavailable")
 }
 
 fn ensure_no_mounts(root: &Path) -> Result<()> {
@@ -170,26 +213,26 @@ fn unescape_mount_path(path: &Path) -> Result<PathBuf> {
 fn walk(
     root: &Path,
     relative: &Path,
-    device: u64,
+    filesystem: &SourceFilesystem,
     visit: &mut impl FnMut(&Path, &Path, &Metadata) -> Result<()>,
 ) -> Result<()> {
     let path = root.join(relative);
     let metadata = fs::symlink_metadata(&path)?;
-    ensure!(
-        metadata.dev() == device,
-        "rootfs filesystem changed at {}",
-        path.display()
-    );
     let kind = metadata.file_type();
     ensure!(
         kind.is_file() || kind.is_dir() || kind.is_symlink(),
         "unsupported rootfs special file: {}",
         path.display()
     );
+    ensure!(
+        filesystem.contains(&path, &metadata)?,
+        "rootfs filesystem changed at {}",
+        path.display()
+    );
     visit(&path, relative, &metadata)?;
     if kind.is_dir() {
         for entry in fs::read_dir(&path)? {
-            walk(root, &relative.join(entry?.file_name()), device, visit)?;
+            walk(root, &relative.join(entry?.file_name()), filesystem, visit)?;
         }
     }
     Ok(())
@@ -202,7 +245,7 @@ fn open_file(path: &Path) -> Result<File> {
         .open(path)?)
 }
 
-fn write_tar<W>(root: &Path, device: u64, writer: W) -> Result<W>
+fn write_tar<W>(root: &Path, filesystem: &SourceFilesystem, writer: W) -> Result<W>
 where
     W: Write,
 {
@@ -212,7 +255,7 @@ where
     walk(
         root,
         Path::new(""),
-        device,
+        filesystem,
         &mut |path, relative, metadata| {
             let attributes = xattrs(path)?;
             archive.append_pax_extensions(
@@ -249,7 +292,7 @@ where
     Ok(archive.into_inner()?)
 }
 
-fn write_zip<W>(root: &Path, device: u64, writer: W) -> Result<()>
+fn write_zip<W>(root: &Path, filesystem: &SourceFilesystem, writer: W) -> Result<()>
 where
     W: Write + std::io::Seek,
 {
@@ -260,7 +303,7 @@ where
     walk(
         root,
         Path::new(""),
-        device,
+        filesystem,
         &mut |path, relative, metadata| {
             if relative.as_os_str().is_empty() {
                 return Ok(());
