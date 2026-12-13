@@ -284,14 +284,22 @@ impl Runtime {
             self.config.container.isolation,
         )?;
 
-        let init =
-            std::ffi::CString::new(self.config.container.init.as_os_str().as_encoded_bytes())?;
+        #[cfg(feature = "servicectl")]
+        if init_system == init::InitSystem::Builtin {
+            ensure!(
+                shared_directory.is_some(),
+                "built-in init requires a shared cgroup"
+            );
+            return Ok(());
+        }
+        let path = self.init.path().context("missing init executable")?;
+        let init = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())?;
         let env = environment::container_environment(
             &self.config.container.environment,
             &self.config.container.android,
         )?;
         execve(&init, std::slice::from_ref(&init), &env).context("failed to execute init")?;
-        Ok(())
+        unreachable!("successful execve never returns")
     }
 
     fn validate_bind_targets(&self, rootfs: &Path) -> Result<()> {

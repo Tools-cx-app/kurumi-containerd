@@ -73,7 +73,7 @@ fn validates_init_inside_rootfs() {
     let root = tempfile::tempdir().unwrap();
     create(root.path(), "sbin/init", b"init");
     let init = Init {
-        path: PathBuf::from("/sbin/init"),
+        path: Some(PathBuf::from("/sbin/init")),
     };
 
     assert!(init.prepare(root.path()).is_err());
@@ -97,7 +97,7 @@ fn validates_init_symlinks_inside_rootfs() {
     fs::create_dir_all(root.path().join("sbin")).unwrap();
     std::os::unix::fs::symlink("/usr/lib/systemd/systemd", root.path().join("sbin/init")).unwrap();
     let init = Init {
-        path: PathBuf::from("/sbin/init"),
+        path: Some(PathBuf::from("/sbin/init")),
     };
 
     assert!(init.prepare(root.path()).is_ok());
@@ -109,7 +109,7 @@ fn rejects_init_symlink_outside_rootfs() {
     fs::create_dir_all(root.path().join("sbin")).unwrap();
     std::os::unix::fs::symlink("../../../bin/sh", root.path().join("sbin/init")).unwrap();
     let init = Init {
-        path: PathBuf::from("/sbin/init"),
+        path: Some(PathBuf::from("/sbin/init")),
     };
 
     assert!(init.prepare(root.path()).is_err());
@@ -132,6 +132,29 @@ fn builds_sysvinit_poweroff_request() {
 
 #[test]
 #[cfg(feature = "servicectl")]
+fn shared_builtin_ignores_missing_or_pid_one_rootfs_init() {
+    let root = tempfile::tempdir().unwrap();
+    let mut config: Config = serde_json::from_value(serde_json::json!({
+        "runtime": {},
+        "container": {"name": "test", "rootfs": root.path(), "isolation": "shared-pid-ipc"}
+    }))
+    .unwrap();
+    let init = Init::new(&config);
+    init.prepare(root.path()).unwrap();
+    init.validate_shared(root.path()).unwrap();
+    assert_eq!(init.detect(root.path()), InitSystem::Builtin);
+    create(root.path(), "sbin/init", b"systemd");
+    assert_eq!(init.detect(root.path()), InitSystem::Builtin);
+    config.container.init = Some("/sbin/init".into());
+    assert!(Init::new(&config).validate_shared(root.path()).is_err());
+    config.container.init = Some("/services".into());
+    let custom = Init::new(&config);
+    assert!(custom.prepare(root.path()).is_err());
+    assert_eq!(custom.detect(root.path()), InitSystem::Custom);
+}
+
+#[test]
+#[cfg(feature = "servicectl")]
 fn shared_mode_rejects_pid_one_init_through_custom_symlink() {
     let root = tempfile::tempdir().unwrap();
     create(root.path(), "usr/lib/systemd/systemd", b"binary");
@@ -142,7 +165,7 @@ fn shared_mode_rejects_pid_one_init_through_custom_symlink() {
     )
     .unwrap();
     let init = Init {
-        path: PathBuf::from("/usr/local/bin/manager"),
+        path: Some(PathBuf::from("/usr/local/bin/manager")),
     };
     assert!(init.validate_shared(root.path()).is_err());
     create(
@@ -151,7 +174,7 @@ fn shared_mode_rejects_pid_one_init_through_custom_symlink() {
         b"#!/bin/sh\nexec dinit --system --container\n",
     );
     let init = Init {
-        path: PathBuf::from("/usr/local/bin/services"),
+        path: Some(PathBuf::from("/usr/local/bin/services")),
     };
     assert!(init.validate_shared(root.path()).is_ok());
 }
@@ -173,7 +196,7 @@ fn shared_mode_rejects_pid_one_target_but_allows_sbin_supervisor() {
     )
     .unwrap();
     let init = Init {
-        path: PathBuf::from("/sbin/services"),
+        path: Some(PathBuf::from("/sbin/services")),
     };
     assert!(init.validate_shared(root.path()).is_err());
     std::os::unix::fs::symlink(
@@ -182,7 +205,7 @@ fn shared_mode_rejects_pid_one_target_but_allows_sbin_supervisor() {
     )
     .unwrap();
     let init = Init {
-        path: PathBuf::from("/sbin/kurumi-services"),
+        path: Some(PathBuf::from("/sbin/kurumi-services")),
     };
     assert!(init.validate_shared(root.path()).is_ok());
 }

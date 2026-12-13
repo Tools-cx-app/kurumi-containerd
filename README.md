@@ -179,7 +179,9 @@ For interactive management of all registered containers, run
 See [CLI usage](docs/en/usage.md) and [service controls](docs/en/usage.md#manage-container-services).
 
 Kernels without PID/IPC namespaces can explicitly use
-`"isolation": "shared-pid-ipc"` with a foreground service supervisor. There is no
+`"isolation": "shared-pid-ipc"`. Omit `init` to keep the container running for
+`run` and `enter` without installing a supervisor. The built-in process does not
+start distribution services; specify a foreground supervisor for that. There is no
 automatic fallback. This trusted mode shares host-visible PIDs and IPC, requires
 cgroup v2 (not `cgroup.kill`), and does not support a normal systemd system instance.
 The [deployable Dinit + s6/servicectl example](docs/en/servicectl.md) includes pinned

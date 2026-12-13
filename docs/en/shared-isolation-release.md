@@ -18,6 +18,11 @@ Use a feature-enabled binary to manage an existing shared generation.
 values fail validation; a failed namespace operation never triggers downgrade.
 The example config spells out `isolated`.
 
+`ContainerConfig.init` is now `Option<PathBuf>` and stores only explicit paths.
+Use `init_path()` for the effective executable. When omitted, isolated mode uses
+`/sbin/init` and shared mode returns `None` for the built-in process
+(`InitSystem::Builtin`), which does not start distribution services.
+
 The public Rust `ContainerConfig` gains `isolation: IsolationMode`. External
 struct literals must supply this field or use a default update expression.
 `ContainerState` gains the persisted actual mode and shared-generation identity

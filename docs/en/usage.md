@@ -326,8 +326,8 @@ restart, graceful shutdown and cleanup. See [Development and verification](devel
 for scripts, prerequisites and coverage requirements.
 
 For kernels without PID/IPC namespaces, explicitly select
-`container.isolation: "shared-pid-ipc"` and a foreground supervisor, as described
-in [configuration](configuration.md#pid-and-ipc-isolation). A normal systemd
+`container.isolation: "shared-pid-ipc"`. Omit `init` for `run` and `enter` or
+specify a foreground supervisor. See [configuration](configuration.md#pid-and-ipc-isolation). A normal systemd
 system instance is unsupported. The mode requires exclusive writable cgroup v2
 but not `cgroup.kill`; it is for trusted workloads and never silently replaces a
 failed isolated start. The deployable [Dinit/s6/servicectl guide](servicectl.md)

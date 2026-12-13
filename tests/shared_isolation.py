@@ -204,9 +204,13 @@ class Container:
         return next((state for state in response["value"] if state["name"] == self.name), None)
 
     def running(self):
-        wait_for("supervisor readiness", (self.root / "ready").exists)
+        if "init" in self.entry["container"]:
+            wait_for("supervisor readiness", (self.root / "ready").exists)
         state = self.state_record()
         assert state["isolation"] == "shared-pid-ipc", state
+        if "init" not in self.entry["container"]:
+            assert state["init_system"] == "builtin", state
+            assert not (self.root / "ready").exists()
         pid = int(self.cli("pid").stdout.strip())
         assert pid > 1 and identity(pid), pid
         for namespace in ("pid", "ipc"):
@@ -326,6 +330,27 @@ def lifecycle(binary, directory, vm_probe):
         if hierarchy.st_uid != 0 or hierarchy.st_mode & 0o022:
             print("SKIP: shared lifecycle requires a root-owned cgroup hierarchy without group/world write permission")
             return
+        builtin = Container(binary, directory, "builtin")
+        builtin.entry["container"].pop("init")
+        builtin.save()
+        (builtin.root / "supervisor").unlink()
+        (builtin.root / "init").unlink()
+        try:
+            builtin.cli("start")
+            shutil.copy2(directory / "init", builtin.root / "init")
+            builtin.running()
+            old = builtin.snapshot()
+            (builtin.root / "sbin").mkdir()
+            (builtin.root / "sbin/init").symlink_to("/init")
+            builtin.cli("restart")
+            wait_for("built-in init restart", lambda: gone(old))
+            builtin.running()
+            old = builtin.snapshot()
+            builtin.cli("stop")
+            builtin.cleaned(old)
+            print("PASS: built-in shared init without rootfs executables, run, restart and stop")
+        finally:
+            builtin.close()
         a.cli("start")
         first = a.running()
         has_cgroup_kill = (a.group / "cgroup.kill").exists()

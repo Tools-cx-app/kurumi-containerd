@@ -1,7 +1,11 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
-use std::{collections::BTreeMap, net::Ipv4Addr, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    net::Ipv4Addr,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -32,8 +36,12 @@ pub struct ContainerConfig {
     pub rootfs_image: Option<PathBuf>,
     #[serde(default = "default_hostname")]
     pub hostname: String,
-    #[serde(default = "default_init")]
-    pub init: PathBuf,
+    #[serde(
+        default,
+        deserialize_with = "explicit_init",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub init: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binfmt: Option<BinfmtConfig>,
     #[serde(default)]
@@ -265,6 +273,23 @@ fn default_hostname() -> String {
     String::new()
 }
 
-fn default_init() -> PathBuf {
-    PathBuf::from("/sbin/init")
+fn explicit_init<'de, Deserializer>(
+    deserializer: Deserializer,
+) -> Result<Option<PathBuf>, Deserializer::Error>
+where
+    Deserializer: serde::Deserializer<'de>,
+{
+    PathBuf::deserialize(deserializer).map(Some)
+}
+
+impl ContainerConfig {
+    /// Returns the rootfs executable, or `None` for the built-in shared init.
+    #[must_use]
+    pub fn init_path(&self) -> Option<&Path> {
+        self.init.as_deref().or_else(|| match self.isolation {
+            IsolationMode::Isolated => Some(Path::new("/sbin/init")),
+            #[cfg(feature = "servicectl")]
+            IsolationMode::SharedPidIpc => None,
+        })
+    }
 }

@@ -526,6 +526,41 @@ fn shared_isolation_requires_servicectl_feature() {
 }
 
 #[test]
+#[cfg(feature = "servicectl")]
+fn shared_mode_needs_no_rootfs_init_unless_explicitly_configured() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    fs::create_dir(dir.path().join("rootfs")).unwrap();
+    let mut document = serde_json::json!([{
+        "runtime": {},
+        "container": {"name": "shared", "rootfs": "rootfs", "isolation": "shared-pid-ipc"}
+    }]);
+    fs::write(&path, document.to_string()).unwrap();
+    let config = Config::load_persistent(&path).unwrap();
+    let serialized = serde_json::to_value(config).unwrap();
+    assert!(serialized["container"].get("init").is_none());
+    let mut restored: Config = serde_json::from_value(serialized).unwrap();
+    restored.validate().unwrap();
+    restored.container.isolation = IsolationMode::Isolated;
+    assert!(restored.validate().is_err());
+
+    for invalid in [
+        serde_json::Value::Null,
+        "".into(),
+        "relative".into(),
+        "/missing".into(),
+    ] {
+        document[0]["container"]["init"] = invalid;
+        fs::write(&path, document.to_string()).unwrap();
+        assert!(Config::load(&path).is_err());
+    }
+    fs::write(dir.path().join("rootfs/services"), "").unwrap();
+    document[0]["container"]["init"] = "/services".into();
+    fs::write(&path, document.to_string()).unwrap();
+    assert!(Config::load(&path).is_ok());
+}
+
+#[test]
 fn loading_shared_isolation_matches_compiled_feature_without_rewriting_config() {
     let (dir, config) = test_config();
     let mut value = serde_json::to_value(config).unwrap();

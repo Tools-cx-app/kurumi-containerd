@@ -45,8 +45,9 @@ v2 requires requested controllers in both the hierarchy root and the
 while diagnosing. Shared mode always needs an exclusive writable cgroup v2
 subtree and cgroup namespaces, even without limits. It does not require `cgroup.kill`.
 
-`shared-pid-ipc` also requires a `servicectl` feature build and a foreground
-supervisor. Normal systemd system instances are unsupported. Missing PID/IPC
+`shared-pid-ipc` also requires a `servicectl` feature build. If the entry needs PID 1,
+omit `init` for the built-in process or specify a compatible foreground supervisor.
+Normal systemd system instances are unsupported. Missing PID/IPC
 namespaces never trigger automatic fallback. See [Shared-mode services](servicectl.md).
 
 ## Login, commands and consoles

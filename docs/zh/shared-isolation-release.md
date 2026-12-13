@@ -16,6 +16,10 @@ release 产物中启用该 feature；本地 release 构建必须显式传入
 设置为 `shared-pid-ipc`。已有配置仍使用隔离模式。未知值会导致验证失败；namespace
 操作失败时不会自动降级。示例配置显式写出 `isolated`。
 
+`ContainerConfig.init` 改为 `Option<PathBuf>`，仅保存显式配置。使用 `init_path()`
+获取实际路径：未指定时，隔离模式返回 `/sbin/init`，共享模式返回 `None`，使用内置
+常驻进程（`InitSystem::Builtin`）。内置进程不启动发行版服务。
+
 公开 Rust 结构 `ContainerConfig` 新增 `isolation: IsolationMode`。外部 struct 字面量需要
 提供此字段，或使用默认值更新语法。`ContainerState` 新增持久化的实际模式和共享代际身份
 元数据（worker PID/启动时间、mount namespace inode 和 cgroup 路径）。

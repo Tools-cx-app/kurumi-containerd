@@ -363,6 +363,15 @@ impl Runtime {
                                     }
                                     std::process::exit(127);
                                 });
+                                #[cfg(feature = "servicectl")]
+                                {
+                                    drop(shared_directory);
+                                    drop(boot_writer);
+                                    loop {
+                                        std::thread::park();
+                                    }
+                                }
+                                #[cfg(not(feature = "servicectl"))]
                                 unreachable!();
                             }
                         }

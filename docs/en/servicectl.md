@@ -4,6 +4,9 @@
 
 [Documentation](README.md)
 
+For `start`, `run` and `enter`, omit `init` as in the [minimal configuration](configuration.md#pid-and-ipc-isolation).
+The following stack is optional and provides automatic service management.
+
 The assets in [examples/servicectl](../../examples/servicectl) provide a foreground
 supervisor, a Dinit lifetime anchor, initialized s6-rc control plane, a confined
 cgroup helper and a demo unit. They are for trusted rootfs workloads. Normal

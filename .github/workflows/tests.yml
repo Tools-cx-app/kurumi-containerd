@@ -442,7 +442,7 @@ jobs:
         run: sudo python3 tests/shared_isolation.py target/release/kurumi-containerd
 
   container:
-    name: Container lifecycle (${{ matrix.image }})
+    name: Container lifecycle (${{ matrix.image }}, ${{ matrix.init }})
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
@@ -455,6 +455,12 @@ jobs:
           - image: alpine
             release: "3.22"
             init: openrc
+          - image: debian
+            release: bookworm
+            init: builtin
+          - image: alpine
+            release: "3.22"
+            init: builtin
     steps:
       - name: Check out repository
         uses: actions/checkout@v7

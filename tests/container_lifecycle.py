@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Tools-cx-app
 # SPDX-License-Identifier: GPL-v3-only
 
-"""sudo python3 tests/container_lifecycle.py BINARY LXC_ROOTFS {systemd,openrc}."""
+"""sudo python3 tests/container_lifecycle.py BINARY LXC_ROOTFS {systemd,openrc,builtin}."""
 
 import json
 import os
@@ -34,7 +34,8 @@ def main():
     binary = str(Path(sys.argv[1]).resolve(strict=True))
     archive = str(Path(sys.argv[2]).resolve(strict=True))
     init_system = sys.argv[3]
-    assert init_system in {"systemd", "openrc"}, init_system
+    assert init_system in {"systemd", "openrc", "builtin"}, init_system
+    builtin = init_system == "builtin"
     with tempfile.TemporaryDirectory(prefix="kurumi-lifecycle-") as temporary:
         directory = Path(temporary)
         root = directory / "rootfs"
@@ -42,10 +43,14 @@ def main():
         registry = home / ".kurumi-containerd"
         registry.mkdir(parents=True)
         name = f"lifecycle-{init_system}-{os.getpid()}"
+        container = {"name": name, "hostname": name, "rootfs": str(root), "network": "none"}
+        if builtin:
+            container["isolation"] = "shared-pid-ipc"
+        else:
+            container["init"] = "/sbin/init"
         (registry / "config.json").write_text(json.dumps([{
             "runtime": {"stop_timeout_seconds": 30},
-            "container": {"name": name, "hostname": name, "rootfs": str(root),
-                          "init": "/sbin/init", "foreground": False, "network": "none"},
+            "container": container,
         }]))
         environment = dict(os.environ, HOME=str(home), NO_COLOR="1")
 
@@ -79,7 +84,7 @@ WantedBy=multi-user.target
             wants = service.parent / "multi-user.target.wants"
             wants.mkdir(exist_ok=True)
             (wants / service.name).symlink_to("../" + service.name)
-        else:
+        elif init_system == "openrc":
             service = root / "etc/init.d/kurumi-lifecycle"
             service.write_text("""#!/sbin/openrc-run
 depend() { after localmount; }
@@ -92,11 +97,22 @@ stop() { touch /var/lib/kurumi-lifecycle/stopped; }
             (runlevel / service.name).symlink_to("/etc/init.d/" + service.name)
 
         def running():
-            wait_for("init starts its lifecycle service", ready.exists)
+            if not builtin:
+                wait_for("init starts its lifecycle service", ready.exists)
             pid = int(cli("pid").stdout.strip())
             assert pid > 1 and not exited(pid), f"init {pid} is not alive"
             info = cli("info").stdout
             assert "Active: active (running)" in info, info
+            if builtin:
+                assert "Isolation: shared-pid-ipc" in info, info
+                assert f"Main PID: {pid} (builtin)" in info, info
+                for namespace in ("pid", "ipc"):
+                    host = Path(f"/proc/self/ns/{namespace}")
+                    child = Path(f"/proc/{pid}/ns/{namespace}")
+                    if host.exists():
+                        assert child.samefile(host), namespace
+                    else:
+                        assert not child.exists(), namespace
             monitor = int(next(line.split(": ", 1)[1] for line in info.splitlines()
                                if line.startswith("Monitor PID: ")))
             assert not exited(monitor), f"monitor {monitor} is not alive"
@@ -104,20 +120,25 @@ stop() { touch /var/lib/kurumi-lifecycle/stopped; }
             cli("run", "/bin/sh", "-ec",
                 'test "$(hostname)" = "$1"; '
                 'test "$(awk \'/^Pid:/ {print $2}\' /proc/1/status)" = 1; '
-                'test -f /var/lib/kurumi-lifecycle/ready; '
-                'printf lifecycle-exec > /var/lib/kurumi-lifecycle/exec', "sh", name)
+                'test "$2" = builtin || test -f /var/lib/kurumi-lifecycle/ready; '
+                'printf lifecycle-exec > /var/lib/kurumi-lifecycle/exec', "sh", name, init_system)
             assert (markers / "exec").read_text() == "lifecycle-exec"
+            (markers / "exec").unlink()
             assert cli("run", "/bin/sh", "-c", "exit 23", check=False).returncode == 23
             if init_system == "systemd":
                 wait_for("systemd finishes booting", lambda: cli(
                     "run", "/bin/systemctl", "is-system-running", check=False
                 ).stdout.strip() in {"running", "degraded"})
-            else:
+            elif init_system == "openrc":
                 cli("run", "/bin/rc-status", "default")
+            if not builtin:
+                ready.unlink()
             return pid, monitor
 
         def cleaned_up(processes):
-            assert stopped.exists(), "init did not execute the service's graceful shutdown hook"
+            if not builtin:
+                assert stopped.exists(), "init did not execute the service's graceful shutdown hook"
+                stopped.unlink()
             wait_for("init and monitor exit", lambda: all(exited(pid) for pid in processes))
             assert "Active: inactive (dead)" in cli("info").stdout
             assert cli("pid", check=False).returncode != 0, "stopped container still has a PID"
@@ -130,16 +151,14 @@ stop() { touch /var/lib/kurumi-lifecycle/stopped; }
         try:
             cli("start")
             processes = running()
-            ready.unlink()
             cli("restart")
-            assert stopped.exists(), "restart bypassed graceful shutdown"
+            if not builtin:
+                assert stopped.exists(), "restart bypassed graceful shutdown"
+                stopped.unlink()
             wait_for("previous init and monitor exit", lambda: all(exited(pid) for pid in processes))
             processes = running()
-            stopped.unlink()
             cli("stop")
             cleaned_up(processes)
-            ready.unlink()
-            stopped.unlink()
             cli("start")
             processes = running()
             cli("stop")
@@ -150,7 +169,7 @@ stop() { touch /var/lib/kurumi-lifecycle/stopped; }
             cli("show", check=False)
             if init_system == "systemd":
                 cli("run", "/bin/journalctl", "--no-pager", "-b", "-n", "100", check=False)
-            else:
+            elif init_system == "openrc":
                 cli("run", "/bin/rc-status", "--all", check=False)
             raise
         finally:

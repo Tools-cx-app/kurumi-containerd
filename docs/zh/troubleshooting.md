@@ -40,7 +40,8 @@ rootfs/init，以及选中网络、安全和资源选项所需能力。受限的
 `cgroup.subtree_control` 设置来排错。共享模式无论是否配置限制，都需要专属可写的
 cgroup v2 子树及 cgroup namespace；不要求 `cgroup.kill`。
 
-`shared-pid-ipc` 还要求编译时启用 `servicectl`，并使用保持前台的 supervisor。
+`shared-pid-ipc` 还要求编译时启用 `servicectl`。若提示入口依赖 PID 1，删除 `init`
+字段以使用内置进程，或指定支持非 PID 1 的前台 supervisor。
 普通 systemd 系统实例不受支持。缺少 PID/IPC namespace 时不会自动切换模式。
 详见[共享模式服务](servicectl.md)。
 

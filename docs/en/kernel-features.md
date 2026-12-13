@@ -22,7 +22,7 @@ Linux and Android containers use the running host kernel. When configuring a ker
 | Configuration or workload | Additional requirements |
 | --- | --- |
 | Default `isolated` mode | `CONFIG_PID_NS` and `CONFIG_IPC_NS`. Satisfy the target kernel's IPC dependencies, such as `CONFIG_SYSVIPC` or `CONFIG_POSIX_MQUEUE`. |
-| `shared-pid-ipc` | Build Kurumi with `servicectl`. The kernel needs `CONFIG_CGROUPS`, cgroup namespaces (`CLONE_NEWCGROUP`) and a mounted, writable, dedicated cgroup v2 subtree. A foreground supervisor manages services with the host-visible PID and IPC namespaces. `cgroup.kill` is optional. |
+| `shared-pid-ipc` | Build Kurumi with `servicectl`. The kernel needs `CONFIG_CGROUPS`, cgroup namespaces (`CLONE_NEWCGROUP`) and a mounted, writable, dedicated cgroup v2 subtree. PIDs and IPC are shared with the host. `cgroup.kill` is optional. |
 | systemd or `resources` | `CONFIG_CGROUPS` and a writable hierarchy. `memory_bytes` uses `CONFIG_MEMCG`, `pids` uses `CONFIG_CGROUP_PIDS`, and `cpu_quota` uses `CONFIG_CGROUP_SCHED`, `CONFIG_FAIR_GROUP_SCHED` and `CONFIG_CFS_BANDWIDTH`. On v2 the requested controllers must be available to enable at the root and the `kurumi-containerd` parent. On v1, systemd uses `pids` when no limits are configured. |
 | `network: "none"` | `CONFIG_NET_NS` for a separate network namespace. |
 | `nat`, `gateway`, `dhcp` | `CONFIG_NET_NS`, `CONFIG_INET`, `CONFIG_VETH`, `CONFIG_BRIDGE`, and `ip` on the host and in the rootfs. `gateway` and `dhcp` attach to an existing bridge. `dhcp` also needs a client in the rootfs and packet sockets (`CONFIG_PACKET`) for clients that use them. |

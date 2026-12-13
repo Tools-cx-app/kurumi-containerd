@@ -264,7 +264,8 @@ Alpine 使用 BusyBox 作为 PID 1 时，即使服务由 OpenRC 管理，也会�
 运行脚本、环境要求与覆盖范围见[开发与验证](development.md)。
 
 缺少 PID/IPC namespace 的内核可显式选择 `container.isolation: "shared-pid-ipc"`，
-并使用前台 supervisor。该模式需要 `servicectl` feature，不支持普通 systemd 系统实例，
+省略 `init` 即可启动并使用 `run` 或 `enter`，也可指定前台 supervisor。
+该模式需要 `servicectl` feature，不支持普通 systemd 系统实例，
 始终要求专属可写的 cgroup v2，但不要求 `cgroup.kill`。它不会替代失败的独立隔离启动。
 详见[隔离配置](configuration.md#pid-and-ipc-isolation)和
 [Dinit/s6/servicectl 部署](servicectl.md)。共享模式的特权验收命令与环境覆盖限制见

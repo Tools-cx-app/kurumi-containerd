@@ -165,7 +165,7 @@ impl Config {
             );
         }
         ensure!(
-            self.container.init.is_absolute(),
+            self.container.init_path().is_none_or(Path::is_absolute),
             "container.init must be an absolute path inside rootfs"
         );
         if let Some(binfmt) = &self.container.binfmt {
@@ -251,8 +251,11 @@ impl Config {
                 "pids must be between 1 and 4194304"
             );
         }
-        if require_rootfs && let Some(rootfs) = &self.container.rootfs {
-            let init = resolve_container_path(rootfs, &self.container.init)?;
+        if require_rootfs
+            && let Some(rootfs) = &self.container.rootfs
+            && let Some(init) = self.container.init_path()
+        {
+            let init = resolve_container_path(rootfs, init)?;
             ensure!(
                 init.exists(),
                 "init does not exist in rootfs: {}",

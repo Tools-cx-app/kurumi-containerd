@@ -188,7 +188,9 @@ API 使用 daemon 启动时的 `HOME`。启动前可设置 `KURUMI_API_READ_ONLY
 也可用 `KURUMI_API_LISTEN` 指定其他回环地址。
 
 缺少 PID/IPC namespace 的内核可显式设置 `"isolation": "shared-pid-ipc"`，
-使用前台服务 supervisor；不会在隔离启动失败后自动降级。该模式共享宿主可见 PID
+省略 `init` 即可用内置进程保持容器运行，再通过 `run` 或 `enter` 执行命令。
+内置进程不会启动发行版服务；需要自动启动服务时，可指定自定义前台 supervisor。
+隔离启动失败不会自动降级。该模式共享宿主可见 PID
 和 IPC，仅供可信工作负载，必须有 cgroup v2，但不要求 `cgroup.kill`。不支持普通
 systemd 系统实例。[Dinit + s6/servicectl 部署示例](docs/zh/servicectl.md)提供固定上游
 提交、运行依赖、完整启动/回滚、最小业务 unit 和验收命令。Go 仅用于构建 rootfs

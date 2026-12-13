@@ -4,6 +4,9 @@
 
 [文档目录](README.md)
 
+只需 `start`、`run` 或 `enter` 时，按[最小配置](configuration.md#pid-and-ipc-isolation)
+省略 `init` 即可，不需要安装下述服务栈。这份指南适用于需要自动管理服务的场景。
+
 [examples/servicectl](../../examples/servicectl) 中的资源包含前台 supervisor、Dinit
 生命周期锚点、已初始化的 s6-rc 控制平面、受限 cgroup helper 和示例 unit。它们适用于
 可信的 rootfs 工作负载。`shared-pid-ipc` 模式不支持普通 systemd 系统实例。

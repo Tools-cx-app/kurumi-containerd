@@ -74,7 +74,7 @@ work-directory field.
 | `rootfs` | Absent | Host directory; configure exactly one of this and `rootfs_image` |
 | `rootfs_image` | Absent | Host filesystem image or block-device path |
 | `hostname` | Container name | Empty or omitted values use `name` |
-| `init` | `/sbin/init` | Absolute path inside rootfs |
+| `init` | `/sbin/init` when isolated; built-in process when shared | Absolute path inside rootfs if specified |
 | `binfmt` | Absent / `null` | Optional foreign ELF architecture and static host interpreter, described below |
 | `isolation` | `isolated` | `isolated` or trusted `shared-pid-ipc`; shared mode requires cgroup v2 |
 | `foreground` | `false` | Connect start/restart to a foreground console |
@@ -167,20 +167,32 @@ private `/run`, `/dev` and `/dev/shm`, procfs and existing security filters rema
 required. `network: "host"` uses the existing `/proc/self/ns/net` handle without creating a new network namespace.
 
 ```json
-{
-  "container": {
-    "name": "debian-services",
-    "rootfs": "/srv/kurumi/debian/rootfs",
-    "init": "/usr/local/sbin/kurumi-services",
-    "isolation": "shared-pid-ipc",
-    "network": "host"
+[
+  {
+    "runtime": {},
+    "container": {
+      "name": "debian-services",
+      "rootfs": "/srv/kurumi/debian/rootfs",
+      "isolation": "shared-pid-ipc"
+    }
   }
-}
+]
+```
+
+Omit `init` in shared mode to keep the container running with a built-in process
+(`builtin` in `info`). Kurumi does not execute `/sbin/init` even if it exists.
+No supervisor is needed. The built-in process does not start or restart services.
+This example only needs `/bin/sh` in the rootfs:
+
+```sh
+sudo -H kurumi-containerd --name debian-services start
+sudo -H kurumi-containerd --name debian-services run /bin/sh -c 'echo ready'
+sudo -H kurumi-containerd --name debian-services stop
 ```
 
 Shared mode always requires a writable, exclusively owned cgroup v2 subtree and
 the ability to create a cgroup namespace rooted at its init leaf. Kurumi creates
-an empty namespace root, mounts cgroup v2 there, and runs the supervisor in its
+an empty namespace root, mounts cgroup v2 there, and runs the built-in process or supervisor in its
 `bootstrap` child. cgroup v1 is unsupported in this mode. Old kernels without
 `cgroup.kill` use repeated membership enumeration and trusted process handles;
 that file is not a prerequisite. Controllers are required only for requested
@@ -192,7 +204,9 @@ visible through procfs, and SysV IPC and POSIX message queues are shared. Privat
 own IPC objects; Kurumi never globally deletes shared IPC resources.
 
 Normal systemd system instances and other PID-1-dependent init programs are
-unsupported. A custom entry must remain a foreground supervisor, handle SIGTERM
+unsupported. To use a service manager from the rootfs, set `init` explicitly,
+for example to `/usr/local/sbin/kurumi-services`.
+A custom entry must remain a foreground supervisor, handle SIGTERM
 and exit after graceful cleanup. It must never call host shutdown/reboot tools,
 `kill(-1)`, global `killall`, or global IPC cleanup. Arbitrary scripts cannot be
 fully inspected for these operations. Init and exec/login inherit a reboot syscall

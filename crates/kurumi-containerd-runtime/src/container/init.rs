@@ -32,19 +32,25 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub(crate) struct Init {
-    path: PathBuf,
+    path: Option<PathBuf>,
 }
 
 impl Init {
     pub(crate) fn new(config: &Config) -> Self {
         Self {
-            path: config.container.init.clone(),
+            path: config.container.init_path().map(Path::to_owned),
         }
     }
 
+    pub(crate) fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
     pub(crate) fn prepare(&self, rootfs: &Path) -> Result<()> {
-        let relative = self
-            .path
+        let Some(path) = self.path() else {
+            return Ok(());
+        };
+        let relative = path
             .strip_prefix("/")
             .map_err(|_| RuntimeError::Message("container.init must be an absolute path".into()))?;
         let init = kurumi_containerd_config::resolve_container_path(rootfs, relative)?;
@@ -65,8 +71,10 @@ impl Init {
 
     #[cfg(feature = "servicectl")]
     pub(crate) fn validate_shared(&self, rootfs: &Path) -> Result<()> {
-        let relative = self
-            .path
+        let Some(path) = self.path() else {
+            return Ok(());
+        };
+        let relative = path
             .strip_prefix("/")
             .map_err(|_| RuntimeError::Message("container.init must be an absolute path".into()))?;
         let resolved = kurumi_containerd_config::resolve_container_path(rootfs, relative)?;
@@ -84,17 +92,23 @@ impl Init {
                     Some("/sbin" | "/usr/sbin" | "/bin" | "/usr/bin")
                 ))
         };
-        if is_pid_one_program(&self.path) || is_pid_one_program(&resolved) {
+        if is_pid_one_program(path) || is_pid_one_program(&resolved) {
             bail!(
-                "shared-pid-ipc requires a foreground service supervisor, not a PID 1 init: {}",
-                self.path.display()
+                "shared-pid-ipc cannot run a PID 1 init: {}; omit container.init to use the built-in init or specify a foreground supervisor",
+                path.display()
             );
         }
         Ok(())
     }
 
     pub(crate) fn detect(&self, rootfs: &Path) -> InitSystem {
-        detect(rootfs, &self.path)
+        match self.path() {
+            Some(path) => detect(rootfs, path),
+            #[cfg(feature = "servicectl")]
+            None => InitSystem::Builtin,
+            #[cfg(not(feature = "servicectl"))]
+            None => unreachable!("isolated mode always has an init path"),
+        }
     }
 }
 
@@ -127,6 +141,8 @@ pub(crate) fn prepare_runtime(system: InitSystem) -> Result<()> {
 pub enum InitSystem {
     #[default]
     Unknown,
+    #[cfg(feature = "servicectl")]
+    Builtin,
     Systemd,
     Procd,
     Openrc,
@@ -141,6 +157,8 @@ impl std::fmt::Display for InitSystem {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let name = match self {
             Self::Unknown => "unknown",
+            #[cfg(feature = "servicectl")]
+            Self::Builtin => "builtin",
             Self::Systemd => "systemd",
             Self::Procd => "procd",
             Self::Openrc => "openrc",
@@ -201,6 +219,8 @@ pub(crate) fn request_shutdown(process: &ProcessHandle, system: InitSystem) -> R
         InitSystem::Runit => process.send_signal(Signal::Continue),
         InitSystem::Openrc => process.send_signal(Signal::Power),
         InitSystem::Sysvinit => request_sysv_shutdown(process),
+        #[cfg(feature = "servicectl")]
+        InitSystem::Builtin => process.send_signal(Signal::Terminate),
         InitSystem::Custom | InitSystem::Unknown => process.send_signal(Signal::Terminate),
     }
 }

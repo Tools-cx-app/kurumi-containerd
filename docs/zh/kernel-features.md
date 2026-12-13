@@ -22,7 +22,7 @@ Linux 和 Android 容器使用宿主正在运行的内核。编译内核时，�
 | 配置或场景 | 附加要求 |
 | --- | --- |
 | 默认 `isolated` | `CONFIG_PID_NS`、`CONFIG_IPC_NS`。满足目标内核的 IPC 依赖，例如 `CONFIG_SYSVIPC` 或 `CONFIG_POSIX_MQUEUE`。 |
-| `shared-pid-ipc` | 构建 Kurumi 时启用 `servicectl`。内核需要 `CONFIG_CGROUPS`、cgroup namespace（`CLONE_NEWCGROUP`）和已挂载、可写的专属 cgroup v2 子树。PID/IPC 与宿主共享，由前台 supervisor 管理服务。`cgroup.kill` 可选。 |
+| `shared-pid-ipc` | 构建 Kurumi 时启用 `servicectl`。内核需要 `CONFIG_CGROUPS`、cgroup namespace（`CLONE_NEWCGROUP`）和已挂载、可写的专属 cgroup v2 子树。PID/IPC 与宿主共享。`cgroup.kill` 可选。 |
 | systemd 或 `resources` | `CONFIG_CGROUPS` 和可写层级。`memory_bytes` 对应 `CONFIG_MEMCG`，`pids` 对应 `CONFIG_CGROUP_PIDS`，`cpu_quota` 对应 `CONFIG_CGROUP_SCHED`、`CONFIG_FAIR_GROUP_SCHED`、`CONFIG_CFS_BANDWIDTH`。v2 需能在根和 `kurumi-containerd` 父级启用请求的 controller。在 v1 上，systemd 即使未设限制也会使用 `pids`。 |
 | `network: "none"` | `CONFIG_NET_NS`，只创建独立网络空间。 |
 | `nat`、`gateway`、`dhcp` | `CONFIG_NET_NS`、`CONFIG_INET`、`CONFIG_VETH`、`CONFIG_BRIDGE`，宿主和 rootfs 内均需 `ip`。`gateway`、`dhcp` 使用已有网桥。`dhcp` 还需 rootfs 内的 DHCP 客户端及其所用的 packet socket 支持（`CONFIG_PACKET`）。 |

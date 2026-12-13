@@ -71,7 +71,7 @@ UUID。请在 rootfs 归档之外单独备份这份 JSON。
 | `rootfs` | 未设置 | 主机目录；与 `rootfs_image` 必须且只能配置一个 |
 | `rootfs_image` | 未设置 | 主机文件系统镜像或块设备路径 |
 | `hostname` | 容器名称 | 省略或为空时使用 `name` |
-| `init` | `/sbin/init` | rootfs 内的绝对路径 |
+| `init` | 隔离模式 `/sbin/init`；共享模式内置进程 | 如指定，须为 rootfs 内的绝对路径 |
 | `binfmt` | 未设置 / `null` | 可选的外来 ELF 架构与主机静态解释器，见下文 |
 | `isolation` | `isolated` | 默认独立隔离；启用 `servicectl` feature 后可用可信共享模式 `shared-pid-ipc` |
 | `foreground` | `false` | start/restart 使用前台控制台 |
@@ -158,15 +158,26 @@ CI 只为 release 产物启用该 feature；本地构建需指定 `--features se
 与 debug/release profile 无关。未知值报错，namespace 创建失败不会自动降级。
 
 ```json
-{
-  "container": {
-    "name": "debian-services",
-    "rootfs": "/srv/kurumi/debian/rootfs",
-    "init": "/usr/local/sbin/kurumi-services",
-    "isolation": "shared-pid-ipc",
-    "network": "host"
+[
+  {
+    "runtime": {},
+    "container": {
+      "name": "debian-services",
+      "rootfs": "/srv/kurumi/debian/rootfs",
+      "isolation": "shared-pid-ipc"
+    }
   }
-}
+]
+```
+
+共享模式省略 `init` 时，Kurumi 用内置进程保持容器运行，`info` 显示 `builtin`。
+即使 rootfs 已有 `/sbin/init` 也不会执行它。无需安装 supervisor；内置进程不会自动
+启动或重启服务。以下命令只要求 rootfs 提供 `/bin/sh`：
+
+```sh
+sudo -H kurumi-containerd --name debian-services start
+sudo -H kurumi-containerd --name debian-services run /bin/sh -c 'echo ready'
+sudo -H kurumi-containerd --name debian-services stop
 ```
 
 共享模式继承 Kurumi 所在环境的 PID/IPC 空间，包括外层容器的空间。
@@ -174,7 +185,7 @@ mount/UTS namespace、私有 `/run`、`/dev`、`/dev/shm`、procfs 和安全过�
 `network: "host"` 使用已有的 `/proc/self/ns/net` 句柄，无需创建新的 network namespace。
 
 无论是否设置资源限制，共享模式都要求专属可写的 cgroup v2 子树，且能创建根在 init
-叶节点的 cgroup namespace。Kurumi 创建空的 namespace 根，将 supervisor 放到
+叶节点的 cgroup namespace。Kurumi 创建空的 namespace 根，将内置进程或 supervisor 放到
 `bootstrap` 子节点。只在设置限制时要求对应 controller；不支持 cgroup v1。
 无需 `cgroup.kill`，旧内核使用反复枚举和可信进程句柄清理。
 允许缺失 PID/IPC namespace 的 procfs 接口。
@@ -182,7 +193,8 @@ mount/UTS namespace、私有 `/run`、`/dev`、`/dev/shm`、procfs 和安全过�
 共享模式暴露主机可见进程，共享 SysV IPC 和 POSIX 消息队列，仅用于可信工作负载。
 私有 `/dev/shm` 不代表 IPC namespace 隔离。服务只能清理自己的 IPC 对象，Kurumi
 不会全局删除共享 IPC。普通 systemd 系统实例和其他依赖 PID 1 的 init 不受支持。
-入口必须作为前台 supervisor，处理 SIGTERM 并在清理后退出，不能调用宿主关机、
+如需复用 rootfs 中的服务管理器，显式指定 `init`，例如 `/usr/local/sbin/kurumi-services`。
+自定义入口必须作为前台 supervisor，处理 SIGTERM 并在清理后退出，不能调用宿主关机、
 `kill(-1)`、全局 `killall` 或全局 IPC 清理；任意脚本无法被完整静态检查。
 init 与 exec/login 均继承 reboot syscall 拒绝策略。重启使用 Kurumi `restart`，
 不使用 namespace reboot 或 SIGHUP。
