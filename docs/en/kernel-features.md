@@ -29,7 +29,7 @@ Linux and Android containers use the running host kernel. When configuring a ker
 | `nat` and port forwarding | Writable `net.ipv4.ip_forward`, host `iptables` and its kernel backend. Rules use IPv4 filtering, conntrack, comments and MASQUERADE. Port mappings also use DNAT. See the backend options below. |
 | `rootfs_image` | `CONFIG_EXT4_FS` for ext4 or `CONFIG_BTRFS_FS` for btrfs. Regular image files also need `CONFIG_BLK_DEV_LOOP`, `/dev/loop-control` and an available loop device. Block devices are mounted directly. Directory rootfs uses the filesystem containing the directory. |
 | `volatile: true` | `CONFIG_OVERLAY_FS` and extended attributes on the tmpfs upper layer (`CONFIG_TMPFS_XATTR`). |
-| Foreign execution with `binfmt` | `CONFIG_BINFMT_MISC`, an enabled registry, `F` flag support and a host interpreter. Upstream Linux supports `F` from 4.8. |
+| Foreign execution with `binfmt` | `CONFIG_BINFMT_MISC`, an enabled registry and the `F` flag (upstream Linux 4.8+). Embedded QEMU requires executable memfds; an external static interpreter is also supported. |
 | `security.allow_user_namespaces` | Nested workloads that create user namespaces need `CONFIG_USER_NS`, permission under host policy and an available namespace quota. |
 | Android Binder / GPU | Binder uses `CONFIG_ANDROID_BINDER_IPC` and the host Binder device nodes. GPU access needs the device-specific driver and nodes. Android security policy must permit access. |
 

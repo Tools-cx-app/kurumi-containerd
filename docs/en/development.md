@@ -75,6 +75,29 @@ Linux also provides `-with-tui` artifacts. Direct Cargo builds must select featu
 explicitly; Cargo profiles do not enable them automatically. Verify the relevant
 combinations when changing gated code.
 
+## Embedding QEMU
+
+CI and release workflows rebuild static musl QEMU linux-user from source on every
+run. Linux, TUI and Android builds share the result for the same host architecture
+within that run. The script pins [QEMU 10.2.3](https://github.com/qemu/qemu/tree/2e7e8b7eae85ad523378eefefd03bfa7fbbe92f4)
+and the [tonistiigi/binfmt build recipe and patches](https://github.com/tonistiigi/binfmt/tree/e29e7d72c9672c8c8bf846655ab149b50e1a62bd).
+
+For a local build, install Git and Docker Buildx. The build container skips
+target package scripts so it needs no preinstalled QEMU emulators. It also
+runs `llvm-strip` before exporting the binaries. Select the **host that
+will run Kurumi** (`x86_64`, `aarch64`, `arm`, `x86` or `riscv64`), then build
+Kurumi. For example:
+
+```sh
+bash xtask/qemu-user.sh aarch64
+cargo xtask build --release --target arm64-v8a
+```
+
+`rust-embed` compresses `prebuilt/qemu/<host>/qemu-<guest>` with Zstandard at
+compile time in both debug and release builds. Only stage trusted static host
+executables. Ordinary Cargo builds never download QEMU; without prebuilts, set
+`container.binfmt.interpreter` explicitly for foreign containers.
+
 ## Cross-compilation
 
 CI and release workflows publish release builds only. For a local debug build,

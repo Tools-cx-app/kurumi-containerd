@@ -1,0 +1,7 @@
+use std::env;
+
+fn main() {
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    println!("cargo:rustc-env=KURUMI_QEMU_HOST={arch}");
+    println!("cargo:rerun-if-changed=../../prebuilt/qemu");
+}

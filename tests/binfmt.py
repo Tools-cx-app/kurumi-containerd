@@ -83,6 +83,7 @@ def main():
     parser.add_argument("interpreter", type=Path)
     parser.add_argument("arch")
     parser.add_argument("compiler")
+    parser.add_argument("--embedded", action="store_true", help="use embedded QEMU for the second container")
     parser.add_argument("--cflag", action="append", default=[], help="extra compiler argument (repeatable)")
     parser.add_argument("--private-mount-namespace", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -132,11 +133,14 @@ def main():
             home = directory / f"home-{index}"
             config_dir = home / ".kurumi-containerd"
             config_dir.mkdir(parents=True)
+            binfmt = {"arch": args.arch}
+            if not args.embedded or index != 1:
+                binfmt["interpreter"] = interpreter
             (config_dir / "config.json").write_text(json.dumps([{
                 "runtime": {"stop_timeout_seconds": 3},
                 "container": {"name": f"binfmt-{os.getpid()}-{index}", "rootfs": str(root),
                               "init": "/init", "mounts": list(mounts),
-                              "binfmt": {"arch": args.arch, "interpreter": interpreter}},
+                              "binfmt": binfmt},
             }]))
             return root, dict(os.environ, HOME=str(home), NO_COLOR="1")
 
@@ -145,9 +149,13 @@ def main():
             for index in range(2):
                 root, environment = configure(index)
                 running.append(environment)
+                previous = entries()
                 cli(environment, "start")
                 wait_for("foreign init", lambda: (root / "ready").exists())
                 assert len(entries() - baseline) == index + 1
+                rule, = entries() - previous
+                expected = "/proc/self/fd/" if args.embedded and index == 1 else interpreter
+                assert f"interpreter {expected}" in (registry / rule).read_text()
                 assert not any(root.rglob("*qemu*")), "interpreter was copied into rootfs"
                 result = cli(environment, "run", "/init", "exec-check", "hello world", check=False)
                 assert result.returncode == 17, result.stdout + result.stderr

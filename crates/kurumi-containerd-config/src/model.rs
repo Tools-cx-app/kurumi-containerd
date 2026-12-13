@@ -68,12 +68,13 @@ pub struct ContainerConfig {
     pub environment_file: Option<PathBuf>,
 }
 
-/// An ELF architecture and a host-native, statically linked userspace interpreter.
+/// A foreign ELF architecture with an optional override for embedded QEMU.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BinfmtConfig {
     pub arch: BinfmtArch,
-    pub interpreter: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interpreter: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]

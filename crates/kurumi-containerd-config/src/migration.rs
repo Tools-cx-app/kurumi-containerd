@@ -39,10 +39,12 @@ impl Config {
                 mount: None,
             });
         }
-        if let Some(binfmt) = &self.container.binfmt {
+        if let Some(binfmt) = &self.container.binfmt
+            && let Some(source) = &binfmt.interpreter
+        {
             paths.push(ExternalPath {
                 key: "binfmt.interpreter".into(),
-                source: &binfmt.interpreter,
+                source,
                 mount: None,
             });
         }
@@ -74,8 +76,10 @@ impl Config {
         if let Some(path) = &mut self.container.environment_file {
             replace("environment_file", path)?;
         }
-        if let Some(binfmt) = &mut self.container.binfmt {
-            replace("binfmt.interpreter", &mut binfmt.interpreter)?;
+        if let Some(binfmt) = &mut self.container.binfmt
+            && let Some(path) = &mut binfmt.interpreter
+        {
+            replace("binfmt.interpreter", path)?;
         }
         if let Some(key) = replacements.keys().next() {
             return Err(ConfigError::Invalid(format!(

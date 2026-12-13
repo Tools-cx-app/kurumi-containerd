@@ -417,12 +417,39 @@ fn binfmt_is_optional_strict_and_normalizes_arch_aliases() {
     }
     for binfmt in [
         serde_json::json!({"arch": "unknown", "interpreter": "/qemu"}),
-        serde_json::json!({"arch": "aarch64"}),
+        serde_json::json!({"arch": "aarch64", "interpreter": 42}),
         serde_json::json!({"interpreter": "/qemu"}),
         serde_json::json!({"arch": "aarch64", "interpreter": "/qemu", "flags": "F"}),
     ] {
         value["container"]["binfmt"] = binfmt;
         assert!(serde_json::from_value::<Config>(value.clone()).is_err());
+    }
+}
+
+#[test]
+fn binfmt_without_interpreter_has_no_external_path() {
+    let (dir, config) = test_config();
+    let arch = if BinfmtArch::Aarch64.is_native() {
+        "amd64"
+    } else {
+        "arm64"
+    };
+    let mut value = serde_json::to_value(config).unwrap();
+    let path = dir.path().join("config.json");
+    for binfmt in [
+        serde_json::json!({"arch": arch}),
+        serde_json::json!({"arch": arch, "interpreter": null}),
+    ] {
+        value["container"]["binfmt"] = binfmt;
+        fs::write(&path, serde_json::to_vec(&[&value]).unwrap()).unwrap();
+        let config = Config::load(&path).unwrap();
+        assert!(config.external_paths().is_empty());
+        let serialized = serde_json::to_value(config).unwrap();
+        assert!(
+            serialized["container"]["binfmt"]
+                .get("interpreter")
+                .is_none()
+        );
     }
 }
 
@@ -439,13 +466,17 @@ fn binfmt_resolves_host_interpreter_and_validates_paths_and_permissions() {
     };
     config.container.binfmt = Some(BinfmtConfig {
         arch,
-        interpreter: Path::new("qemu-static").to_path_buf(),
+        interpreter: Some("qemu-static".into()),
     });
     let path = dir.path().join("config.json");
     fs::write(&path, serde_json::to_vec(&vec![config]).unwrap()).unwrap();
     let mut config = Config::load(&path).unwrap();
+    assert_eq!(config.external_paths()[0].key, "binfmt.interpreter");
     let binfmt = config.container.binfmt.as_mut().unwrap();
-    assert_eq!(binfmt.interpreter, interpreter.canonicalize().unwrap());
+    assert_eq!(
+        binfmt.interpreter,
+        Some(interpreter.canonicalize().unwrap())
+    );
     fs::set_permissions(&interpreter, fs::Permissions::from_mode(0o644)).unwrap();
     assert!(
         binfmt
@@ -461,7 +492,7 @@ fn binfmt_resolves_host_interpreter_and_validates_paths_and_permissions() {
         "/bad\0path",
         "/bad\\path",
     ] {
-        binfmt.interpreter = path.into();
+        binfmt.interpreter = Some(path.into());
         assert!(
             binfmt
                 .validate()
@@ -470,7 +501,7 @@ fn binfmt_resolves_host_interpreter_and_validates_paths_and_permissions() {
                 .contains("absolute host path")
         );
     }
-    binfmt.interpreter = dir.path().into();
+    binfmt.interpreter = Some(dir.path().into());
     assert!(
         binfmt
             .validate()
@@ -478,8 +509,9 @@ fn binfmt_resolves_host_interpreter_and_validates_paths_and_permissions() {
             .to_string()
             .contains("regular file")
     );
-    binfmt.interpreter = dir.path().join("missing");
+    binfmt.interpreter = Some(dir.path().join("missing"));
     assert!(binfmt.validate().is_err());
+    binfmt.interpreter = None;
     binfmt.arch = serde_json::from_value(std::env::consts::ARCH.into()).unwrap();
     assert!(
         binfmt

@@ -115,8 +115,10 @@ impl Config {
         if let Some(environment_file) = &mut self.container.environment_file {
             *environment_file = absolute_from(base, environment_file)?;
         }
-        if let Some(binfmt) = &mut self.container.binfmt {
-            binfmt.interpreter = absolute_from(base, &binfmt.interpreter)?;
+        if let Some(binfmt) = &mut self.container.binfmt
+            && let Some(path) = &mut binfmt.interpreter
+        {
+            *path = absolute_from(base, path)?;
         }
         Ok(())
     }
@@ -314,19 +316,20 @@ impl BinfmtConfig {
             !self.arch.is_native(),
             "binfmt target must differ from the host architecture"
         );
-        let path = self
-            .interpreter
+        let Some(interpreter) = &self.interpreter else {
+            return Ok(());
+        };
+        let path = interpreter
             .to_str()
             .context("binfmt interpreter path must be UTF-8")?;
         ensure!(
-            self.interpreter.is_absolute()
+            interpreter.is_absolute()
                 && !path
                     .chars()
                     .any(|ch| ch.is_control() || matches!(ch, ':' | '\\')),
             "binfmt interpreter must be an absolute host path without control characters, ':' or '\\'"
         );
-        let metadata =
-            fs::metadata(&self.interpreter).context("failed to inspect binfmt interpreter")?;
+        let metadata = fs::metadata(interpreter).context("failed to inspect binfmt interpreter")?;
         ensure!(
             metadata.is_file(),
             "binfmt interpreter must be a regular file"

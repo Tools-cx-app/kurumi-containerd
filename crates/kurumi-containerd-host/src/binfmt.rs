@@ -7,11 +7,13 @@ use std::{
     fmt::Write as _,
     fs::{self, File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
+    os::{fd::AsRawFd, unix::fs::PermissionsExt},
     path::{Path, PathBuf},
 };
 
+use kurumi_containerd_abi::fs::{MountFlags, anonymous_memory_file, mount, unmount};
 use kurumi_containerd_config::{BinfmtArch, BinfmtConfig};
-use kurumi_containerd_abi::fs::{MountFlags, mount, unmount};
+use rust_embed::RustEmbed;
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -21,6 +23,12 @@ use crate::{
 };
 
 mod elf;
+
+#[derive(RustEmbed)]
+#[folder = "../../prebuilt/qemu/${KURUMI_QEMU_HOST}/"]
+#[allow_missing = true]
+#[compression = "zstd"]
+struct Qemu;
 
 /// Owns exactly one rule and a private mount of the shared `binfmt_misc` registry.
 ///
@@ -44,9 +52,16 @@ impl Binfmt {
     /// a disabled registry, or a failed registration. Partial setup is cleaned up.
     pub fn register(config: &BinfmtConfig, runtime_dir: &Path) -> Result<Self> {
         config.validate()?;
-        validate_interpreter(&config.interpreter)?;
+        let embedded;
+        let interpreter = if let Some(path) = &config.interpreter {
+            path.clone()
+        } else {
+            embedded = embedded_interpreter(config.arch)?;
+            descriptor_path(&embedded)
+        };
+        validate_interpreter(&interpreter)?;
         let name = format!("kurumi-{}", Uuid::new_v4().simple());
-        let registration = registration(&name, config)?;
+        let registration = registration(&name, config.arch, &interpreter)?;
         let directory = tempfile::Builder::new()
             .prefix(".binfmt-")
             .tempdir_in(runtime_dir)
@@ -98,8 +113,32 @@ impl Drop for Binfmt {
     }
 }
 
-fn registration(name: &str, config: &BinfmtConfig) -> Result<String> {
-    let (magic, mask) = elf::signature(config.arch);
+fn descriptor_path(file: &File) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+}
+
+fn embedded_interpreter(arch: BinfmtArch) -> Result<File> {
+    let target = serde_json::to_value(arch)?;
+    let target = target.as_str().context("invalid binfmt architecture")?;
+    let name = format!("qemu-{target}");
+    let binary = Qemu::get(&name).with_context(|| {
+        format!("no embedded {name} for this host; set container.binfmt.interpreter")
+    })?;
+    executable_memory_file(&name, &binary.data)
+}
+
+/// Close the writer before registration so the kernel can pin the executable.
+fn executable_memory_file(name: &str, binary: &[u8]) -> Result<File> {
+    let mut file = anonymous_memory_file(name).context("failed to allocate embedded QEMU")?;
+    file.write_all(binary)
+        .context("failed to write embedded QEMU")?;
+    file.set_permissions(fs::Permissions::from_mode(0o555))
+        .context("failed to make embedded QEMU executable")?;
+    File::open(descriptor_path(&file)).context("failed to reopen embedded QEMU read-only")
+}
+
+fn registration(name: &str, arch: BinfmtArch, interpreter: &Path) -> Result<String> {
+    let (magic, mask) = elf::signature(arch);
     let mut value = format!(":{name}:M:0:");
     for bytes in [magic, mask] {
         for byte in bytes {
@@ -107,12 +146,7 @@ fn registration(name: &str, config: &BinfmtConfig) -> Result<String> {
         }
         value.push(':');
     }
-    value.push_str(
-        config
-            .interpreter
-            .to_str()
-            .context("binfmt path must be UTF-8")?,
-    );
+    value.push_str(interpreter.to_str().context("binfmt path must be UTF-8")?);
     // F opens the interpreter at registration; C preserves the executable's
     // credentials (and implies O), as in ruri. QEMU receives the normal argv ABI.
     value.push_str(":OCF");

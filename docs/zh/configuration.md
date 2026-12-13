@@ -105,20 +105,28 @@ Linux/Android 主机上通过静态 x86-64 QEMU 用户态模拟器运行 x86-64 
 {
   "container": {
     "binfmt": {
-      "arch": "x86_64",
-      "interpreter": "/usr/bin/qemu-x86_64-static"
+      "arch": "x86_64"
     }
   }
 }
 ```
 
-解释器是**主机路径**，相对路径以 `config.json` 所在目录为基准；必须是主机架构的、
-可执行的静态链接 ELF 普通文件。程序不会自动下载解释器，也不需要将它复制进 rootfs。
+省略 `interpreter` 或设为 `null` 时，Kurumi 使用当前构建内嵌的静态 musl QEMU
+用户态解释器。仅将目标架构对应的程序解压到匿名内存文件，注册后由内核固定打开。
+主机须允许执行 memfd。若构建未包含所需的解释器，启动会提示指定路径。
+
+显式设置 `"interpreter": "/usr/bin/qemu-x86_64-static"` 时始终使用该**主机路径**，
+相对路径以 `config.json` 所在目录为基准；必须是主机架构的、可执行的静态链接 ELF
+普通文件。路径无效时不会回退到内嵌版本。两种模式均不在运行时下载解释器或复制到 rootfs。
 内核必须支持 `CONFIG_BINFMT_MISC` 和 `F` 标志（Linux 4.8 及更新版本）；不支持或注册表
 被禁用时启动会报告错误。原生容器省略 `binfmt` 或设为 `null`；目标为运行时自身架构时
 会拒绝注册。
 
-支持与 [ruri](https://github.com/RuriOSS/ruri) 一致的架构：`aarch64`、`alpha`、`arm`、
+CI 和 Release 的 64 位主机版本内嵌 `aarch64`、`arm`、`i386`、`loongarch64`、
+`mips64`、`mips64el`、`ppc64le`、`riscv64`、`s390x` 和 `x86_64` 中的非原生目标。
+32 位 ARM 主机内嵌 `i386`，32 位 x86 主机内嵌 `arm`。本地构建见[开发说明](development.md#内嵌-qemu)。
+
+可配置的 ELF 架构与 [ruri](https://github.com/RuriOSS/ruri) 一致：`aarch64`、`alpha`、`arm`、
 `armeb`、`cris`、`hexagon`、`hppa`、`i386`、`loongarch64`、`m68k`、`microblaze`、
 `mips`、`mips64`、`mips64el`、`mipsel`、`mipsn32`、`mipsn32el`、`ppc`、`ppc64`、
 `ppc64le`、`riscv32`、`riscv64`、`s390x`、`sh4`、`sh4eb`、`sparc`、`sparc32plus`、

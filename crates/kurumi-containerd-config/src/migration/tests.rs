@@ -17,6 +17,22 @@ fn config() -> Config {
 }
 
 #[test]
+fn binfmt_only_requires_mapping_for_an_explicit_interpreter() {
+    let mut source = config();
+    source.container.mounts.clear();
+    source.container.environment_file = None;
+    source.container.binfmt = Some(serde_json::from_value(json!({"arch": "arm64"})).unwrap());
+    let mapping = [("binfmt.interpreter".to_owned(), PathBuf::from("/new/qemu"))];
+    source.rebind_paths(&[]).unwrap();
+    assert!(source.rebind_paths(&mapping).is_err());
+
+    source.container.binfmt.as_mut().unwrap().interpreter = Some("/old/qemu".into());
+    assert!(source.rebind_paths(&[]).is_err());
+    source.rebind_paths(&mapping).unwrap();
+    assert_eq!(source.external_paths()[0].source, Path::new("/new/qemu"));
+}
+
+#[test]
 fn import_creates_new_identity_and_rebinds_only_explicit_host_paths() {
     let home = tempfile::tempdir().unwrap();
     let registry = home.path().join("config.json");

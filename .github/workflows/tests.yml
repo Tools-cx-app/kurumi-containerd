@@ -390,12 +390,14 @@ jobs:
       - name: Install foreign static toolchain and QEMU
         # https://packages.ubuntu.com/resolute/qemu-user ships static binaries.
         run: sudo apt-get update && sudo apt-get install --yes gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+      - name: Stage an embedded interpreter for the lifecycle test
+        run: install -D /usr/bin/qemu-aarch64 prebuilt/qemu/x86_64/qemu-aarch64
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
         run: sudo target/release/kurumi-containerd check
       - name: Test foreign boot, exec, enter, reboot and cleanup
-        run: sudo python3 tests/binfmt.py target/release/kurumi-containerd /usr/bin/qemu-aarch64 aarch64 aarch64-linux-gnu-gcc
+        run: sudo python3 tests/binfmt.py target/release/kurumi-containerd /usr/bin/qemu-aarch64 aarch64 aarch64-linux-gnu-gcc --embedded
 
   daemon:
     name: Daemon transport and lifecycle

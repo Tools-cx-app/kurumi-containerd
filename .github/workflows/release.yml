@@ -35,34 +35,50 @@ jobs:
           cargo test -p xtask
           cargo test -p xtask native_packages -- --ignored
 
+  qemu:
+    needs: validate
+    uses: ./.github/workflows/qemu.yml
+
   build:
     name: Build (${{ matrix.target }})
-    needs: validate
+    needs: qemu
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: linux
+          - &linux-amd64
+            platform: linux
             target: x86_64-unknown-linux-musl
-          - platform: linux
+            host: x86_64
+          - &linux-arm64
+            platform: linux
             target: aarch64-unknown-linux-musl
-          - platform: linux
+            host: aarch64
+          - &linux-arm
+            platform: linux
             target: armv7-unknown-linux-musleabihf
-          - platform: linux
+            host: arm
+          - &linux-riscv64
+            platform: linux
             target: riscv64gc-unknown-linux-musl
+            host: riscv64
           - platform: android
             target: aarch64-linux-android
             abi: arm64-v8a
+            host: aarch64
           - platform: android
             target: armv7-linux-androideabi
             abi: armeabi-v7a
+            host: arm
           - platform: android
             target: x86_64-linux-android
             abi: x86_64
+            host: x86_64
           - platform: android
             target: i686-linux-android
             abi: x86
+            host: x86
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
@@ -84,6 +100,12 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
+      - &download-qemu
+        name: Download host QEMU bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: qemu-user-${{ matrix.host }}
+          path: prebuilt/qemu/${{ matrix.host }}
       - name: Build and package release
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host, even with a cross toolchain.
@@ -105,16 +127,16 @@ jobs:
 
   with-tui:
     name: Build with TUI (${{ matrix.target }})
-    needs: validate
+    needs: qemu
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-unknown-linux-musl
-          - target: aarch64-unknown-linux-musl
-          - target: armv7-unknown-linux-musleabihf
-          - target: riscv64gc-unknown-linux-musl
+          - *linux-amd64
+          - *linux-arm64
+          - *linux-arm
+          - *linux-riscv64
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
@@ -130,6 +152,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: release-with-tui-${{ matrix.target }}
+      - *download-qemu
       - name: Build and package release with TUI
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host.

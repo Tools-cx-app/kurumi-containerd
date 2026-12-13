@@ -1,0 +1,11 @@
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -70,3 +70,3 @@
+ ARG TARGETPLATFORM
+-RUN xx-apk add --no-cache musl-dev gcc glib-dev glib-static linux-headers pcre2-dev pcre2-static zlib-static
++RUN xx-apk add --no-cache --no-scripts musl-dev gcc glib-dev glib-static linux-headers pcre2-dev pcre2-static zlib-static
+ RUN set -e; \
+@@ -87,2 +87,3 @@
+   make install && \
++  llvm-strip --strip-all /usr/bin/qemu-* && \
+   cd /usr/bin && for f in $(ls qemu-*); do xx-verify --static $f; done

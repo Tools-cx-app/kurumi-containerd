@@ -43,17 +43,48 @@ fn mips_o32_and_n32_are_distinct_in_both_byte_orders() {
 
 #[test]
 fn registration_encodes_nuls_and_pins_interpreter_without_preserving_argv0() {
-    let config = BinfmtConfig {
-        arch: BinfmtArch::Aarch64,
-        interpreter: PathBuf::from("/usr/bin/qemu-aarch64-static"),
-    };
-    let value = registration("kurumi-test", &config).unwrap();
+    let arch = BinfmtArch::Aarch64;
+    let interpreter = Path::new("/usr/bin/qemu-aarch64-static");
+    let value = registration("kurumi-test", arch, interpreter).unwrap();
     assert!(value.starts_with(":kurumi-test:M:0:\\x7f\\x45\\x4c\\x46"));
     assert!(!value.contains('\0'));
     assert!(value.ends_with(":/usr/bin/qemu-aarch64-static:OCF"));
-    let mut config = config;
-    config.interpreter = PathBuf::from(format!("/{}", "x".repeat(1920)));
-    assert!(registration("kurumi-test", &config).is_err());
+    let long_path = PathBuf::from(format!("/{}", "x".repeat(1920)));
+    assert!(registration("kurumi-test", arch, &long_path).is_err());
+}
+
+#[test]
+fn embedded_qemu_is_executable_and_reopened_read_only() {
+    let mut interpreter = executable_memory_file("qemu-test", &native_elf(1)).unwrap();
+    let path = descriptor_path(&interpreter);
+    validate_interpreter(&path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), native_elf(1));
+    assert_eq!(
+        interpreter.metadata().unwrap().permissions().mode() & 0o777,
+        0o555
+    );
+    assert!(interpreter.write_all(b"change").is_err());
+}
+
+#[test]
+fn embedded_qemu_uses_canonical_names_and_reports_missing_guests() {
+    for (alias, name) in [
+        ("amd64", "qemu-x86_64"),
+        ("arm64", "qemu-aarch64"),
+        ("armhf", "qemu-arm"),
+        ("x86", "qemu-i386"),
+        ("riscv64", "qemu-riscv64"),
+    ] {
+        let arch = serde_json::from_value(alias.into()).unwrap();
+        if Qemu::compressed(name).is_some() {
+            let file = embedded_interpreter(arch).unwrap();
+            validate_interpreter(&descriptor_path(&file)).unwrap();
+        } else {
+            let error = embedded_interpreter(arch).unwrap_err();
+            assert!(error.to_string().contains(name));
+            assert!(error.to_string().contains("container.binfmt.interpreter"));
+        }
+    }
 }
 
 fn native_elf(program_type: u32) -> Vec<u8> {

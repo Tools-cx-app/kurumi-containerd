@@ -29,7 +29,7 @@ Linux 和 Android 容器使用宿主正在运行的内核。编译内核时，�
 | `nat` 和端口转发 | 可写的 `net.ipv4.ip_forward`、宿主 `iptables` 及其对应的内核后端。需要 IPv4 filter、conntrack、规则注释和 MASQUERADE，配置端口转发时还需要 DNAT。见下文。 |
 | `rootfs_image` | ext4 镜像需要 `CONFIG_EXT4_FS`，btrfs 镜像需要 `CONFIG_BTRFS_FS`。普通镜像文件还需要 `CONFIG_BLK_DEV_LOOP`、`/dev/loop-control` 和可用的 loop 设备。块设备直接挂载。目录 rootfs 使用承载该目录的宿主文件系统。 |
 | `volatile: true` | `CONFIG_OVERLAY_FS`。tmpfs 充当可写上层，需要支持扩展属性（`CONFIG_TMPFS_XATTR`）。 |
-| `binfmt` 跨架构执行 | `CONFIG_BINFMT_MISC`、启用的注册表、`F` 标志支持和宿主解释器。`F` 自上游 Linux 4.8 起可用。 |
+| `binfmt` 跨架构执行 | `CONFIG_BINFMT_MISC`、启用的注册表和 `F` 标志（上游 Linux 4.8 起）。内嵌 QEMU 需要可执行的 memfd，也可指定外部静态解释器。 |
 | `security.allow_user_namespaces` | 嵌套工作负载创建 user namespace 时需要 `CONFIG_USER_NS`，且宿主策略和 namespace 配额允许创建。 |
 | Android Binder / GPU | Binder 需要 `CONFIG_ANDROID_BINDER_IPC` 和宿主 Binder 设备节点。GPU 需要设备对应的驱动和节点，Android 安全策略需允许访问。 |
 

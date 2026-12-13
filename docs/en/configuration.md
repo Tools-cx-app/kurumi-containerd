@@ -106,21 +106,32 @@ For example, on an ARM64 Linux/Android host with a static x86-64 QEMU user emula
 {
   "container": {
     "binfmt": {
-      "arch": "x86_64",
-      "interpreter": "/usr/bin/qemu-x86_64-static"
+      "arch": "x86_64"
     }
   }
 }
 ```
 
-The interpreter is a **host** path, resolved relative to `config.json` when relative.
-Supply a regular executable ELF file, statically linked for the host architecture.
-It is not downloaded or copied into rootfs. The kernel must support
+Omit `interpreter` or set it to `null` to use the embedded static musl QEMU user
+emulator. Kurumi decompresses only the selected guest emulator into an anonymous
+memory file. The host must permit executable memfds. If the build lacks that
+emulator, startup reports that an explicit path is required.
+
+Setting `"interpreter": "/usr/bin/qemu-x86_64-static"` always selects that **host**
+path. Relative paths resolve from `config.json`. Supply a regular executable ELF
+file, statically linked for the host architecture. Invalid overrides do not fall
+back to embedded QEMU. Neither mode downloads an interpreter at runtime or copies
+one into the rootfs. The kernel must support
 `CONFIG_BINFMT_MISC` and the `F` flag (Linux 4.8 or newer); an unavailable or disabled
 registry causes startup to fail with an error. Omit `binfmt` or set it to `null`
 for native containers. Specifying the runtime's native architecture is rejected.
 
-Supported architectures match [ruri](https://github.com/RuriOSS/ruri): `aarch64`,
+CI and release builds for 64-bit hosts embed the non-native guests from `aarch64`,
+`arm`, `i386`, `loongarch64`, `mips64`, `mips64el`, `ppc64le`, `riscv64`, `s390x`
+and `x86_64`. The 32-bit ARM build embeds `i386`; the 32-bit x86 build embeds
+`arm`. For local builds see [Embedding QEMU](development.md#embedding-qemu).
+
+Configurable ELF architectures match [ruri](https://github.com/RuriOSS/ruri): `aarch64`,
 `alpha`, `arm`, `armeb`, `cris`, `hexagon`, `hppa`, `i386`, `loongarch64`, `m68k`,
 `microblaze`, `mips`, `mips64`, `mips64el`, `mipsel`, `mipsn32`, `mipsn32el`,
 `ppc`, `ppc64`, `ppc64le`, `riscv32`, `riscv64`, `s390x`, `sh4`, `sh4eb`, `sparc`,

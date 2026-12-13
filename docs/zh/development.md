@@ -66,6 +66,26 @@ release 构建启用 `servicectl`，debug 不启用；Linux 另有 `-with-tui` �
 直接使用 Cargo 时仍需显式选择 feature，Cargo profile 不会自动启用它们。
 修改受 feature 控制的代码时，检查对应组合。
 
+## 内嵌 QEMU
+
+CI 和 Release 每次都从源码重新编译静态 musl QEMU linux-user。同一次工作流中，
+Linux、TUI 和 Android 共用相同主机架构的产物。构建脚本固定了
+[QEMU 10.2.3](https://github.com/qemu/qemu/tree/2e7e8b7eae85ad523378eefefd03bfa7fbbe92f4)
+和 [tonistiigi/binfmt 构建配方及补丁](https://github.com/tonistiigi/binfmt/tree/e29e7d72c9672c8c8bf846655ab149b50e1a62bd)。
+
+本地使用 Git 和 Docker Buildx。构建容器安装目标架构的开发包时跳过安装脚本，
+无需预先注册 QEMU；`llvm-strip` 也在容器内运行。先指定**运行 Kurumi 的主机架构**
+（`x86_64`、`aarch64`、`arm`、`x86` 或 `riscv64`），再构建 Kurumi。例如：
+
+```sh
+bash xtask/qemu-user.sh aarch64
+cargo xtask build --release --target arm64-v8a
+```
+
+`rust-embed` 使用 Zstandard 压缩 `prebuilt/qemu/<主机架构>/qemu-<目标架构>`，
+debug 与 release 均在编译时嵌入。只放入可信的静态主机程序。普通 Cargo 构建不下载
+QEMU，缺少预编译文件时仍可使用显式 `container.binfmt.interpreter`。
+
 ## 跨平台编译
 
 CI 和 Release workflow 仅发布 release 构建。本地 debug 构建去掉 `--release`：
