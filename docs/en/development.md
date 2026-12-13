@@ -168,14 +168,16 @@ Run benchmarks without root:
 
 ```sh
 cargo bench -p kurumi-containerd-host --bench archive
-cargo bench -p kurumi-containerd-config --bench config
+cargo bench -p kurumi-containerd-config --bench config --features servicectl
 ```
 
 Results are under `target/criterion/`. Keep the host and toolchain constant for
 comparisons. Archive benchmarks use production Rootfs install/export APIs;
-configuration benchmarks cover parsing, loading and path resolution. They do not
-measure container startup. The privileged shared/isolated comparison uses
-`tests/shared_pid_ipc_bench.py`; see the [benchmark workflow](../../.github/workflows/benchmarks.yml).
+configuration benchmarks cover parsing, loading and path resolution. `servicectl`
+adds shared configurations with a built-in init and an explicit supervisor.
+The privileged `tests/shared_pid_ipc_bench.py` compares start, run, restart and
+stop latency for both shared modes and an isolated baseline; see the
+[benchmark workflow](../../.github/workflows/benchmarks.yml).
 
 For documentation changes, check matching language topics, relative links,
 section anchors, JSON syntax and agreement between commands and source code.

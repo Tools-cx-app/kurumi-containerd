@@ -78,7 +78,7 @@ Android 产物使用 NDK 覆盖四种 CI ABI，且不含 TUI。Linux 仅提供 r
 
 ```bash
 cargo bench -p kurumi-containerd-host --bench archive
-cargo bench -p kurumi-containerd-config --bench config
+cargo bench -p kurumi-containerd-config --bench config --features servicectl
 ```
 
 归档基准通过实际 `Rootfs` 接口测量 tar、gzip、xz、zstd、ZIP 的目录 rootfs 安装
@@ -89,10 +89,11 @@ cargo bench -p kurumi-containerd-config --bench config
 和备份 `fsync` 计入耗时。较慢的归档用例采用 10 个样本。
 
 使用 Criterion 测量 JSON 解析、环境变量解析（8、64、512 项）、完整配置加载，
-以及普通路径、绝对和相对符号链接的容器路径解析。临时 rootfs 和配置文件均在
+以及普通路径、绝对和相对符号链接的容器路径解析。启用 `servicectl` 后还会测量
+共享模式下内置 init 和显式 supervisor 的 JSON 解析与加载。临时 rootfs 和配置文件均在
 计时循环之外准备。文件系统测试使用预热后的缓存，不测量容器启动或镜像挂载。
 使用 Cargo 默认的优化 bench profile，结果保存在 `target/criterion/`。
-独立的 [Benchmarks workflow](.github/workflows/benchmarks.yml) 以两个并行 job 运行，
+独立的 [Benchmarks workflow](.github/workflows/benchmarks.yml) 并行运行这两组 Criterion 基准，
 分别上传 `benchmark-results-archive` 和 `benchmark-results-config` artifact。
 各 job 还会将平均耗时和吞吐量直接写入 Actions Summary。
 
@@ -103,16 +104,22 @@ cargo bench -p kurumi-containerd-host --bench archive -- --save-baseline before
 # 修改代码后，与保存的基线对比。
 cargo bench -p kurumi-containerd-host --bench archive -- --baseline before
 ```
-需要 root、静态 C 编译器和可写 cgroup v2 的 Linux 主机，直接对比原有独立 PID/IPC namespace
-与 `shared-pid-ipc` 的容器启动至 supervisor 就绪时间及 `run` 往返时间：
+
+### PID/IPC 生命周期对比
+
+在具有 root 权限、静态 C 工具链和可写 cgroup v2 的 Linux 主机上，对比独立模式的
+supervisor、共享模式的 supervisor 和共享模式的内置 init：
 
 ```bash
+cargo xtask build --release
+sudo target/release/kurumi-containerd check
 sudo python3 tests/shared_pid_ipc_bench.py target/release/kurumi-containerd --iterations 20
 ```
 
-输出每种模式各操作的中位数和 P95，耗时包含 CLI 进程开销；该 benchmark 使用相同的最小
-静态 supervisor，不依赖发行版 rootfs。 [Benchmarks workflow](.github/workflows/benchmarks.yml)
-在具备所需特权的 runner 上执行该对比。
+每种模式先预热一轮，之后轮换执行顺序，输出 `start`、`run`、`restart` 和 `stop` 的
+CLI 耗时中位数和 P95。三组都执行同一个静态探测程序，仅两组外部 supervisor 额外
+统计启动和重启至就绪标记出现的耗时。缺少 PID 或 IPC namespace 接口时跳过独立模式。
+CI 将报告写入 Actions Summary 并上传 `benchmark-results-shared-pid-ipc`。
 
 ## 自动发布
 

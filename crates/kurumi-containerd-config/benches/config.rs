@@ -6,17 +6,27 @@ use std::{fmt::Write as _, fs, hint::black_box, os::unix::fs::symlink, path::Pat
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use kurumi_containerd_config::{Config, parse_environment, resolve_container_path};
 
-const CONFIGS: [(&str, &str); 2] = [
+const CONFIGS: &[(&str, &str)] = &[
     (
         "minimal",
         r#"[{"runtime": {}, "container": {"name": "benchmark", "rootfs": "rootfs"}}]"#,
     ),
     ("example", include_str!("../../../config.example.json")),
+    #[cfg(feature = "servicectl")]
+    (
+        "shared_builtin",
+        r#"[{"runtime": {}, "container": {"name": "benchmark", "rootfs": "rootfs", "isolation": "shared-pid-ipc"}}]"#,
+    ),
+    #[cfg(feature = "servicectl")]
+    (
+        "shared_supervisor",
+        r#"[{"runtime": {}, "container": {"name": "benchmark", "rootfs": "rootfs", "isolation": "shared-pid-ipc", "init": "/supervisor"}}]"#,
+    ),
 ];
 
 fn parse_json(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("config/parse");
-    for (name, source) in CONFIGS {
+    for &(name, source) in CONFIGS {
         group.throughput(Throughput::Bytes(source.len() as u64));
         group.bench_with_input(
             BenchmarkId::from_parameter(name),
@@ -62,12 +72,14 @@ fn configuration_io(criterion: &mut Criterion) {
     let rootfs = directory.path().join("rootfs");
     fs::create_dir_all(rootfs.join("usr/sbin")).unwrap();
     fs::write(rootfs.join("usr/sbin/init"), "init").unwrap();
+    #[cfg(feature = "servicectl")]
+    fs::write(rootfs.join("supervisor"), "supervisor").unwrap();
     symlink("/usr/sbin", rootfs.join("sbin")).unwrap();
     symlink("usr/sbin", rootfs.join("relative-sbin")).unwrap();
     fs::create_dir(directory.path().join("shared")).unwrap();
 
     let mut group = criterion.benchmark_group("config/load");
-    for (name, source) in CONFIGS {
+    for &(name, source) in CONFIGS {
         let path = directory.path().join(format!("{name}.json"));
         fs::write(&path, source).unwrap();
         let config = Config::load(&path).expect("valid configuration fixture");
@@ -76,6 +88,10 @@ fn configuration_io(criterion: &mut Criterion) {
             Some(rootfs.canonicalize().unwrap())
         );
         assert!(config.container.uuid.is_none());
+        assert_eq!(
+            config.container.init_path().is_none(),
+            name == "shared_builtin"
+        );
 
         group.bench_with_input(BenchmarkId::from_parameter(name), &path, |bencher, path| {
             bencher.iter(|| Config::load(black_box(path)).expect("valid configuration fixture"));

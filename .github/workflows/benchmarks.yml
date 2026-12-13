@@ -10,6 +10,7 @@ on:
       - "crates/**"
       - "tests/shared_isolation.py"
       - "tests/shared_pid_ipc_bench.py"
+      - "README.md"
       - "README_CN.md"
       - "Cargo.*"
       - "xtask/**"
@@ -22,6 +23,7 @@ on:
       - "crates/**"
       - "tests/shared_isolation.py"
       - "tests/shared_pid_ipc_bench.py"
+      - "README.md"
       - "README_CN.md"
       - "Cargo.*"
       - "xtask/**"
@@ -49,8 +51,10 @@ jobs:
         include:
           - package: kurumi-containerd-host
             bench: archive
+            args: ""
           - package: kurumi-containerd-config
             bench: config
+            args: "--features servicectl"
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -67,7 +71,7 @@ jobs:
           save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Run benchmarks
-        run: cargo bench -p ${{ matrix.package }} --bench ${{ matrix.bench }}
+        run: cargo bench -p ${{ matrix.package }} --bench ${{ matrix.bench }} ${{ matrix.args }}
 
       - name: Write benchmark summary
         run: |
@@ -113,7 +117,7 @@ jobs:
           if-no-files-found: error
 
   shared-pid-ipc:
-    name: Shared PID and IPC comparison
+    name: PID/IPC lifecycle (isolated, shared supervisor, shared built-in)
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -123,16 +127,38 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: benchmarks-shared-pid-ipc
+          cache-workspace-crates: "true"
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: Install static C toolchain
+        run: sudo apt-get update && sudo apt-get install --yes build-essential
+
       - name: Build runtime
         run: cargo xtask build --release
 
-      - name: Compare isolated and shared PID/IPC
+      - name: Check host capabilities
+        run: sudo target/release/kurumi-containerd check
+
+      - name: Compare lifecycle and command latency
         run: |
-          set -o pipefail
+          set -euo pipefail
+          sudo python3 tests/shared_pid_ipc_bench.py target/release/kurumi-containerd --iterations 20 \
+            | tee "$RUNNER_TEMP/shared-pid-ipc.txt"
           {
-            echo "## Shared PID and IPC comparison"
+            echo "## PID/IPC lifecycle comparison"
             echo
             echo '```text'
-            sudo python3 tests/shared_pid_ipc_bench.py target/release/kurumi-containerd --iterations 20
+            cat "$RUNNER_TEMP/shared-pid-ipc.txt"
             echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload lifecycle benchmark results
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-results-shared-pid-ipc
+          path: ${{ runner.temp }}/shared-pid-ipc.txt
+          if-no-files-found: error

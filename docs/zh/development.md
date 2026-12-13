@@ -150,13 +150,14 @@ SKIP 表示未验证该项，不能记为通过。
 
 ```sh
 cargo bench -p kurumi-containerd-host --bench archive
-cargo bench -p kurumi-containerd-config --bench config
+cargo bench -p kurumi-containerd-config --bench config --features servicectl
 ```
 
 结果位于 `target/criterion/`，比较前后版本时保持同一主机和工具链。
 归档基准覆盖生产 Rootfs 安装/导出接口；配置基准覆盖解析、加载和路径解析。
-它们不测量容器启动。共享/独立模式的特权对比可使用
-`tests/shared_pid_ipc_bench.py`，详见[基准 workflow](../../.github/workflows/benchmarks.yml)。
+`servicectl` 增加共享模式内置 init 与显式 supervisor 的配置用例。容器生命周期另用
+`tests/shared_pid_ipc_bench.py` 对比独立模式与这两种共享模式的启动、执行、重启和停止耗时，
+详见[基准 workflow](../../.github/workflows/benchmarks.yml)。
 
 纯文档修改应核对中英文主题、相对链接、章节锚点、JSON 语法和示例命令与源码的一致性。
 文档中的操作步骤本身不代表已在对应内核或设备上执行验证。

@@ -84,7 +84,7 @@ Run the benchmarks without root:
 
 ```bash
 cargo bench -p kurumi-containerd-host --bench archive
-cargo bench -p kurumi-containerd-config --bench config
+cargo bench -p kurumi-containerd-config --bench config --features servicectl
 ```
 
 The archive suite measures directory rootfs installation (format detection,
@@ -99,6 +99,8 @@ remain timed. Slow archive cases use 10 samples.
 
 Criterion measures JSON parsing, environment parsing (8, 64 and 512 entries),
 configuration loading, and container path resolution with direct paths and symlinks.
+The `servicectl` feature adds shared-mode JSON parsing and loading with both the
+built-in init and an explicit supervisor.
 Temporary rootfs and configuration fixtures are prepared outside the timed loops.
 Filesystem benchmarks use warm caches and do not measure container startup or
 image mounting. Results are saved under `target/criterion/` using Cargo's default
@@ -115,6 +117,24 @@ cargo bench -p kurumi-containerd-host --bench archive -- --save-baseline before
 # Make the change, then compare against the saved baseline.
 cargo bench -p kurumi-containerd-host --bench archive -- --baseline before
 ```
+
+### PID/IPC lifecycle comparison
+
+On Linux with root, a static C toolchain and writable cgroup v2, compare an
+isolated supervisor, a shared supervisor and the shared built-in init:
+
+```bash
+cargo xtask build --release
+sudo target/release/kurumi-containerd check
+sudo python3 tests/shared_pid_ipc_bench.py target/release/kurumi-containerd --iterations 20
+```
+
+After one warmup per mode, the script rotates the order and reports median and
+P95 CLI latency for `start`, `run`, `restart` and `stop`. All modes execute the
+same static probe. Only the two supervisor modes report additional timings to
+the readiness marker. Without PID or IPC namespace interfaces, the script skips
+the isolated baseline. CI publishes the report in the Actions Summary and as
+`benchmark-results-shared-pid-ipc`.
 
 ## Releases
 
