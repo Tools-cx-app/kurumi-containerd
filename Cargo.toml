@@ -45,23 +45,23 @@ kurumi-containerd-error = { path = "crates/kurumi-containerd-error", default-fea
 kurumi-containerd-host = { path = "crates/kurumi-containerd-host" }
 kurumi-containerd-fs = { path = "crates/kurumi-containerd-fs" }
 libc = "0.2.191"
-mio = { version = "1.2.5", features = ["os-poll", "os-ext"] }
+mio = { version = "1.2.6", features = ["os-poll", "os-ext"] }
 procfs = { version = "0.18", default-features = false }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
-sha2 = "0.11.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
 shlex = "2.0.1"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
-tar = "0.4.46"
+tar = "0.4.47"
 toml = "1.2.3"
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 uds = "0.4.2"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
-which = "8.0.6"
+which = "8.0.7"
 xz2 = "0.1.7"
-zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 zstd = { version = "0.14.5", default-features = false }
 
 [workspace.lints.rust]
