@@ -30,7 +30,7 @@ fn failed_tty_wrapping_leaves_the_terminal_usable() {
     let driver = KernelSu {
         driver: File::open("/dev/null").unwrap().into(),
     };
-    let pty = crate::terminal::open_pty(None).unwrap();
+    let pty = crate::terminal::open_pty(None, None).unwrap();
     assert!(driver.wrap_tty(pty.slave.as_fd()).is_err());
     assert!(crate::terminal::is_terminal(pty.slave.as_fd()).unwrap());
     assert!(crate::terminal::terminal_settings(pty.slave.as_fd()).is_ok());

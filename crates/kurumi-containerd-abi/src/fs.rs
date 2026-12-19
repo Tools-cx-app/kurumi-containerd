@@ -326,6 +326,16 @@ pub fn sync_filesystem(fd: BorrowedFd<'_>) -> io::Result<()> {
     }
 }
 
+/// Returns the owner of the open file without resolving a pathname.
+pub fn file_owner(fd: BorrowedFd<'_>) -> io::Result<(libc::uid_t, libc::gid_t)> {
+    let mut stat = std::mem::MaybeUninit::uninit();
+    // SAFETY: fd is live and stat provides writable storage for the target's struct stat.
+    cvt(unsafe { libc::fstat(fd.as_raw_fd(), stat.as_mut_ptr()) })?;
+    // SAFETY: a successful fstat initialized the structure.
+    let stat = unsafe { stat.assume_init() };
+    Ok((stat.st_uid, stat.st_gid))
+}
+
 pub fn set_file_mode(fd: BorrowedFd<'_>, mode: u32) -> io::Result<()> {
     let mode = libc::mode_t::try_from(mode)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "file mode exceeds mode_t"))?;

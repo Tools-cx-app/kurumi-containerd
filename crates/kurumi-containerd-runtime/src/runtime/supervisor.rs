@@ -15,6 +15,7 @@ use kurumi_containerd_abi::terminal::{PollEvents, poll};
 use crate::{
     Result,
     error::{ErrorContext as _, bail, ensure},
+    host::terminal::Console,
 };
 #[cfg(feature = "servicectl")]
 use crate::host::{
@@ -178,10 +179,14 @@ pub(super) fn wait_status_code(status: WaitStatus) -> i32 {
     }
 }
 
-pub(super) fn redirect_stdio_to_null() {
-    if let Ok(null) = File::options().read(true).write(true).open("/dev/null") {
-        let _ = dup_stdio(&null);
+pub(super) fn open_monitor_console(foreground: bool) -> Result<Console> {
+    // Keep the caller's TTY available for devpts ownership, then detach before forking workers.
+    let console = Console::open()?;
+    if !foreground {
+        let null = File::options().read(true).write(true).open("/dev/null")?;
+        dup_stdio(&null).context("failed to detach background monitor stdio")?;
     }
+    Ok(console)
 }
 
 pub(super) fn configure_monitor_signals() -> Result<()> {

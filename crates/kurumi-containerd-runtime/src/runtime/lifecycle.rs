@@ -28,7 +28,7 @@ use uuid::Uuid;
 use super::supervisor::supervise_shared;
 use super::supervisor::{
     configure_monitor_signals, ignore_foreground_parent_signals, is_reboot_status,
-    read_generation_status, redirect_stdio_to_null, reset_init_signals, wait_status_code,
+    open_monitor_console, read_generation_status, reset_init_signals, wait_status_code,
     waitpid_retry, write_generation_status,
 };
 #[cfg(target_os = "android")]
@@ -142,9 +142,6 @@ impl Runtime {
                 drop(lock);
                 drop(reader);
                 let foreground = foreground_override || self.config.container.foreground;
-                if !foreground {
-                    redirect_stdio_to_null();
-                }
                 let mut startup = Some(writer);
                 let result = self.monitor(&mut startup, foreground);
                 if let Err(error) = result {
@@ -190,7 +187,7 @@ impl Runtime {
         // cancelling a request cannot kill the monitor during resource cleanup.
         setsid().context("failed to detach monitor session")?;
         configure_monitor_signals()?;
-        let console = terminal::Console::open()?;
+        let console = open_monitor_console(foreground)?;
         #[cfg(target_os = "android")]
         let _selinux =
             android::SelinuxGuard::apply_in_memory(&self.config.container.android, &self.selinux)?;
@@ -319,9 +316,6 @@ impl Runtime {
                                 write(&mut pid_writer, &child.to_ne_bytes())
                                     .unwrap_or_else(|_| std::process::exit(125));
                                 drop(pid_writer);
-                                if !foreground {
-                                    redirect_stdio_to_null();
-                                }
                                 let status = match isolation {
                                     #[cfg(feature = "servicectl")]
                                     IsolationMode::SharedPidIpc => supervise_shared(
@@ -483,9 +477,6 @@ impl Runtime {
                 }
                 drop(startup.take());
                 first_boot = false;
-                if !foreground {
-                    redirect_stdio_to_null();
-                }
             }
 
             let stopping = Cell::new(None::<Instant>);

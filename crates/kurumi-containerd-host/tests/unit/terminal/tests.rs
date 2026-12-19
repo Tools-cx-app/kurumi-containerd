@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
+use kurumi_containerd_abi::terminal::socket_pair;
+
 use super::*;
 
 #[test]
@@ -46,18 +48,6 @@ fn proxy_input_delegates_shutdown_and_preserves_input() {
     assert!(proxy_input(b"\x1b\x11", Some(&failure)).is_err());
 }
 
-#[cfg(target_os = "android")]
-#[test]
-fn uses_android_nobody_for_pty_broker() {
-    assert_eq!(pty_broker_id(), 9_999);
-}
-
-#[cfg(not(target_os = "android"))]
-#[test]
-fn uses_linux_nobody_for_pty_broker() {
-    assert_eq!(pty_broker_id(), 65_534);
-}
-
 #[test]
 fn allocates_terminal_pair() {
     let console = Console::open().expect("PTY allocation should work");
@@ -67,15 +57,37 @@ fn allocates_terminal_pair() {
 }
 
 #[test]
-fn console_ownership_matches_the_allocator() {
+fn redirected_console_keeps_current_filesystem_identity() {
     use std::os::unix::fs::MetadataExt;
 
-    let uid = effective_uid();
-    let expected_uid = if uid == 0 { pty_broker_id() } else { uid };
-    let console = Console::open().unwrap();
+    let default_pty = open_pty(None, None).unwrap();
+    let null = std::fs::File::open("/dev/null").unwrap();
+    let console = Console::open_from(&[null.as_fd(); 3]).unwrap();
     let metadata = std::fs::metadata(&console.slave_path).unwrap();
-    assert_eq!(metadata.uid(), expected_uid);
+    assert_eq!(
+        (metadata.uid(), metadata.gid()),
+        file_owner(default_pty.slave.as_fd()).unwrap()
+    );
     assert_eq!(metadata.mode() & 0o777, PTY_MODE);
+}
+
+#[test]
+fn console_inherits_first_tty_owner_independently_of_size() {
+    let null = std::fs::File::open("/dev/null").unwrap();
+    let owner = (effective_uid() == 0).then_some((12_345, 12_346));
+    let first = open_pty(None, owner).unwrap();
+    let second = open_pty(None, None).unwrap();
+    let expected = file_owner(first.slave.as_fd()).unwrap();
+    assert_eq!(expected.0, owner.map_or_else(effective_uid, |ids| ids.0));
+    for sources in [
+        [first.slave.as_fd(), second.slave.as_fd(), null.as_fd()],
+        [null.as_fd(), first.slave.as_fd(), second.slave.as_fd()],
+        [null.as_fd(), null.as_fd(), first.slave.as_fd()],
+    ] {
+        let console = Console::open_from(&sources).unwrap();
+        let slave = console.open_slave().unwrap();
+        assert_eq!(file_owner(slave.as_fd()).unwrap(), expected);
+    }
 }
 
 #[test]
@@ -90,19 +102,25 @@ fn transfers_terminal_descriptor() {
 #[test]
 fn console_and_sync_use_first_valid_terminal_size() {
     let null = std::fs::File::open("/dev/null").unwrap();
-    let first = open_pty(None).unwrap();
-    let second = open_pty(Some(&WindowSize {
-        rows: 31,
-        columns: 97,
-        x_pixels: 970,
-        y_pixels: 310,
-    }))
+    let first = open_pty(None, None).unwrap();
+    let second = open_pty(
+        Some(&WindowSize {
+            rows: 31,
+            columns: 97,
+            x_pixels: 970,
+            y_pixels: 310,
+        }),
+        None,
+    )
     .unwrap();
-    let third = open_pty(Some(&WindowSize {
-        rows: 42,
-        columns: 120,
-        ..WindowSize::default()
-    }))
+    let third = open_pty(
+        Some(&WindowSize {
+            rows: 42,
+            columns: 120,
+            ..WindowSize::default()
+        }),
+        None,
+    )
     .unwrap();
     let sources = [
         first.slave.as_fd(),
@@ -130,7 +148,7 @@ fn console_and_sync_use_first_valid_terminal_size() {
 
 #[test]
 fn console_defaults_when_source_has_no_valid_size() {
-    let source = open_pty(None).unwrap();
+    let source = open_pty(None, None).unwrap();
     let null = std::fs::File::open("/dev/null").unwrap();
     for fd in [source.slave.as_fd(), null.as_fd()] {
         let console = Console::open_from(&[fd]).unwrap();
@@ -141,12 +159,15 @@ fn console_defaults_when_source_has_no_valid_size() {
 
 #[test]
 fn sync_preserves_size_when_source_is_invalid() {
-    let source = open_pty(None).unwrap();
-    let target = open_pty(Some(&WindowSize {
-        rows: 31,
-        columns: 97,
-        ..WindowSize::default()
-    }))
+    let source = open_pty(None, None).unwrap();
+    let target = open_pty(
+        Some(&WindowSize {
+            rows: 31,
+            columns: 97,
+            ..WindowSize::default()
+        }),
+        None,
+    )
     .unwrap();
     for (rows, columns) in [(0, 0), (0, 97), (31, 0)] {
         set_terminal_size(
@@ -166,7 +187,7 @@ fn sync_preserves_size_when_source_is_invalid() {
 
 #[test]
 fn copies_source_terminal_settings() {
-    let source = open_pty(None).unwrap();
+    let source = open_pty(None, None).unwrap();
     let mut settings = terminal_settings(source.slave.as_fd()).unwrap();
     make_raw(&mut settings);
     set_terminal_settings(source.slave.as_fd(), &settings).unwrap();

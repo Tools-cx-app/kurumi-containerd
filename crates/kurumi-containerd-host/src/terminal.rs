@@ -8,25 +8,22 @@ use std::{
 };
 
 use kurumi_containerd_abi::{
-    fs::set_file_mode,
+    fs::{file_owner, set_file_mode},
     process::{
-        ForkResult, WaitStatus, dup_stdio, effective_uid, fork, is_interrupted, is_io_error,
-        is_would_block, read, set_gid, set_groups, set_uid, setsid, waitpid, write,
+        WaitStatus, dup_stdio, effective_uid, is_interrupted, is_io_error, is_would_block, read,
+        setsid, waitpid, write,
     },
     signal::{Signal, SignalActionFlags, SignalHandler, SignalNumber, set_signal_handler},
     terminal::{
         PollEvents, PtyPair, TerminalSettings, WindowSize, is_terminal, make_raw, open_pty, poll,
         pty_number, receive_fds, send_fds, set_controlling_terminal, set_nonblocking,
-        set_terminal_settings, set_terminal_size, socket_pair, terminal_settings, terminal_size,
+        set_terminal_settings, set_terminal_size, terminal_settings, terminal_size,
     },
 };
 
 use super::logs::{ConsoleLog, LogFile};
 use super::process::ProcessHandle;
-use crate::{
-    Result,
-    error::{ErrorContext as _, bail},
-};
+use crate::{Result, error::ErrorContext as _};
 
 static FORWARDED_SIGNAL: AtomicI32 = AtomicI32::new(0);
 const PTY_MODE: u32 = 0o620;
@@ -37,10 +34,11 @@ pub struct Console {
 }
 
 impl Console {
-    /// Allocates a console using stdin terminal settings and the first valid stdio size.
+    /// Allocates a console using stdin settings and the first valid stdio size.
+    /// Root inherits the first stdio TTY's owner if available, otherwise keeps its filesystem IDs.
     ///
     /// # Errors
-    /// Returns PTY allocation, broker, or terminal configuration errors.
+    /// Returns PTY allocation or terminal configuration errors.
     pub fn open() -> Result<Self> {
         Self::open_from(&[
             std::io::stdin().as_fd(),
@@ -56,16 +54,21 @@ impl Console {
             ..WindowSize::default()
         });
         let settings = sources.first().and_then(|fd| terminal_settings(*fd).ok());
-        let PtyPair { master, slave } = if effective_uid() == 0 {
-            open_console_pty_unprivileged(Some(&winsize))?
+        let owner = if effective_uid() == 0 {
+            sources
+                .iter()
+                .copied()
+                .find(|fd| is_terminal(*fd).unwrap_or(false))
+                .and_then(|fd| file_owner(fd).ok())
         } else {
-            open_console_pty(Some(&winsize))?
+            None
         };
+        let PtyPair { master, slave } =
+            open_pty(Some(&winsize), owner).context("failed to allocate console PTY")?;
         if let Some(settings) = &settings {
             set_terminal_settings(slave.as_fd(), settings)
                 .context("failed to copy terminal settings to PTY")?;
         }
-        // Keep the broker-owned UID on the host PTY, but pin the expected tty mode.
         let _ = set_file_mode(slave.as_fd(), PTY_MODE);
         Ok(Self {
             slave_path: tty_path(&master)?,
@@ -94,84 +97,6 @@ fn open_pty_slave(path: &str) -> Result<OwnedFd> {
 fn tty_path(master: &OwnedFd) -> Result<String> {
     let number = pty_number(master.as_fd()).context("failed to resolve PTY slave path")?;
     Ok(format!("/dev/pts/{number}"))
-}
-
-#[allow(unsafe_code)]
-fn open_console_pty_unprivileged(winsize: Option<&WindowSize>) -> Result<PtyPair> {
-    let (parent, child) = socket_pair().context("failed to create PTY broker channel")?;
-    // SAFETY: this runtime is single-threaded at PTY allocation. The child only
-    // drops credentials, allocates descriptors, sends them, and exits.
-    match unsafe { fork() }.context("failed to fork PTY broker")? {
-        ForkResult::Child => {
-            drop(parent);
-            let code = match drop_pty_broker_privileges()
-                .and_then(|()| open_console_pty(winsize))
-                .and_then(|pty| send_pty(&child, &pty))
-            {
-                Ok(()) => 0,
-                Err(error) => {
-                    tracing::error!(error = %format_args!("{error:#}"), "PTY broker failed");
-                    1
-                }
-            };
-            std::process::exit(code);
-        }
-        ForkResult::Parent { child: broker } => {
-            drop(child);
-            let received = receive_pty(&parent);
-            drop(parent);
-            let status = waitpid(broker, false).context("failed waiting for PTY broker")?;
-            ensure_broker_success(status)?;
-            received
-        }
-    }
-}
-
-fn drop_pty_broker_privileges() -> Result<()> {
-    let id = pty_broker_id();
-    set_groups(&[]).context("failed to clear PTY broker supplementary groups")?;
-    set_gid(id).context("failed to drop PTY broker GID")?;
-    set_uid(id).context("failed to drop PTY broker UID")?;
-    Ok(())
-}
-
-#[cfg(target_os = "android")]
-const fn pty_broker_id() -> u32 {
-    9_999
-}
-
-#[cfg(not(target_os = "android"))]
-const fn pty_broker_id() -> u32 {
-    65_534
-}
-
-fn send_pty(socket: &OwnedFd, pty: &PtyPair) -> Result<()> {
-    let descriptors = [pty.master.as_raw_fd(), pty.slave.as_raw_fd()];
-    send_fds(socket.as_fd(), &descriptors).context("failed to send PTY descriptors")?;
-    Ok(())
-}
-
-fn receive_pty(socket: &OwnedFd) -> Result<PtyPair> {
-    let mut descriptors = receive_fds(socket.as_fd(), 2)
-        .context("PTY broker exited without providing two descriptors")?
-        .into_iter();
-    Ok(PtyPair {
-        master: descriptors.next().expect("helper returned two descriptors"),
-        slave: descriptors.next().expect("helper returned two descriptors"),
-    })
-}
-
-fn ensure_broker_success(status: WaitStatus) -> Result<()> {
-    match status {
-        WaitStatus::Exited(_, 0) => Ok(()),
-        WaitStatus::Exited(_, code) => bail!("PTY broker exited with status {code}"),
-        WaitStatus::Signaled(_, signal, _) => bail!("PTY broker terminated by {signal}"),
-        status => bail!("unexpected PTY broker status: {status:?}"),
-    }
-}
-
-fn open_console_pty(winsize: Option<&WindowSize>) -> Result<PtyPair> {
-    open_pty(winsize).context("failed to allocate foreground console PTY")
 }
 
 /// Connects a child session and its stdio to a PTY slave.

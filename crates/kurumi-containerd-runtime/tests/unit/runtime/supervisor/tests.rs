@@ -6,6 +6,43 @@ use std::process::Command;
 use super::*;
 
 #[test]
+fn background_console_inherits_tty_before_detaching_stdio() {
+    use kurumi_containerd_abi::fs::file_owner;
+    use kurumi_containerd_abi::process::effective_uid;
+    use kurumi_containerd_abi::terminal::{WindowSize, is_terminal, open_pty, terminal_size};
+
+    const CHILD: &str = "KURUMI_BACKGROUND_CONSOLE_TEST";
+    if std::env::var_os(CHILD).is_some() {
+        let owner = file_owner(io::stdin().as_fd()).unwrap();
+        let console = open_monitor_console(false).unwrap();
+        let slave = console.open_slave().unwrap();
+        assert_eq!(file_owner(slave.as_fd()).unwrap(), owner);
+        assert_eq!(terminal_size(slave.as_fd()).unwrap().rows, 37);
+        assert!(!is_terminal(io::stdin().as_fd()).unwrap());
+        return;
+    }
+
+    // Redirect only the subprocess's stdio, never the parallel test runner's.
+    let size = WindowSize {
+        rows: 37,
+        columns: 91,
+        ..WindowSize::default()
+    };
+    let owner = (effective_uid() == 0).then_some((12_345, 12_346));
+    let tty = open_pty(Some(&size), owner).unwrap();
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "runtime::supervisor::tests::background_console_inherits_tty_before_detaching_stdio",
+        ])
+        .env(CHILD, "1")
+        .stdin(tty.slave)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[test]
 #[allow(clippy::zombie_processes)] // Reaped through helper process::waitpid below.
 fn recognizes_only_namespace_reboot_signal() {
     let child = Command::new("sh")

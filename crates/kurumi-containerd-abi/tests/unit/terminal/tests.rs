@@ -7,7 +7,31 @@ use std::{
     os::fd::{AsFd, AsRawFd},
 };
 
-use super::{PollEvents, poll, receive_fds, send_fds, set_nonblocking, socket_pair};
+use super::{
+    FsIdentityGuard, PollEvents, open_pty, poll, receive_fds, send_fds, set_nonblocking,
+    socket_pair,
+};
+
+#[test]
+fn pty_allocation_restores_filesystem_identity() {
+    let before = FsIdentityGuard::current();
+    let owner = if before.0 == 0 {
+        (12_345, 12_346)
+    } else {
+        before
+    };
+    let pair = open_pty(None, Some(owner)).unwrap();
+    assert_eq!(FsIdentityGuard::current(), before);
+    assert_eq!(
+        crate::fs::file_owner(pair.slave.as_fd()).unwrap().0,
+        owner.0
+    );
+
+    // An invalid UID must not leave a successfully changed GID in effect.
+    let result = open_pty(None, Some((libc::uid_t::MAX, owner.1)));
+    assert!(matches!(result, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied));
+    assert_eq!(FsIdentityGuard::current(), before);
+}
 
 #[test]
 fn polls_readable_and_writable_descriptors() {

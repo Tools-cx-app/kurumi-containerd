@@ -10,7 +10,7 @@ use kurumi_containerd_abi::process::{
     ForkResult, NamespaceFlags, WaitStatus, current_pid, fork, unshare, waitpid,
 };
 use kurumi_containerd_abi::security::{FilterInstruction, SECCOMP_ALLOW, install_seccomp};
-use kurumi_containerd_abi::terminal::{open_pty, socket_pair};
+use kurumi_containerd_abi::terminal::socket_pair;
 use procfs::process::MountInfo;
 
 use crate::{Result, error::ErrorContext as _, memory::MemoryFile, process::ProcessHandle};
@@ -66,11 +66,11 @@ impl HostCheck for HostCapabilities {
             capability(
                 "Unix sockets",
                 socket_pair().is_ok(),
-                "CONFIG_UNIX for the daemon and PTY broker",
+                "CONFIG_UNIX for the daemon and interactive PTY transfer",
             ),
             capability(
                 "Unix98 PTY",
-                open_pty(None).is_ok(),
+                crate::terminal::Console::open().is_ok(),
                 "CONFIG_UNIX98_PTYS for the host console",
             ),
             capability(

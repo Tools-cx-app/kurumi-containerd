@@ -1,14 +1,13 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
-#[cfg(target_os = "android")]
 use std::{
     fs::OpenOptions,
-    os::{fd::AsFd, unix::fs::OpenOptionsExt},
-};
-use std::{
     io,
-    os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd},
+    os::{
+        fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd},
+        unix::fs::OpenOptionsExt,
+    },
 };
 
 use crate::syscall::cvt;
@@ -60,46 +59,78 @@ pub struct PtyPair {
     pub slave: OwnedFd,
 }
 
-#[cfg(not(target_os = "android"))]
-pub fn open_pty(size: Option<&WindowSize>) -> io::Result<PtyPair> {
-    let mut master = -1;
-    let mut slave = -1;
-    let raw_size = size.map(|size| libc::winsize {
-        ws_row: size.rows,
-        ws_col: size.columns,
-        ws_xpixel: size.x_pixels,
-        ws_ypixel: size.y_pixels,
-    });
-    // SAFETY: descriptor pointers are writable and optional winsize is initialized.
-    let result = unsafe {
-        libc::openpty(
-            &mut master,
-            &mut slave,
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            raw_size.as_ref().map_or(std::ptr::null(), |value| value),
-        )
-    };
-    cvt(result)?;
-    // SAFETY: openpty returned two newly owned descriptors.
-    Ok(unsafe {
-        PtyPair {
-            master: OwnedFd::from_raw_fd(master),
-            slave: OwnedFd::from_raw_fd(slave),
-        }
-    })
+struct FsIdentityGuard {
+    uid: libc::uid_t,
+    gid: libc::gid_t,
 }
 
-#[cfg(target_os = "android")]
-pub fn open_pty(size: Option<&WindowSize>) -> io::Result<PtyPair> {
+impl FsIdentityGuard {
+    fn enter((uid, gid): (libc::uid_t, libc::gid_t)) -> io::Result<Self> {
+        // SAFETY: these calls take scalar IDs and return the calling thread's previous IDs.
+        let previous = unsafe {
+            Self {
+                gid: libc::setfsgid(gid) as libc::gid_t,
+                uid: libc::setfsuid(uid) as libc::uid_t,
+            }
+        };
+        // The setters return the old ID even on failure. Never allocate under a partial identity.
+        if Self::current() != (uid, gid) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "failed to set PTY filesystem identity",
+            ));
+        }
+        Ok(previous)
+    }
+
+    fn current() -> (libc::uid_t, libc::gid_t) {
+        // SAFETY: the invalid ID -1 queries each filesystem ID without changing it.
+        unsafe {
+            (
+                libc::setfsuid(libc::uid_t::MAX) as libc::uid_t,
+                libc::setfsgid(libc::gid_t::MAX) as libc::gid_t,
+            )
+        }
+    }
+}
+
+impl Drop for FsIdentityGuard {
+    fn drop(&mut self) {
+        // SAFETY: this private guard stays on the thread that saved both IDs.
+        unsafe {
+            libc::setfsuid(self.uid);
+            libc::setfsgid(self.gid);
+        }
+        // Continuing privileged work with the wrong filesystem credentials is unsafe.
+        if Self::current() != (self.uid, self.gid) {
+            std::process::abort();
+        }
+    }
+}
+
+/// Allocates a Unix98 PTY, optionally using the supplied filesystem IDs for devpts creation.
+pub fn open_pty(
+    size: Option<&WindowSize>,
+    owner: Option<(libc::uid_t, libc::gid_t)>,
+) -> io::Result<PtyPair> {
+    #[cfg(target_os = "android")]
     const UNLOCK_REQUEST: libc::Ioctl = libc::_IOW::<libc::c_int>(b'T' as libc::c_uint, 0x31);
+    #[cfg(target_os = "android")]
     const PEER_REQUEST: libc::Ioctl = libc::_IO(b'T' as libc::c_uint, 0x41);
+    #[cfg(not(target_os = "android"))]
+    const UNLOCK_REQUEST: libc::Ioctl = libc::TIOCSPTLCK;
+    #[cfg(not(target_os = "android"))]
+    const PEER_REQUEST: libc::Ioctl = libc::TIOCGPTPEER;
     let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC;
-    let master = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(libc::O_NOCTTY | libc::O_CLOEXEC)
-        .open("/dev/ptmx")?;
+    let master = {
+        // devpts creates the slave inode during this open, before it is unlocked.
+        let _identity = owner.map(FsIdentityGuard::enter).transpose()?;
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NOCTTY | libc::O_CLOEXEC)
+            .open("/dev/ptmx")?
+    };
     let unlock = 0;
     // SAFETY: unlock points to a live c_int and master is an open PTY master.
     if unsafe { libc::ioctl(master.as_raw_fd(), UNLOCK_REQUEST, &unlock) } == -1 {
