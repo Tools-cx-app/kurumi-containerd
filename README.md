@@ -69,7 +69,7 @@ triple/ABI, with output under `target/<triple>/<profile>/`.
 packages an existing binary, optionally selected with `--binary <path>`.
 GNU Linux targets produce tar.xz, Debian and RPM packages; musl and Android
 produce tar.xz. Native packages need `readelf`, `dpkg-deb`, `rpmbuild` and `rpm`.
-Android builds need the NDK and cargo-ndk, using API 21.
+Android builds need the NDK and cargo-ndk, using API 29 (Android 10).
 
 CI and releases build Linux artifacts for x86_64, aarch64, armv7 and riscv64
 with musl; Android artifacts use the NDK for all four CI ABIs and omit TUI.
@@ -226,15 +226,16 @@ To move the rootfs and configuration together, use `export debian ./debian.kurum
 On the destination, `import ./debian.kurumi --inspect` lists the external paths to map.
 The CLI and TUI both support [portable package import](docs/en/usage.md#portable-packages).
 
-The CLI starts a detached daemon automatically when UDS connection fails. Linux
-uses `/var/kurumi/socket.sock` and Android uses `/dev/kurumi/socket.sock`. Beside
-the socket, `client.log` records CLI diagnostics, `daemon.log` records requests,
+The CLI starts a detached daemon automatically when absent. Linux uses
+`/var/kurumi/socket.sock`. Android uses the `kurumi.containerd` Binder service
+through `rsbinder`, with no socket fallback. In `/var/kurumi/` on Linux or
+`/dev/kurumi/` on Android, `client.log` records CLI diagnostics, `daemon.log` records requests,
 and `container.log` records background console output prefixed by container name.
 Runtime state and recovery metadata
 stay in memory. Daemon exit terminates tracked containers and triggers cleanup.
 
 The daemon also launches the built-in [HTTP API](docs/en/api.md) at `127.0.0.1:8080/api/v1`.
-All requests require a Bearer token from the private `api.token` next to `socket.sock`.
+All requests require a Bearer token from the private `api.token` in the log directory.
 The API uses the daemon's startup `HOME`. Set `KURUMI_API_READ_ONLY=true` or change
 `KURUMI_API_LISTEN` to another loopback address before starting the daemon.
 

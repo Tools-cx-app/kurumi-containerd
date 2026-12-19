@@ -111,7 +111,7 @@ pub fn build_command(target: Option<Target>, flags: &BuildFlags) -> Result<Comma
     flags.validate(target)?;
     let mut command = cargo();
     if let Some(abi) = target.and_then(|target| target.abi) {
-        command.args(["ndk", "--platform", "21", "--target", abi]);
+        command.args(["ndk", "--platform", "29", "--target", abi]);
     }
     command.arg("build");
     if flags.with_tui {

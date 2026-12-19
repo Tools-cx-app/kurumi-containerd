@@ -12,7 +12,7 @@ sudo -H kurumi-containerd --name debian --verbose info
 ```
 
 release 诊断写入 stderr，debug 诊断写入 stdout。普通结果输出到 stdout。
-命令失败时查看 socket 同目录的 `client.log` 和 `daemon.log`。后台控制台输出写入同目录的
+命令失败时查看 daemon 目录的 `client.log` 和 `daemon.log`。后台控制台输出写入同目录的
 `container.log`。在 Linux 上运行 `sudo tail -f /var/kurumi/container.log`，在 Android 上以
 root 身份运行 `tail -f /dev/kurumi/container.log`。
 

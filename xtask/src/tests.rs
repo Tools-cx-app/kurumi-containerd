@@ -50,7 +50,7 @@ fn builds_preserve_profile_features_and_android_platform() {
             };
             let command = build_command(Some(target), &flags).unwrap();
             let args = command.get_args().collect::<Vec<_>>();
-            assert_eq!(&args[..5], ["ndk", "--platform", "21", "--target", abi]);
+            assert_eq!(&args[..5], ["ndk", "--platform", "29", "--target", abi]);
             assert_eq!(args.contains(&"--release".as_ref()), release);
             assert_eq!(
                 args.contains(&"kurumi-containerd/servicectl".as_ref()),

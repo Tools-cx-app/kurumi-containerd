@@ -38,7 +38,11 @@ pub(super) fn init(verbose: bool, command: &str, name: Option<&str>) {
         .with_target(false)
         .with_ansi(diagnostic_stream().is_terminal() && std::env::var_os("NO_COLOR").is_none())
         .with_writer(diagnostic_stream)
-        .with_filter(filter_fn(|metadata| metadata.target() != CLIENT_ACTIVITY));
+        .with_filter(filter_fn(|metadata| {
+            metadata.target() != CLIENT_ACTIVITY
+                && !metadata.target().starts_with("rsbinder")
+                && !metadata.target().starts_with("rsproperties")
+        }));
     tracing_subscriber::registry()
         .with(if verbose {
             LevelFilter::DEBUG

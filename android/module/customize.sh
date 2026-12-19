@@ -4,7 +4,7 @@
 
 # Sourced by the manager after default extraction and permission setup.
 [ "$BOOTMODE" = true ] || abort "Install from Magisk, KernelSU or APatch Manager."
-[ "$API" -ge 21 ] || abort "Android API 21 or newer is required."
+[ "$API" -ge 29 ] || abort "Android API 29 or newer is required for Binder IPC."
 case "$ARCH" in
   arm64) abi=arm64-v8a ;;
   arm) abi=armeabi-v7a ;;

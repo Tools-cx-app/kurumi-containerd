@@ -1,29 +1,26 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
-use std::fs::{self, File, Permissions};
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
+use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use fs2::FileExt;
-use kurumi_containerd_error::{ErrorContext as _, Result, RuntimeError, ensure};
 use kurumi_containerd_abi::process::{ForkResult, StandardStream, WaitStatus};
 use kurumi_containerd_abi::process::{duplicate_standard_stream, fork};
 use kurumi_containerd_abi::process::{set_child_subreaper, setsid, waitpid};
 use kurumi_containerd_abi::signal::{Signal, SignalActionFlags, SignalHandler, set_signal_handler};
-use kurumi_containerd_abi::terminal::{PollEvents, poll, receive_stream_fds};
+use kurumi_containerd_abi::terminal::{PollEvents, poll};
+use kurumi_containerd_error::{ErrorContext as _, Result, RuntimeError, ensure};
 use kurumi_containerd_host::logs::{LogFile, socket_directory};
 use tracing::level_filters::LevelFilter;
-use uds::UnixStreamExt;
 
 use crate::service::{Job, Service};
-use crate::{Response, SOCKET_PATH, WireRequest, read_frame, write_frame};
+use crate::{Response, transport, write_frame};
 
 static STOPPING: AtomicBool = AtomicBool::new(false);
 
@@ -34,32 +31,34 @@ extern "C" fn request_shutdown(_: i32) {
 /// Runs the single-threaded daemon process and acknowledges startup on stdout.
 ///
 /// # Errors
-/// Returns errors for missing privileges, socket setup, or listener failure.
+/// Returns errors for missing privileges, transport setup, or listener failure.
 pub fn serve(verbose: bool) -> Result<()> {
     if !detach()? {
         return Ok(());
     }
-    let (listener, lock) = match bind() {
+    let (lock, workers, listener) = match bind() {
         Ok(Some(bound)) => bound,
         Ok(None) => {
-            println!("ready");
+            let _ = startup_line("ready");
             return Ok(());
         }
         Err(error) => {
-            println!("{error:#}");
+            let _ = startup_line(&format!("{error:#}"));
             return Err(error);
         }
     };
-    let result = run_server(listener, &lock, verbose);
+    let result = run_server(workers, listener, verbose);
     if let Err(error) = &result {
         tracing::error!(error = %format_args!("{error:#}"), "daemon failed");
-        println!("{error:#}");
+        let _ = startup_line(&format!("{error:#}"));
     }
-    let _ = fs::remove_file(SOCKET_PATH);
+    #[cfg(target_os = "linux")]
+    let _ = std::fs::remove_file(crate::SOCKET_PATH);
+    drop(lock);
     result
 }
 
-fn run_server(listener: UnixListener, lock: &File, verbose: bool) -> Result<()> {
+fn run_server(mut workers: Workers, listener: transport::Listener, verbose: bool) -> Result<()> {
     let log = LogFile::Daemon.open()?;
     tracing_subscriber::fmt()
         .with_max_level(if verbose {
@@ -83,24 +82,34 @@ fn run_server(listener: UnixListener, lock: &File, verbose: bool) -> Result<()> 
             SignalActionFlags::empty(),
         )?;
     }
-    let mut workers = Workers::default();
-    if let Err(error) = workers.launch_api() {
-        tracing::error!(%error, "HTTP API unavailable; continuing with Unix socket only");
+    match launch_frontend("__api") {
+        Ok(frontend) => workers.0.push(frontend),
+        Err(error) => {
+            tracing::error!(%error, "HTTP API unavailable; continuing with local transport only");
+        }
     }
     tracing::info!(
         pid = std::process::id(),
-        socket = SOCKET_PATH,
+        endpoint = transport::ENDPOINT,
         "daemon started"
     );
-    println!("ready");
-    io::stdout().flush()?;
+    startup_line("ready")?;
     duplicate_standard_stream(&null, StandardStream::Input)?;
     duplicate_standard_stream(&null, StandardStream::Output)?;
     duplicate_standard_stream(&null, StandardStream::Error)?;
     drop(null);
-    let result = event_loop(listener, lock, workers);
+    let result = event_loop(workers, listener);
     tracing::info!("daemon stopped");
     result
+}
+
+fn startup_line(line: &str) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    match writeln!(stdout, "{line}").and_then(|()| stdout.flush()) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Double-forks before serving so the final process is adopted by init and
@@ -135,15 +144,14 @@ fn detach() -> Result<bool> {
     }
 }
 
-fn bind() -> Result<Option<(UnixListener, File)>> {
-    let path = Path::new(SOCKET_PATH);
+fn bind() -> Result<Option<(File, Workers, transport::Listener)>> {
     let lock = socket_directory()?;
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         match FileExt::try_lock_exclusive(&lock) {
             Ok(()) => break,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                if UnixStream::connect(path).is_ok() {
+                if transport::lookup()?.is_some() {
                     return Ok(None);
                 }
                 if Instant::now() >= deadline {
@@ -154,48 +162,45 @@ fn bind() -> Result<Option<(UnixListener, File)>> {
             Err(error) => return Err(error.into()),
         }
     }
-    match fs::symlink_metadata(path) {
-        Ok(metadata) => {
-            ensure!(
-                metadata.file_type().is_socket() && metadata.uid() == 0,
-                "refusing to replace unexpected socket path {}",
-                path.display()
-            );
-            match UnixStream::connect(path) {
-                Ok(_) => return Ok(None),
-                Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
-                    fs::remove_file(path)?;
-                }
-                Err(error) => return Err(error).context("failed to probe existing daemon socket"),
-            }
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
-    let listener = UnixListener::bind(path)?;
-    fs::set_permissions(path, Permissions::from_mode(0o600))?;
-    Ok(Some((listener, lock)))
+    #[cfg(target_os = "linux")]
+    let (workers, listener) = {
+        let Some(listener) = transport::bind()? else {
+            return Ok(None);
+        };
+        (Workers::default(), listener)
+    };
+    #[cfg(target_os = "android")]
+    let (workers, listener) = {
+        let frontend = launch_frontend("__binder")?;
+        let listener = frontend.1.try_clone()?;
+        (Workers(vec![frontend]), listener)
+    };
+    Ok(Some((lock, workers, listener)))
 }
 
 #[allow(unsafe_code)]
-fn event_loop(listener: UnixListener, _lock: &File, mut workers: Workers) -> Result<()> {
+fn event_loop(mut workers: Workers, listener: transport::Listener) -> Result<()> {
     let mut service = Service::default();
     let mut sequence = 0_u64;
-    while !STOPPING.load(Ordering::Relaxed) {
+    let result = loop {
+        if STOPPING.load(Ordering::Relaxed) {
+            break Ok(());
+        }
         workers.reap();
         match poll([(listener.as_fd(), PollEvents::READABLE)], 100) {
             Ok([events]) if events.contains(PollEvents::READABLE) => {}
+            Ok([events]) if events.intersects(PollEvents::HANGUP | PollEvents::ERROR) => {
+                break Err(io::Error::other("daemon transport disconnected").into());
+            }
             Ok(_) => continue,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error.into()),
+            Err(error) => break Err(error.into()),
         }
-        let (stream, _) = listener.accept()?;
-        let credentials = stream.initial_peer_credentials()?;
-        let client_pid = credentials.pid().map(std::num::NonZeroU32::get);
-        if credentials.euid() != 0 {
-            tracing::warn!(client_pid, uid = credentials.euid(), "request rejected");
-            continue;
-        }
+        let (stream, client_pid) = match transport::accept(&listener) {
+            Ok(Some(accepted)) => accepted,
+            Ok(None) => continue,
+            Err(error) => break Err(error),
+        };
         sequence = sequence.wrapping_add(1);
         let prepared = match prepare(&mut service, &stream, sequence, client_pid) {
             Ok(prepared) => prepared,
@@ -258,38 +263,38 @@ fn event_loop(listener: UnixListener, _lock: &File, mut workers: Workers) -> Res
                 reply(&stream, &response);
             }
         }
-    }
+    };
     drop(listener);
     drop(workers);
-    service.shutdown()
+    service.shutdown()?;
+    result
 }
 
 #[derive(Default)]
 struct Workers(Vec<(i32, UnixStream)>);
 
-impl Workers {
-    fn launch_api(&mut self) -> Result<()> {
-        let (mut control, child) = UnixStream::pair()?;
-        control.set_read_timeout(Some(Duration::from_secs(10)))?;
-        let mut process = Command::new(std::env::current_exe()?)
-            .arg("__api")
-            .stdin(Stdio::from(OwnedFd::from(child.try_clone()?)))
-            .stdout(Stdio::from(OwnedFd::from(child)))
-            .stderr(LogFile::Daemon.open()?)
-            .spawn()?;
-        let mut ready = [0];
-        if control.read_exact(&mut ready).is_err() || ready != *b"R" {
-            let _ = process.kill();
-            let _ = process.wait();
-            return Err(RuntimeError::Message(
-                "API failed its startup handshake".into(),
-            ));
-        }
-        self.0.push((i32::try_from(process.id())?, control));
-        tracing::info!(pid = process.id(), "HTTP API started");
-        Ok(())
+fn launch_frontend(command: &str) -> Result<(i32, UnixStream)> {
+    let (mut control, child) = UnixStream::pair()?;
+    control.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let mut process = Command::new(std::env::current_exe()?)
+        .arg(command)
+        .stdin(Stdio::from(OwnedFd::from(child.try_clone()?)))
+        .stdout(Stdio::from(OwnedFd::from(child)))
+        .stderr(LogFile::Daemon.open()?)
+        .spawn()?;
+    let mut ready = [0];
+    if control.read_exact(&mut ready).is_err() || ready != *b"R" {
+        let _ = process.kill();
+        let _ = process.wait();
+        return Err(RuntimeError::Message(format!(
+            "{command} failed its startup handshake; check daemon.log"
+        )));
     }
+    tracing::info!(pid = process.id(), command, "daemon frontend started");
+    Ok((i32::try_from(process.id())?, control))
+}
 
+impl Workers {
     fn reap(&mut self) {
         // Reap adopted monitors too, but retain supervisor PIDs until waitpid
         // confirms exit so shutdown never signals a recycled process.
@@ -359,7 +364,7 @@ fn prepare(
 ) -> Result<Prepared> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-    let wire: WireRequest = read_frame(stream)?;
+    let (wire, stdio) = transport::read_request(stream)?;
     let request = wire.request;
     let log = RequestLog {
         id,
@@ -378,11 +383,6 @@ fn prepare(
         container = log.container.as_deref(),
         "request received"
     );
-    let stdio = if wire.attach_stdio {
-        receive_stream_fds(stream, 3)?
-    } else {
-        Vec::new()
-    };
     let job = match service.prepare(request) {
         Ok(job) => job,
         Err(error) => Err(Response::Error(format!("{error:#}"))),

@@ -64,7 +64,7 @@ debug 构建将诊断日志写入 stdout，release 构建写入 stderr。默认�
 前台 start/restart 在容器退出后报告完成；后台 start/restart 在启动成功后报告 init PID。
 TUI 会捕获非交互操作的结果和诊断输出。
 
-日志与 `socket.sock` 同目录，Linux 为 `/var/kurumi/`，Android 为 `/dev/kurumi/`。
+日志目录在 Linux 上为 `/var/kurumi/`，在 Android 上为 `/dev/kurumi/`。
 日志文件由 root 持有，创建权限为 `0600`。
 
 | 文件 | 内容 |
@@ -78,7 +78,7 @@ TUI 会捕获非交互操作的结果和诊断输出。
 日志跨多次启动持续追加。
 Android 的 `/dev` 通常位于 tmpfs，重启设备会清空日志。
 
-daemon 会自动启动 [HTTP API](api.md)，默认监听 `127.0.0.1:8080`。它使用 socket 旁的
+daemon 会自动启动 [HTTP API](api.md)，默认监听 `127.0.0.1:8080`。它使用日志目录下的
 `api.token` 和 daemon 启动时的 `HOME`。
 
 升级正在运行的 daemon 时，`sudo kurumi-containerd daemon-reload` 会加载新二进制并停止它管理的容器。
@@ -337,9 +337,9 @@ sudo -H kurumi-containerd scan
 `info` 显示容器身份、实际隔离模式、init 与 monitor PID、init 系统、运行时长、内存用量、
 进程数、代次、rootfs 和 UUID。`pid` 返回 init PID。共享模式统计专属 cgroup 的递归成员，
 而不是宿主总量。`show` 列出 daemon 内存中跟踪的容器，`scan` 校验这些记录的进程身份。
-运行状态与恢复元数据均保存在内存。CLI 在 socket 连接失败时自动拉起 daemon 并打印日志。
-Linux socket 为 `/var/kurumi/socket.sock`，Android 为 `/dev/kurumi/socket.sock`。
-请求日志追加到 socket 同目录的 `daemon.log`。daemon 脱离终端并由 PID 1 收养。
+运行状态与恢复元数据均保存在内存。CLI 在 daemon 不存在时自动拉起它。
+Linux 使用 `/var/kurumi/socket.sock`，Android 使用 `kurumi.containerd` Binder 服务。
+请求日志追加到日志目录的 `daemon.log`。daemon 脱离终端并由 PID 1 收养。
 执行 `sudo kurumi-containerd daemon-reload` 会重启 daemon。旧 daemon 并行请求所有容器正常关机，
 各容器的 monitor 在 `runtime.stop_timeout_seconds` 到期后强制终止仍在运行的 init。
 旧 daemon 最多等待 25 秒让 monitor 完成清理，随后退出。此时仍在运行的容器会被强制终止。
