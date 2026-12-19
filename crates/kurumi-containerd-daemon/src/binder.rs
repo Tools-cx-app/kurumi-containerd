@@ -7,7 +7,8 @@ use std::sync::{Arc, OnceLock};
 use kurumi_containerd_abi::fs::anonymous_memory_file;
 use kurumi_containerd_abi::process::{effective_uid, parent_pid};
 use kurumi_containerd_abi::terminal::{receive_fds, send_fds};
-use kurumi_containerd_error::{ErrorContext as _, Result, ensure};
+use kurumi_containerd_error::{ErrorContext as _, Result, RuntimeError, ensure};
+use kurumi_containerd_host::logs::LogFile;
 use rsbinder::{
     BinderResult, Caller, Interface, ParcelFileDescriptor, ProcessState, Status, StatusCode,
     Strong, calling_caller, hub, interface,
@@ -147,6 +148,16 @@ pub fn serve_binder() -> Result<()> {
         effective_uid() == 0 && owner > 1,
         "Binder frontend requires a root daemon"
     );
+    let log = LogFile::Daemon.open()?;
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::level_filters::LevelFilter::INFO)
+        .with_target(false)
+        .with_ansi(false)
+        .with_writer(log)
+        .try_init()
+        .map_err(|error| {
+            RuntimeError::Message(format!("failed to initialize Binder logging: {error}"))
+        })?;
     ProcessState::init_default().context("failed to initialize Android Binder")?;
     ProcessState::try_start_thread_pool().context("failed to start Binder threads")?;
     {
