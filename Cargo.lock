@@ -1323,7 +1323,7 @@ dependencies = [
 
 [[package]]
 name = "kurumi-containerd"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "kurumi-containerd-abi",
@@ -1340,7 +1340,7 @@ dependencies = [
 
 [[package]]
 name = "kurumi-containerd-abi"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "bitflags 2.13.2",
  "libc",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "kurumi-containerd-api"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -1372,7 +1372,7 @@ dependencies = [
 
 [[package]]
 name = "kurumi-containerd-config"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "criterion",
  "fs2",
@@ -1387,7 +1387,7 @@ dependencies = [
 
 [[package]]
 name = "kurumi-containerd-daemon"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "fs2",
  "kurumi-containerd-abi",
@@ -1405,7 +1405,7 @@ dependencies = [
 
 [[package]]
 name = "kurumi-containerd-error"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "procfs",
  "serde_json",
@@ -1417,7 +1417,7 @@ dependencies = [
 
 [[package]]
 name = "kurumi-containerd-fs"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "kurumi-containerd-abi",
  "kurumi-containerd-error",
@@ -1427,7 +1427,7 @@ dependencies = [
 
 [[package]]
 name = "kurumi-containerd-host"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "anstyle-parse",
  "criterion",
@@ -1458,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "kurumi-containerd-runtime"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "fs2",
  "kurumi-containerd-abi",
@@ -1479,7 +1479,7 @@ dependencies = [
 
 [[package]]
 name = "kurumi-containerd-tui"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "crossterm",
  "kurumi-containerd-config",
@@ -3548,7 +3548,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",

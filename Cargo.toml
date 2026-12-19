@@ -19,15 +19,31 @@ default-members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
-version = "0.4.0"
+version = "1.0.0"
 edition = "2024"
 license = "GPL-3.0-only"
 
 [workspace.dependencies]
 anyhow = "1.0.105"
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
-futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
-tokio = { version = "1.54.2", features = ["fs", "io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+axum = { version = "0.8.9", default-features = false, features = [
+  "http1",
+  "json",
+  "query",
+  "tokio",
+] }
+futures-util = { version = "0.3.34", default-features = false, features = [
+  "std",
+] }
+tokio = { version = "1.54.2", features = [
+  "fs",
+  "io-util",
+  "macros",
+  "net",
+  "rt",
+  "signal",
+  "sync",
+  "time",
+] }
 tokio-util = { version = "0.7.20", features = ["io"] }
 tower = { version = "0.5.3", features = ["util"] }
 bitflags = "2.13.2"
