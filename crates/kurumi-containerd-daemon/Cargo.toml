@@ -23,7 +23,7 @@ tracing-subscriber.workspace = true
 uds.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
-rsbinder.workspace = true
+rsbinder = { version = "0.14.0", default-features = false, features = ["android_10_plus", "macros"] }
 
 [lints]
 workspace = true
