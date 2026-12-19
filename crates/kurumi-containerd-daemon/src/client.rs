@@ -2,22 +2,19 @@
 // SPDX-License-Identifier: GPL-v3-only
 
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
-use kurumi_containerd_error::{ErrorContext as _, Result, bail, ensure};
 use kurumi_containerd_abi::signal::{Signal, SignalActionFlags, SignalHandler, set_signal_handler};
 use kurumi_containerd_abi::terminal::{PollEvents, poll};
+use kurumi_containerd_error::{ErrorContext as _, Result, bail, ensure};
 use kurumi_containerd_host::process::ProcessHandle;
-use uds::UnixStreamExt;
 
-use crate::{
-    Operation, Request, Response, SERVE_COMMAND, SOCKET_PATH, WireRequest, read_frame, write_frame,
-};
+use crate::{Operation, Request, Response, SERVE_COMMAND, WireRequestRef, read_frame, transport};
 
 /// Connects CLI or HTTP frontends to the daemon without sharing runtime process state.
 #[derive(Clone)]
@@ -30,7 +27,10 @@ pub struct Client {
 impl Client {
     #[must_use]
     pub fn is_available(&self) -> bool {
-        self.existing().and_then(|stream| probe(&stream)).is_ok()
+        let Ok(Some(connection)) = self.existing() else {
+            return false;
+        };
+        probe(connection).is_ok()
     }
 
     #[must_use]
@@ -61,30 +61,18 @@ impl Client {
             self.owner.is_none(),
             "a managed frontend cannot reload its daemon"
         );
-        match UnixStream::connect(SOCKET_PATH) {
-            Ok(stream) => {
-                let peer = root_peer(&stream)?;
-                let pid = peer.pid().context("daemon peer PID is unavailable")?;
-                let daemon = ProcessHandle::open(i32::try_from(pid.get())?)?;
-                // A reply on the original connection proves the peer was still alive
-                // after pidfd_open, so a recycled PID cannot receive the signal.
-                probe(&stream)?;
-                daemon.send_signal(Signal::Terminate)?;
-                ensure!(
-                    daemon.wait_for_exit(Duration::from_secs(30))?,
-                    "timed out waiting for the daemon to exit"
-                );
-            }
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-                ) => {}
-            Err(error) => {
-                return Err(error).with_context(|| format!("failed to connect to {SOCKET_PATH}"));
-            }
+        if let Some(connection) = self.existing()? {
+            let daemon = ProcessHandle::open(connection.pid)?;
+            // A reply on the original connection proves the peer was still alive
+            // after pidfd_open, so a recycled PID cannot receive the signal.
+            probe(connection)?;
+            daemon.send_signal(Signal::Terminate)?;
+            ensure!(
+                daemon.wait_for_exit(Duration::from_secs(30))?,
+                "timed out waiting for the daemon to exit"
+            );
         }
-        probe(&self.connect()?)
+        probe(self.connect()?)
     }
 
     /// Sends one request, starting the daemon automatically when needed.
@@ -136,28 +124,13 @@ impl Client {
         let _signals = (foreground || cancellable)
             .then(ForegroundSignals::install)
             .transpose()?;
-        let stream = self.connect()?;
-        write_frame(
-            &stream,
-            &WireRequestRef {
+        let stream = self
+            .connect()?
+            .submit(&WireRequestRef {
                 request,
                 attach_stdio,
-            },
-        )
-        .context("failed to send daemon request")?;
-        if attach_stdio {
-            let sent = stream
-                .send_fds(
-                    b"P",
-                    &[
-                        io::stdin().as_raw_fd(),
-                        io::stdout().as_raw_fd(),
-                        io::stderr().as_raw_fd(),
-                    ],
-                )
-                .context("failed to send command stdio to daemon")?;
-            ensure!(sent == 1, "failed to send standard stream marker");
-        }
+            })
+            .context("failed to send daemon request")?;
         if foreground {
             self.wait_foreground(&stream, request)?;
         } else if cancellable {
@@ -191,23 +164,22 @@ impl Client {
         }
     }
 
-    fn existing(&self) -> Result<UnixStream> {
-        let stream = connect()?;
+    fn existing(&self) -> Result<Option<transport::Connection>> {
+        let connection = transport::lookup()?;
         if let Some(owner) = self.owner {
-            let pid = root_peer(&stream)?
-                .pid()
-                .context("daemon peer PID is unavailable")?;
-            ensure!(i32::try_from(pid.get())? == owner, "daemon owner changed");
+            ensure!(
+                connection.as_ref().is_some_and(|peer| peer.pid == owner),
+                "daemon owner changed"
+            );
         }
-        Ok(stream)
+        Ok(connection)
     }
 
-    fn connect(&self) -> Result<UnixStream> {
-        match self.existing() {
-            Ok(stream) => return Ok(stream),
-            Err(error) if self.owner.is_some() => return Err(error),
-            Err(error) => tracing::debug!(%error, socket = SOCKET_PATH, "starting daemon"),
+    fn connect(&self) -> Result<transport::Connection> {
+        if let Some(connection) = self.existing()? {
+            return Ok(connection);
         }
+        tracing::debug!(endpoint = transport::ENDPOINT, "starting daemon");
         let mut command = Command::new(&self.executable);
         if self.verbose {
             command.arg("--verbose");
@@ -231,48 +203,28 @@ impl Client {
         }
         let status = child.wait().context("failed to reap daemon launcher")?;
         ensure!(status.success(), "daemon launcher failed: {status}");
-        let stream = connect().context("daemon announced readiness but connection failed")?;
-        tracing::debug!(socket = SOCKET_PATH, "daemon ready");
-        Ok(stream)
+        let connection = self
+            .existing()?
+            .context("daemon announced readiness but connection failed")?;
+        tracing::debug!(endpoint = transport::ENDPOINT, "daemon ready");
+        Ok(connection)
     }
 }
 
-fn connect() -> Result<UnixStream> {
-    let stream = UnixStream::connect(SOCKET_PATH)
-        .with_context(|| format!("failed to connect to {SOCKET_PATH}"))?;
-    root_peer(&stream)?;
-    Ok(stream)
-}
-
-fn root_peer(stream: &UnixStream) -> Result<uds::ConnCredentials> {
-    let peer = stream.initial_peer_credentials()?;
-    ensure!(peer.euid() == 0, "daemon socket peer is not root");
-    Ok(peer)
-}
-
-fn probe(stream: &UnixStream) -> Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
-    write_frame(
-        stream,
-        &WireRequest {
-            request: Request {
-                config: None,
-                operation: Operation::List,
-            },
-            attach_stdio: false,
+fn probe(connection: transport::Connection) -> Result<()> {
+    let stream = connection.submit(&WireRequestRef {
+        request: &Request {
+            config: None,
+            operation: Operation::List,
         },
-    )?;
+        attach_stdio: false,
+    })?;
+    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
     match read_frame(stream).context("daemon did not answer readiness probe")? {
         Response::Containers(_) => Ok(()),
         Response::Error(message) => bail!("{message}"),
         response => bail!("unexpected daemon response: {response:?}"),
     }
-}
-
-#[derive(serde::Serialize)]
-struct WireRequestRef<'a> {
-    request: &'a Request,
-    attach_stdio: bool,
 }
 
 fn wait_command(mut stream: &UnixStream) -> Result<()> {

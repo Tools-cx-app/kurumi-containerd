@@ -11,21 +11,21 @@ use crate::Result;
 use crate::error::{ErrorContext as _, ensure};
 
 #[cfg(target_os = "android")]
-pub const SOCKET_PATH: &str = "/dev/kurumi/socket.sock";
+const DIRECTORY: &str = "/dev/kurumi";
+#[cfg(target_os = "linux")]
+const DIRECTORY: &str = "/var/kurumi";
 #[cfg(target_os = "linux")]
 pub const SOCKET_PATH: &str = "/var/kurumi/socket.sock";
 
-/// Opens the private host directory shared by the daemon socket and logs.
+/// Opens the private host directory shared by the daemon and logs.
 /// # Errors
 /// Returns an error if root cannot create or verify the directory.
 pub fn socket_directory() -> Result<File> {
     ensure!(
         effective_uid() == 0,
-        "the daemon socket directory requires root privileges"
+        "the daemon directory requires root privileges"
     );
-    let directory = Path::new(SOCKET_PATH)
-        .parent()
-        .context("socket path has no parent directory")?;
+    let directory = Path::new(DIRECTORY);
     match DirBuilder::new().mode(0o700).create(directory) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -41,7 +41,7 @@ pub fn socket_directory() -> Result<File> {
     let metadata = file.metadata()?;
     ensure!(
         metadata.uid() == 0 && metadata.mode().trailing_zeros() >= 6,
-        "daemon socket directory must be private and owned by root: {}",
+        "daemon directory must be private and owned by root: {}",
         directory.display()
     );
     Ok(file)
@@ -58,7 +58,7 @@ pub enum LogFile {
 /// Returns errors when the private daemon directory or token cannot be provisioned.
 pub fn api_token_path() -> Result<std::path::PathBuf> {
     let _directory = socket_directory()?;
-    let path = Path::new(SOCKET_PATH).with_file_name("api.token");
+    let path = Path::new(DIRECTORY).join("api.token");
     match File::options()
         .write(true)
         .create_new(true)
@@ -85,7 +85,7 @@ impl LogFile {
     /// Returns an error for unsafe ownership, permissions or I/O failures.
     pub fn read_console() -> Result<Option<File>> {
         let _directory = socket_directory()?;
-        let path = Path::new(SOCKET_PATH).with_file_name("container.log");
+        let path = Path::new(DIRECTORY).join("container.log");
         let file = match File::options()
             .read(true)
             .custom_flags(OPEN_CLOEXEC | OPEN_NOFOLLOW | OPEN_NONBLOCK)
@@ -99,12 +99,12 @@ impl LogFile {
         Ok(Some(file))
     }
 
-    /// Opens a private, append-only writer beside the daemon socket.
+    /// Opens a private, append-only writer in the daemon directory.
     /// # Errors
     /// Returns an error for an unsafe directory, unsafe file or I/O failure.
     pub fn open(self) -> Result<File> {
         let _directory = socket_directory()?;
-        let path = Path::new(SOCKET_PATH).with_file_name(match self {
+        let path = Path::new(DIRECTORY).join(match self {
             Self::Client => "client.log",
             Self::Container => "container.log",
             Self::Daemon => "daemon.log",

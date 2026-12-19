@@ -7,13 +7,20 @@
 ## Requirements and installation
 
 Install `kurumi-containerd-<version>-android-module.zip` through Magisk,
-KernelSU or APatch Manager, then reboot. Android API 21 or newer and a working
+KernelSU or APatch Manager, then reboot. Android 10 (API 29) or newer and a working
 `timeout` command are required. The ZIP contains `arm64-v8a`, `armeabi-v7a`,
 `x86_64` and `x86` binaries; installation selects the device architecture.
 
 The module provides the privileged CLI and boot script. Container operations
 still require a kernel with the namespace, mount and resource features they use.
 Run only trusted rootfs images and commands.
+
+The CLI uses `rsbinder` to reach the `kurumi.containerd` service. The root domain
+must be able to use Binder, register and find the service in Android ServiceManager,
+and transfer file descriptors. This is independent of exposing Binder to containers.
+As root, run `kurumi-containerd show` followed by `service check kurumi.containerd`.
+If registration fails, check `/dev/kurumi/daemon.log` and SELinux denials.
+Reboot when upgrading from the Unix socket daemon so the old instance releases its lock.
 
 ## Persistent files and commands
 

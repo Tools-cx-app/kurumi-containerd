@@ -4,11 +4,11 @@
 
 [Documentation](README.md)
 
-The CLI starts the daemon when the Unix socket is unavailable. The daemon launches
+The CLI starts the daemon if absent (Unix socket on Linux, Binder on Android). The daemon launches
 Axum in a dedicated child process and closes it on shutdown. The API uses the
 daemon's startup `HOME` to select the configuration registry. Requests cannot
 switch registries. No separate command or Cargo feature is required. If the port
-is busy, token permissions are unsafe or API startup fails, the Unix socket stays
+is busy, token permissions are unsafe or API startup fails, local CLI access stays
 available. Check `daemon.log` for details.
 
 ## Access

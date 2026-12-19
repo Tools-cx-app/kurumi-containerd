@@ -4,9 +4,9 @@
 
 [文档目录](README.md)
 
-CLI 首次连接本地 Unix socket 时会自动启动 daemon。daemon 启动独立的 Axum 子进程，并在退出时关闭它。
+CLI 在 daemon 不存在时自动启动它（Linux 使用 Unix socket，Android 使用 Binder）。daemon 启动独立的 Axum 子进程，并在退出时关闭它。
 API 使用 daemon 启动时的 `HOME` 查找容器配置，不能通过请求切换注册表。无需单独运行 HTTP 命令。
-若端口被占用、令牌文件不安全或启动失败，API 不可用，原 Unix socket 仍可使用；检查 `daemon.log`。
+若端口被占用、令牌文件不安全或启动失败，API 不可用，本地 CLI 仍可使用；检查 `daemon.log`。
 
 ## 访问
 

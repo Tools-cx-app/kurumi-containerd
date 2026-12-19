@@ -64,7 +64,7 @@ triple/ABI，产物位于 `target/<triple>/<profile>/`。
 `dist` 编译后打包到 `dist/`；`package` 接受相同选项，仅打包已有二进制，
 也可通过 `--binary <路径>` 指定文件。GNU Linux 生成 tar.xz、Debian 和 RPM 包，
 musl、Android 生成 tar.xz。原生包需要 `readelf`、`dpkg-deb`、`rpmbuild` 和 `rpm`；
-Android 构建需要 NDK 和 cargo-ndk，使用 API 21。
+Android 构建需要 NDK 和 cargo-ndk，使用 API 29（Android 10）。
 
 CI 和 Release 的 Linux 产物统一使用 musl，覆盖 x86_64、aarch64、armv7 和 riscv64；
 Android 产物使用 NDK 覆盖四种 CI ABI，且不含 TUI。Linux 仅提供 release 构建，
@@ -186,11 +186,13 @@ TUI 选择容器后使用 Backup 输入输出路径；备份不包含 config.jso
 `import ./debian.kurumi --inspect` 查看需要映射的外部路径。CLI 和 TUI 都支持导入。
 详见[迁移容器到另一台设备](docs/zh/usage.md#portable-packages)。
 
-日志与 `socket.sock` 同目录，Linux 为 `/var/kurumi/`，Android 为 `/dev/kurumi/`。
+CLI 在 daemon 不存在时自动拉起它。Linux 使用 `/var/kurumi/socket.sock`，Android 通过
+`rsbinder` 访问 `kurumi.containerd` Binder 服务，不回退到 Unix socket。
+日志目录在 Linux 上为 `/var/kurumi/`，在 Android 上为 `/dev/kurumi/`。
 `client.log` 记录客户端诊断，`daemon.log` 记录请求，`container.log` 按容器名记录后台控制台输出。
 
 daemon 同时拉起内置的 [Axum HTTP API](docs/zh/api.md)，默认地址为 `127.0.0.1:8080/api/v1`。
-Bearer 令牌保存在 `socket.sock` 同目录的 `api.token`，仅限 root 使用。无需单独启动或启用 Cargo feature。
+Bearer 令牌保存在日志目录的 `api.token`，仅限 root 使用。无需单独启动或启用 Cargo feature。
 API 使用 daemon 启动时的 `HOME`。启动前可设置 `KURUMI_API_READ_ONLY=true`，
 也可用 `KURUMI_API_LISTEN` 指定其他回环地址。
 

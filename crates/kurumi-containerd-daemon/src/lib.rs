@@ -5,15 +5,26 @@
 
 use kurumi_containerd_error::Result;
 
+#[cfg(target_os = "android")]
+mod binder;
 mod client;
 mod server;
 mod service;
+#[cfg(target_os = "linux")]
+mod socket;
 mod worker;
 
+#[cfg(target_os = "android")]
+use binder as transport;
+#[cfg(target_os = "android")]
+pub use binder::serve_binder;
 pub use client::Client;
+#[cfg(target_os = "linux")]
 pub use kurumi_containerd_host::logs::SOCKET_PATH;
 pub use server::serve;
 pub use service::{Job, Operation, Request, Response, Service};
+#[cfg(target_os = "linux")]
+use socket as transport;
 
 /// Internal CLI entry point used by the autostart client.
 pub const SERVE_COMMAND: &str = "__daemon";
@@ -44,6 +55,12 @@ fn write_frame(mut writer: impl std::io::Write, value: &impl serde::Serialize) -
 #[derive(serde::Serialize, serde::Deserialize)]
 struct WireRequest {
     request: Request,
+    attach_stdio: bool,
+}
+
+#[derive(serde::Serialize)]
+struct WireRequestRef<'a> {
+    request: &'a Request,
     attach_stdio: bool,
 }
 

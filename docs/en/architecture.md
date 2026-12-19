@@ -16,7 +16,7 @@ crates/
   kurumi-containerd-api/      Axum HTTP routes, file transfers, tasks and SSE
   kurumi-containerd-config/   strict JSON schema, path resolution, and validation
   kurumi-containerd-error/    shared error types, result aliases, and context
-  kurumi-containerd-daemon/   UDS client/server, autostart, and request dispatch
+  kurumi-containerd-daemon/   UDS/Binder transport, autostart, and request dispatch
   kurumi-containerd-abi/   target-aware Linux and Android syscall wrappers
   kurumi-containerd-fs/       filesystem image and OverlayFS mounts
   kurumi-containerd-host/     host resources and platform integration
@@ -202,7 +202,7 @@ their locations and visibility through explicit paths where needed.
 The CLI always includes the [HTTP API](api.md). The daemon launches it in a separate
 process so Tokio never runs in the single-threaded daemon or its forked runtime
 workers. The API reports readiness after binding and exits when its control
-channel closes. Its UDS client checks the root peer and parent PID and cannot
+channel closes. Its daemon client checks the root peer and parent PID and cannot
 autostart a replacement daemon. Only tasks, temporary file handles and sampling
 snapshots live in the API process. The daemon retains the sole runtime registry.
 
@@ -211,7 +211,7 @@ snapshots live in the API process. The daemon retains the sole runtime registry.
 The TUI separates rendering, input state, and action validation from its private
 backend. `registry.rs` owns only the `Entry` model. `backend.rs` loads and
 refreshes configurations without persisting UUIDs, obtains runtime status through
-the daemon UDS client, and dispatches actions through either a graphical terminal or
+the daemon client, and dispatches actions through either a graphical terminal or
 a captured subprocess of the same CLI executable.
 
 `CommandTask` owns both the child process and its output file. Polling returns
@@ -241,11 +241,19 @@ option only for trusted containers; it is not a hostile-workload boundary.
 
 ## State and trust
 
-The CLI and TUI use the UDS client in `kurumi-containerd-daemon`. The socket is
-`/var/kurumi/socket.sock` on Linux and `/dev/kurumi/socket.sock` on Android.
-An unavailable socket triggers automatic daemon startup and a client log message.
+The CLI and TUI use the client in `kurumi-containerd-daemon`. Linux uses the
+root-only socket `/var/kurumi/socket.sock`. On Android a separate daemon child
+registers `kurumi.containerd` with ServiceManager through `rsbinder`, keeping
+Binder threads out of the process that forks workers. The service requires a
+kernel Binder caller with UID 0. Before transferring data, the client verifies
+the service's UID through a synchronous Binder callback and obtains the owner PID.
+Binder transfers the framed request in a memfd, optional stdio descriptors and
+a private duplex reply/cancellation descriptor. This keeps the 4 MiB frame limit
+without large Binder transactions or a filesystem socket on Android.
+
+An absent endpoint triggers automatic daemon startup and a client log message.
 The daemon double-forks, creates a separate session, and is adopted by PID 1.
-Its standard streams point to `/dev/null`. In the socket directory, root CLI
+Its standard streams point to `/dev/null`. In the private daemon directory, root CLI
 processes append diagnostics to `client.log`, the daemon writes request and
 runtime events to `daemon.log`, and monitors append background console records
 to `container.log`. Monitors keep draining the PTY if logging fails.
@@ -267,7 +275,7 @@ the instance lock.
 The typed `Request`, `Operation`, `Response`, and owned `Client` form the
 frontend interface. An Axum handler can clone the client and run its blocking
 `request` call in `tokio::task::spawn_blocking`. Interactive CLI operations use
-`request_with_stdio` and transfer descriptors through the `uds` crate. The daemon
+`request_with_stdio` and transfer descriptors via UDS or Binder. The daemon
 executes namespace and fork operations in dedicated single-threaded processes.
 
 The runtime installs a classic-BPF seccomp filter and can protect kernel views

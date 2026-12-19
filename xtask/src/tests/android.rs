@@ -58,7 +58,7 @@ fn installer(script: &Path, module: &Path, data: &Path, arch: &str) -> Command {
     command
         .env("MODPATH", module)
         .env("ARCH", arch)
-        .env("API", "21")
+        .env("API", "29")
         .env("BOOTMODE", "true");
     command
 }
@@ -90,7 +90,7 @@ fn installers_select_abis_and_reject_unsupported_or_linked_paths() -> Result<()>
         );
         assert!(
             !installer(&script, &unsupported, &data, arch)
-                .env("API", "20")
+                .env("API", "28")
                 .status()?
                 .success()
         );

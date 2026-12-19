@@ -33,6 +33,9 @@ enum Commands {
     /// Run the daemon process.
     #[command(name = "__daemon", hide = true)]
     Daemon,
+    #[cfg(target_os = "android")]
+    #[command(name = "__binder", hide = true)]
+    Binder,
     /// Restart the daemon, stopping all containers it manages. Start it if absent.
     DaemonReload,
     #[command(name = "__api", hide = true, about = "Run the daemon-managed HTTP API")]
@@ -134,6 +137,16 @@ fn main() -> std::process::ExitCode {
     let mut matches = Cli::command().get_matches();
     let command = matches.subcommand_name().unwrap_or_default().to_owned();
     let cli = Cli::from_arg_matches_mut(&mut matches).unwrap_or_else(|error| error.exit());
+    #[cfg(target_os = "android")]
+    if matches!(cli.command, Commands::Binder) {
+        return match kurumi_containerd_daemon::serve_binder() {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Binder frontend failed: {error:#}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
     if matches!(cli.command, Commands::Api { .. }) {
         tracing_subscriber::fmt()
             .with_ansi(false)

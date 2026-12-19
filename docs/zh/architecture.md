@@ -15,7 +15,7 @@ crates/
   kurumi-containerd-api/      Axum HTTP routes, file transfers, tasks and SSE
   kurumi-containerd-config/   strict JSON schema, path resolution, and validation
   kurumi-containerd-error/    shared error types, result aliases, and context
-  kurumi-containerd-daemon/   UDS client/server, autostart, and request dispatch
+  kurumi-containerd-daemon/   UDS/Binder transport, autostart, and request dispatch
   kurumi-containerd-abi/   target-aware Linux and Android syscall wrappers
   kurumi-containerd-fs/       filesystem image and OverlayFS mounts
   kurumi-containerd-host/     host resources and platform integration
@@ -31,7 +31,7 @@ fs、configuration、helper 和 error；fs 使用 ABI 和 error；configuration 
 回调由 runtime 传入。
 
 CLI 始终包含 [HTTP API](api.md)。daemon 在独立子进程中启动它，确保 Tokio 不进入单线程 daemon
-或其 fork 的运行时 worker。API 绑定端口后报告就绪，控制通道关闭后退出。它的 UDS client
+或其 fork 的运行时 worker。API 绑定端口后报告就绪，控制通道关闭后退出。它的 daemon client
 校验 root 对端和父进程 PID，不能反向拉起替代 daemon。API 进程仅保留任务、临时文件句柄
 和采样快照，唯一的运行时注册表仍由 daemon 管理。
 
@@ -172,7 +172,7 @@ rootfs 配置、归档安装、备份和可移植包仍归 host；原始 OS 操�
 ### TUI 后端与呈现
 
 TUI 将渲染、输入状态和操作验证与私有后端分离。`registry.rs` 仅定义 `Entry` 模型。
-`backend.rs` 负责加载与刷新配置，不持久化 UUID；它通过 daemon UDS client 获取运行时状态，
+`backend.rs` 负责加载与刷新配置，不持久化 UUID；它通过 daemon client 获取运行时状态，
 再通过图形终端或同一 CLI 可执行文件的输出捕获子进程分派操作。
 
 `CommandTask` 同时持有子进程和输出文件。轮询返回退出状态，以及最多 1 MiB 的合并
@@ -197,10 +197,15 @@ proc 视图可能暴露宿主内核 sysctl。只对可信容器启用该选项�
 
 ## 状态与信任
 
-CLI 和 TUI 使用 `kurumi-containerd-daemon` 中的 UDS client。Linux socket 为
-`/var/kurumi/socket.sock`，Android 为 `/dev/kurumi/socket.sock`。连接失败会自动拉起
-daemon，并在客户端打印启动日志。daemon 双重 fork、创建独立 session 后由 PID 1 收养，
-三个标准流指向 `/dev/null`。在 socket 所在目录，root CLI 将诊断追加到 `client.log`，
+CLI 和 TUI 使用 `kurumi-containerd-daemon` 中的客户端。Linux 使用仅 root 可访问的
+`/var/kurumi/socket.sock`。Android 由独立子进程通过 `rsbinder` 向 ServiceManager 注册
+`kurumi.containerd`，避免在 fork worker 的进程内启动 Binder 线程。服务只接受内核 Binder
+确认的 UID 0 调用方。客户端在传递数据前通过同步 Binder 回调验证服务端 UID 并获得 daemon PID。
+Binder 传递包含请求帧的 memfd、可选的标准流描述符，并返回用于响应和取消的私有双向通道。
+这样无需大体积 Binder 事务就能保留 4 MiB 帧上限，Android 也不再创建文件系统 socket。
+
+找不到服务时客户端会自动拉起 daemon。daemon 双重 fork、创建独立 session 后由 PID 1 收养，
+三个标准流指向 `/dev/null`。在 daemon 私有目录，root CLI 将诊断追加到 `client.log`，
 daemon 将请求和运行时事件追加到 `daemon.log`，monitor 将后台控制台记录追加到 `container.log`。
 写入日志失败后，monitor 继续读取 PTY，避免阻塞容器。
 
@@ -216,7 +221,7 @@ SELinux 所有权均保存在内存。配置 JSON 和 rootfs 数据沿用其存�
 
 公开的 `Request`、`Operation`、`Response` 和可克隆的 `Client` 供后续前端复用。
 Axum handler 可以在 `tokio::task::spawn_blocking` 中调用阻塞的 `Client::request`。
-CLI 交互操作通过 `request_with_stdio` 和 `uds` crate 传递终端描述符。daemon 在独立的
+CLI 交互操作通过 `request_with_stdio` 使用 UDS 或 Binder 传递终端描述符。daemon 在独立的
 单线程进程内执行 namespace 和 fork 操作。
 
 运行时安装 classic-BPF seccomp 过滤器，也可以通过只读挂载和绑定遮罩保护内核视图。
