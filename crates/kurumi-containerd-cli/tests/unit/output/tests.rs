@@ -52,18 +52,7 @@ fn container_info_output_preserves_running_and_inactive_details() {
 }
 
 fn container_info_text(out: Vec<u8>) -> String {
-    let text = String::from_utf8(out).unwrap();
-    #[cfg(target_os = "android")]
-    {
-        let (details, status) = text.rsplit_once("KernelSU Wrap Fd: ").unwrap();
-        assert!(matches!(status, "available\n" | "unavailable\n"));
-        details.to_owned()
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        assert!(!text.contains("KernelSU Wrap Fd"));
-        text
-    }
+    String::from_utf8(out).unwrap()
 }
 
 #[test]

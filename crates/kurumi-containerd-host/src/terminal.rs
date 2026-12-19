@@ -10,8 +10,8 @@ use std::{
 use kurumi_containerd_abi::{
     fs::{file_owner, set_file_mode},
     process::{
-        WaitStatus, dup_stdio, effective_uid, is_interrupted, is_io_error, is_would_block, read,
-        setsid, waitpid, write,
+        WaitStatus, dup_stdio, effective_gid, effective_uid, is_interrupted, is_io_error,
+        is_would_block, read, setsid, waitpid, write,
     },
     signal::{Signal, SignalActionFlags, SignalHandler, SignalNumber, set_signal_handler},
     terminal::{
@@ -55,11 +55,14 @@ impl Console {
         });
         let settings = sources.first().and_then(|fd| terminal_settings(*fd).ok());
         let owner = if effective_uid() == 0 {
-            sources
-                .iter()
-                .copied()
-                .find(|fd| is_terminal(*fd).unwrap_or(false))
-                .and_then(|fd| file_owner(fd).ok())
+            let sudo_user_id = std::env::var("SUDO_UID").ok();
+            let sudo_group_id = std::env::var("SUDO_GID").ok();
+            console_pty_owner(
+                sources,
+                sudo_user_id.as_deref(),
+                sudo_group_id.as_deref(),
+                effective_gid(),
+            )
         } else {
             None
         };
@@ -83,6 +86,37 @@ impl Console {
     pub fn open_slave(&self) -> Result<OwnedFd> {
         open_pty_slave(&self.slave_path)
     }
+}
+
+fn console_pty_owner(
+    sources: &[BorrowedFd<'_>],
+    sudo_user_id: Option<&str>,
+    sudo_group_id: Option<&str>,
+    effective_gid: u32,
+) -> Option<(u32, u32)> {
+    let tty_owner = sources
+        .iter()
+        .copied()
+        .find(|fd| is_terminal(*fd).unwrap_or(false))
+        .and_then(|fd| file_owner(fd).ok());
+    let uid = sudo_user_id
+        .and_then(|value| value.parse().ok())
+        .or({
+            #[cfg(target_os = "android")]
+            {
+                sudo_group_id.and_then(|value| value.parse().ok())
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                None
+            }
+        })
+        .or_else(|| tty_owner.map(|(uid, _)| uid))?;
+    let gid = sudo_group_id
+        .and_then(|value| value.parse().ok())
+        .or_else(|| tty_owner.map(|(_, gid)| gid))
+        .unwrap_or(effective_gid);
+    Some((uid, gid))
 }
 
 fn open_pty_slave(path: &str) -> Result<OwnedFd> {

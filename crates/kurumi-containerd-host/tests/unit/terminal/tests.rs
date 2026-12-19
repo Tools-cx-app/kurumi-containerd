@@ -57,17 +57,61 @@ fn allocates_terminal_pair() {
 }
 
 #[test]
-fn redirected_console_keeps_current_filesystem_identity() {
+fn sudo_uid_overrides_tty_owner_and_sudo_gid_overrides_tty_group() {
+    let pty = open_pty(None, None).unwrap();
+    let tty_owner = file_owner(pty.slave.as_fd()).unwrap();
+    let sources = [pty.slave.as_fd()];
+    assert_eq!(
+        console_pty_owner(&sources, Some("23456"), Some("23457"), 123),
+        Some((23_456, 23_457))
+    );
+    assert_eq!(
+        console_pty_owner(&sources, Some("23456"), None, 123),
+        Some((23_456, tty_owner.1))
+    );
+    assert_eq!(
+        console_pty_owner(&sources, Some("invalid"), None, 123),
+        Some(tty_owner)
+    );
+}
+
+#[cfg(target_os = "android")]
+#[test]
+fn android_sudo_gid_supplies_missing_sudo_uid() {
+    assert_eq!(
+        console_pty_owner(&[], None, Some("23456"), 123),
+        Some((23_456, 23_456))
+    );
+}
+
+#[test]
+fn sudo_uid_selects_owner_without_a_tty() {
+    assert_eq!(
+        console_pty_owner(&[], Some("23456"), None, 123),
+        Some((23_456, 123))
+    );
+    assert_eq!(console_pty_owner(&[], None, None, 123), None);
+    assert_eq!(console_pty_owner(&[], Some("invalid"), None, 123), None);
+}
+
+#[test]
+fn redirected_console_uses_sudo_uid_without_a_tty() {
     use std::os::unix::fs::MetadataExt;
 
     let default_pty = open_pty(None, None).unwrap();
+    let default_owner = file_owner(default_pty.slave.as_fd()).unwrap();
+    let expected_owner = if effective_uid() == 0 {
+        std::env::var("SUDO_UID")
+            .ok()
+            .and_then(|uid| uid.parse().ok())
+            .map_or(default_owner, |uid| (uid, default_owner.1))
+    } else {
+        default_owner
+    };
     let null = std::fs::File::open("/dev/null").unwrap();
     let console = Console::open_from(&[null.as_fd(); 3]).unwrap();
     let metadata = std::fs::metadata(&console.slave_path).unwrap();
-    assert_eq!(
-        (metadata.uid(), metadata.gid()),
-        file_owner(default_pty.slave.as_fd()).unwrap()
-    );
+    assert_eq!((metadata.uid(), metadata.gid()), expected_owner);
     assert_eq!(metadata.mode() & 0o777, PTY_MODE);
 }
 

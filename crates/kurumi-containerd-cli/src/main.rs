@@ -9,8 +9,6 @@ use kurumi_containerd_daemon::{Client, Operation, Request, Response, serve};
 use kurumi_containerd_error::{ErrorContext as _, Result, bail};
 use kurumi_containerd_host::check::{HostCapabilities, HostCheck};
 
-#[cfg(target_os = "android")]
-mod android;
 mod logging;
 mod migration;
 mod output;
@@ -154,8 +152,6 @@ fn main() -> std::process::ExitCode {
             .init();
     } else if !matches!(cli.command, Commands::Daemon) {
         logging::init(cli.verbose, &command, cli.name.as_deref());
-        #[cfg(target_os = "android")]
-        android::wrap_stdio();
     }
     match run(cli) {
         Ok(()) => std::process::ExitCode::SUCCESS,
