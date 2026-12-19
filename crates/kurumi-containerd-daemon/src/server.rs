@@ -39,18 +39,18 @@ pub fn serve(verbose: bool) -> Result<()> {
     let (lock, workers, listener) = match bind() {
         Ok(Some(bound)) => bound,
         Ok(None) => {
-            println!("ready");
+            let _ = startup_line("ready");
             return Ok(());
         }
         Err(error) => {
-            println!("{error:#}");
+            let _ = startup_line(&format!("{error:#}"));
             return Err(error);
         }
     };
     let result = run_server(workers, listener, verbose);
     if let Err(error) = &result {
         tracing::error!(error = %format_args!("{error:#}"), "daemon failed");
-        println!("{error:#}");
+        let _ = startup_line(&format!("{error:#}"));
     }
     #[cfg(target_os = "linux")]
     let _ = std::fs::remove_file(crate::SOCKET_PATH);
@@ -93,8 +93,7 @@ fn run_server(mut workers: Workers, listener: transport::Listener, verbose: bool
         endpoint = transport::ENDPOINT,
         "daemon started"
     );
-    println!("ready");
-    io::stdout().flush()?;
+    startup_line("ready")?;
     duplicate_standard_stream(&null, StandardStream::Input)?;
     duplicate_standard_stream(&null, StandardStream::Output)?;
     duplicate_standard_stream(&null, StandardStream::Error)?;
@@ -102,6 +101,15 @@ fn run_server(mut workers: Workers, listener: transport::Listener, verbose: bool
     let result = event_loop(workers, listener);
     tracing::info!("daemon stopped");
     result
+}
+
+fn startup_line(line: &str) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    match writeln!(stdout, "{line}").and_then(|()| stdout.flush()) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Double-forks before serving so the final process is adopted by init and
