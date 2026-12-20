@@ -60,7 +60,7 @@ kurumi-containerd-abi = { path = "crates/kurumi-containerd-abi" }
 kurumi-containerd-error = { path = "crates/kurumi-containerd-error", default-features = false }
 kurumi-containerd-host = { path = "crates/kurumi-containerd-host" }
 kurumi-containerd-fs = { path = "crates/kurumi-containerd-fs" }
-libc = "0.2.191"
+libc = "0.2.192"
 mio = { version = "1.2.6", features = ["os-poll", "os-ext"] }
 procfs = { version = "0.18", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
