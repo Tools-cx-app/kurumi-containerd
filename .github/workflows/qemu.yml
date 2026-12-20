@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
       - name: Cache QEMU BuildKit layers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: /tmp/qemu-user-buildx-${{ matrix.host }}
           key: qemu-user-${{ matrix.host }}-${{ hashFiles('xtask/qemu-user.sh', 'xtask/qemu-user.patch') }}
