@@ -2,26 +2,28 @@
 // SPDX-License-Identifier: GPL-v3-only
 
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{self, Write},
-    os::{
-        fd::AsRawFd,
-        unix::fs::{MetadataExt, OpenOptionsExt},
-    },
+    os::{fd::AsFd, unix::fs::MetadataExt},
     path::{Component, Path, PathBuf},
 };
 #[cfg(feature = "servicectl")]
 use std::{
     collections::BTreeSet,
-    io::Read,
-    os::unix::fs::DirEntryExt,
     time::{Duration, Instant},
 };
 
 use kurumi_containerd_config::ResourceConfig;
-use kurumi_containerd_abi::fs::{MountFlags, TMPFS_MAGIC, filesystem_type, mount, unmount};
+use kurumi_containerd_abi::fs::{
+    MountFlags, OpenAt, TMPFS_MAGIC, create_directory_at, filesystem_type, filesystem_type_fd,
+    mount, mount_id, open_at, unmount,
+};
 #[cfg(feature = "servicectl")]
-use kurumi_containerd_abi::{process::current_pid, signal::Signal};
+use kurumi_containerd_abi::{
+    fs::{child_directories, remove_directory_at},
+    process::current_pid,
+    signal::Signal,
+};
 use procfs::{
     ProcessCGroup,
     process::{MountInfo, Process},
@@ -63,8 +65,7 @@ impl CgroupMembership {
     /// Returns errors when creating an execution leaf or writing membership fails.
     pub fn attach(&self, pid: i32) -> Result<()> {
         for directory in &self.directories {
-            let container = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
-            attach_execution_leaf(&container, pid)?;
+            attach_execution_leaf(directory, pid)?;
         }
         Ok(())
     }
@@ -90,56 +91,36 @@ impl Cgroup {
             cgroup2_root().context("shared-pid-ipc requires a mounted cgroup v2 hierarchy")?;
         let root = open_trusted_directory(&File::open("/")?, &root)?;
         ensure!(
-            filesystem_type(&fd_path(&root))? == 0x6367_7270,
+            filesystem_type_fd(root.as_fd())? == 0x6367_7270,
             "shared-pid-ipc requires cgroup v2"
         );
         let controllers = requested_controllers(resources, false);
-        enable_controllers(&fd_path(&root), &controllers)?;
-        let parent_path = fd_path(&root).join("kurumi-containerd");
-        match fs::create_dir(&parent_path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error.into()),
-        }
+        enable_controllers(&root, &controllers)?;
+        create_directory_if_missing(&root, Path::new("kurumi-containerd"))?;
         let parent = open_trusted_directory(&root, Path::new("kurumi-containerd"))?;
-        enable_controllers(&fd_path(&parent), &controllers)?;
-        fs::create_dir(fd_path(&parent).join(name)).context(
+        enable_controllers(&parent, &controllers)?;
+        create_directory_at(parent.as_fd(), Path::new(name), 0o777).context(
             "shared cgroup already exists or cannot be created; recover it before starting",
         )?;
         let directory = open_trusted_directory(&parent, Path::new(name))?;
-        let path = fd_path(&directory);
-        let cgroup = Self {
+        let mut cgroup = Self {
             paths: Vec::new(),
             unified: true,
-            shared: Some(SharedCgroup {
-                directory,
-                parent,
-                name: name.to_owned(),
-            }),
+            shared: None,
         };
-        write_limit(
-            &path.join("memory.max"),
-            resources.memory_bytes.map(|value| value.to_string()),
-            "max",
-        )?;
-        write_limit(
-            &path.join("pids.max"),
-            resources.pids.map(|value| value.to_string()),
-            "max",
-        )?;
-        write_limit(
-            &path.join("cpu.max"),
-            resources
-                .cpu_quota
-                .map(|quota| format!("{quota} {}", resources.cpu_period.unwrap_or(100_000))),
-            "max 100000",
-        )?;
-        enable_controllers(&path, &controllers)?;
-        let init = path.join("kurumi-init");
-        fs::create_dir(&init)?;
+        // Install the cleanup owner before any configuration can fail.
+        let shared = cgroup.shared.insert(SharedCgroup {
+            directory,
+            parent,
+            name: name.to_owned(),
+        });
+        write_limits(&shared.directory, resources)?;
+        enable_controllers(&shared.directory, &controllers)?;
+        create_directory_at(shared.directory.as_fd(), Path::new("kurumi-init"), 0o777)?;
+        let init = open_directory(&shared.directory, Path::new("kurumi-init"))?;
         enable_controllers(&init, &controllers)?;
-        let bootstrap = init.join("bootstrap");
-        fs::create_dir(&bootstrap)?;
+        create_directory_at(init.as_fd(), Path::new("bootstrap"), 0o777)?;
+        let bootstrap = open_directory(&init, Path::new("bootstrap"))?;
         enable_controllers(&bootstrap, &controllers)?;
         fs::create_dir_all(workdir)?;
         Ok(cgroup)
@@ -173,7 +154,7 @@ impl Cgroup {
         let root = monitor.open_relative("root")?;
         let directory = open_trusted_directory(&root, &path)?;
         ensure!(
-            filesystem_type(&fd_path(&directory))? == 0x6367_7270,
+            filesystem_type_fd(directory.as_fd())? == 0x6367_7270,
             "shared cgroup is not on cgroup v2"
         );
         Ok(directory)
@@ -231,10 +212,12 @@ impl Cgroup {
         }
         if let Some(root) = ensure_cgroup2_root(bootstrap)? {
             let controllers = requested_controllers(resources, false);
-            enable_controllers(&root, &controllers)?;
+            enable_controllers(&File::open(&root)?, &controllers)
+                .with_context(|| format!("failed to configure cgroup {}", root.display()))?;
             let parent = root.join("kurumi-containerd");
             fs::create_dir_all(&parent)?;
-            enable_controllers(&parent, &controllers)?;
+            enable_controllers(&File::open(&parent)?, &controllers)
+                .with_context(|| format!("failed to configure cgroup {}", parent.display()))?;
             let path = parent.join(name);
             fs::create_dir_all(&path)
                 .with_context(|| format!("failed to create cgroup {}", path.display()))?;
@@ -244,23 +227,7 @@ impl Cgroup {
                 #[cfg(feature = "servicectl")]
                 shared: None,
             };
-            write_limit(
-                &path.join("memory.max"),
-                resources.memory_bytes.map(|value| value.to_string()),
-                "max",
-            )?;
-            write_limit(
-                &path.join("pids.max"),
-                resources.pids.map(|value| value.to_string()),
-                "max",
-            )?;
-            write_limit(
-                &path.join("cpu.max"),
-                resources
-                    .cpu_quota
-                    .map(|quota| format!("{quota} {}", resources.cpu_period.unwrap_or(100_000))),
-                "max 100000",
-            )?;
+            write_limits(&File::open(&path)?, resources)?;
             fs::create_dir_all(workdir)?;
             return Ok(cgroup);
         }
@@ -350,7 +317,7 @@ impl Cgroup {
                 "container cgroup is missing: {}",
                 container.display()
             );
-            attach_execution_leaf(&container, pid)?;
+            attach_execution_leaf(&File::open(container)?, pid)?;
         }
         Ok(())
     }
@@ -363,7 +330,6 @@ impl Cgroup {
         #[cfg(feature = "servicectl")]
         if let Some(shared) = &self.shared {
             remove_cgroup_contents(&shared.directory)?;
-            let path = fd_path(&shared.parent).join(&shared.name);
             let current = open_directory(&shared.parent, Path::new(&shared.name))?;
             let original = shared.directory.metadata()?;
             let current = current.metadata()?;
@@ -371,7 +337,7 @@ impl Cgroup {
                 original.dev() == current.dev() && original.ino() == current.ino(),
                 "shared cgroup directory was replaced"
             );
-            fs::remove_dir(path)?;
+            remove_directory_at(shared.parent.as_fd(), Path::new(&shared.name))?;
             self.shared = None;
         }
         let mut first_error = None;
@@ -411,20 +377,14 @@ pub fn attach_shared_init(directory: &File, pid: i32) -> Result<()> {
 #[cfg(feature = "servicectl")]
 pub fn attach_shared_bootstrap(directory: &File, pid: i32) -> Result<()> {
     ensure!(pid > 0, "invalid shared init PID");
-    let leaf = open_directory(directory, Path::new("kurumi-init/bootstrap"))?;
+    let init = open_directory(directory, Path::new("kurumi-init"))?;
+    let leaf = open_directory(&init, Path::new("bootstrap"))?;
     write_cgroup_file(&leaf, "cgroup.procs", &pid.to_string())?;
     Ok(())
 }
 
-fn fd_path(directory: &File) -> PathBuf {
-    PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()))
-}
-
 fn open_directory(parent: &File, path: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(fd_path(parent).join(path))
+    open_at(parent.as_fd(), path, OpenAt::Directory)
 }
 
 #[cfg(any(feature = "servicectl", test))]
@@ -483,12 +443,10 @@ fn verify_cgroup_mount(directory: &File, mount: &MountInfo) -> Result<()> {
         "cgroup" => 0x0027_e0eb,
         other => bail!("unexpected cgroup filesystem: {other}"),
     };
-    let fdinfo = fs::read_to_string(format!("/proc/self/fdinfo/{}", directory.as_raw_fd()))?;
-    let mount_id = fdinfo
-        .lines()
-        .find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse::<i32>().ok());
+    let expected_mount_id = u64::try_from(mount.mnt_id).context("invalid cgroup mount id")?;
     ensure!(
-        mount_id == Some(mount.mnt_id) && filesystem_type(&fd_path(directory))? == expected_magic,
+        mount_id(directory.as_fd())? == expected_mount_id
+            && filesystem_type_fd(directory.as_fd())? == expected_magic,
         "cgroup mount identity changed at {}",
         mount.mount_point.display()
     );
@@ -517,19 +475,19 @@ pub fn remove_cgroup(directory: &File) -> Result<()> {
         "refusing to remove a cgroup hierarchy root"
     );
     let mut name = None;
-    for entry in fs::read_dir(fd_path(&parent))? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() || entry.ino() != original.ino() {
+    for (entry_name, entry_ino) in child_directories(parent.as_fd())? {
+        if entry_ino != original.ino() {
             continue;
         }
-        let candidate = match open_directory(&parent, Path::new(&entry.file_name())) {
+        let candidate = match open_directory(&parent, Path::new(&entry_name)) {
             Ok(candidate) => candidate,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotADirectory => continue,
             Err(error) => return Err(error.into()),
         };
         let metadata = candidate.metadata()?;
         if metadata.dev() == original.dev() && metadata.ino() == original.ino() {
-            name = Some(entry.file_name());
+            name = Some(entry_name);
             break;
         }
     }
@@ -544,7 +502,7 @@ pub fn remove_cgroup(directory: &File) -> Result<()> {
         cgroup_processes(directory)?.is_empty() && !cgroup_populated(directory)?,
         "cgroup became populated during removal"
     );
-    fs::remove_dir(fd_path(&parent).join(name))?;
+    remove_directory_at(parent.as_fd(), Path::new(&name))?;
     Ok(())
 }
 
@@ -579,24 +537,12 @@ fn shared_cgroup_path(membership: &str, mounts: &[MountInfo]) -> Result<PathBuf>
     Ok(path)
 }
 
-#[cfg(feature = "servicectl")]
 fn read_cgroup_file(directory: &File, name: &str) -> io::Result<String> {
-    let mut file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(fd_path(directory).join(name))?;
-    let mut contents = String::new();
-    file.read_to_string(&mut contents)?;
-    Ok(contents)
+    io::read_to_string(open_at(directory.as_fd(), Path::new(name), OpenAt::Read)?)
 }
 
-#[cfg(feature = "servicectl")]
 fn write_cgroup_file(directory: &File, name: &str, contents: &str) -> io::Result<()> {
-    OpenOptions::new()
-        .write(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(fd_path(directory).join(name))?
-        .write_all(contents.as_bytes())
+    open_at(directory.as_fd(), Path::new(name), OpenAt::Truncate)?.write_all(contents.as_bytes())
 }
 
 #[cfg(feature = "servicectl")]
@@ -605,20 +551,12 @@ fn visit_cgroup_children(
     mut visit: impl FnMut(&File, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
     let device = directory.metadata()?.dev();
-    for entry in fs::read_dir(fd_path(directory))? {
-        let entry = entry?;
-        let kind = match entry.file_type() {
-            Ok(kind) => kind,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error),
-        };
-        if !kind.is_dir() {
-            continue;
-        }
-        let name = PathBuf::from(entry.file_name());
-        let child = match open_directory(directory, &name) {
+    for (entry_name, _) in child_directories(directory.as_fd())? {
+        let name = Path::new(&entry_name);
+        let child = match open_directory(directory, name) {
             Ok(child) => child,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotADirectory => continue,
             Err(error) => return Err(error),
         };
         if child.metadata()?.dev() != device {
@@ -627,7 +565,7 @@ fn visit_cgroup_children(
                 "cgroup descendant crosses a filesystem boundary",
             ));
         }
-        match visit(&child, &name) {
+        match visit(&child, name) {
             Err(error)
                 if error.kind() == io::ErrorKind::NotFound && child.metadata()?.nlink() == 0 => {}
             result => result?,
@@ -787,7 +725,7 @@ pub fn terminate_cgroup(directory: &File, timeout: Duration) -> Result<()> {
 fn remove_cgroup_contents(directory: &File) -> io::Result<()> {
     visit_cgroup_children(directory, |child, name| {
         remove_cgroup_contents(child)?;
-        fs::remove_dir(fd_path(directory).join(name))
+        remove_directory_at(directory.as_fd(), name)
     })
 }
 
@@ -848,23 +786,25 @@ fn execution_cgroup_paths<'a>(
     Ok(paths)
 }
 
-fn attach_execution_leaf(container: &Path, pid: i32) -> Result<()> {
-    // Systemd enables subtree controllers, so commands need a leaf cgroup.
-    let directory = File::open(container)?;
-    match fs::create_dir(fd_path(&directory).join("kurumi-exec")) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error.into()),
+fn create_directory_if_missing(directory: &File, name: &Path) -> io::Result<()> {
+    match create_directory_at(directory.as_fd(), name, 0o777) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        result => result,
     }
-    let leaf = open_directory(&directory, Path::new("kurumi-exec"))?;
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(fd_path(&leaf).join("cgroup.procs"))?
-        .write_all(pid.to_string().as_bytes())
-        .context("failed to attach command to container cgroup")
+}
+
+fn attach_execution_leaf(directory: &File, pid: i32) -> Result<()> {
+    // Systemd enables subtree controllers, so commands need a leaf cgroup.
+    let name = Path::new("kurumi-exec");
+    create_directory_if_missing(directory, name)?;
+    let leaf = open_directory(directory, name)?;
+    open_at(
+        leaf.as_fd(),
+        Path::new("cgroup.procs"),
+        OpenAt::CreateOrTruncate,
+    )?
+    .write_all(pid.to_string().as_bytes())
+    .context("failed to attach command to container cgroup")
 }
 
 fn remove_cgroup_tree(path: &Path) -> std::io::Result<()> {
@@ -877,13 +817,40 @@ fn remove_cgroup_tree(path: &Path) -> std::io::Result<()> {
     fs::remove_dir(path)
 }
 
-fn write_limit(path: &Path, value: Option<String>, unlimited: &str) -> Result<()> {
-    if let Some(value) = value {
-        fs::write(path, value)?;
-    } else if path.exists() {
-        fs::write(path, unlimited)?;
+fn write_limits(directory: &File, resources: &ResourceConfig) -> Result<()> {
+    write_limit(
+        directory,
+        "memory.max",
+        resources
+            .memory_bytes
+            .map(|value| value.to_string())
+            .as_deref(),
+        "max",
+    )?;
+    write_limit(
+        directory,
+        "pids.max",
+        resources.pids.map(|value| value.to_string()).as_deref(),
+        "max",
+    )?;
+    write_limit(
+        directory,
+        "cpu.max",
+        resources
+            .cpu_quota
+            .map(|quota| format!("{quota} {}", resources.cpu_period.unwrap_or(100_000)))
+            .as_deref(),
+        "max 100000",
+    )
+}
+
+fn write_limit(directory: &File, name: &str, value: Option<&str>, unlimited: &str) -> Result<()> {
+    let contents = value.unwrap_or(unlimited);
+    match write_cgroup_file(directory, name, contents) {
+        Ok(()) => Ok(()),
+        Err(error) if value.is_none() && error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
     }
-    Ok(())
 }
 
 fn cgroup_required(resources: &ResourceConfig, required: bool) -> bool {
@@ -951,12 +918,12 @@ enum Controller {
     Pids,
 }
 
-fn enable_controllers(path: &Path, controllers: &[Controller]) -> Result<()> {
+fn enable_controllers(directory: &File, controllers: &[Controller]) -> Result<()> {
     if controllers.is_empty() {
         return Ok(());
     }
-    let available = fs::read_to_string(path.join("cgroup.controllers"))?;
-    let enabled = fs::read_to_string(path.join("cgroup.subtree_control"))?;
+    let available = read_cgroup_file(directory, "cgroup.controllers")?;
+    let enabled = read_cgroup_file(directory, "cgroup.subtree_control")?;
     let mut changes = Vec::new();
     for controller in controllers {
         let name = match controller {
@@ -966,17 +933,15 @@ fn enable_controllers(path: &Path, controllers: &[Controller]) -> Result<()> {
         };
         ensure!(
             available.split_whitespace().any(|value| value == name),
-            "cgroup controller {name} is unavailable at {}",
-            path.display()
+            "cgroup controller {name} is unavailable"
         );
         if !enabled.split_whitespace().any(|value| value == name) {
             changes.push(format!("+{name}"));
         }
     }
     if !changes.is_empty() {
-        fs::write(path.join("cgroup.subtree_control"), changes.join(" ")).with_context(|| {
-            format!("failed to enable cgroup controllers at {}", path.display())
-        })?;
+        write_cgroup_file(directory, "cgroup.subtree_control", &changes.join(" "))
+            .context("failed to enable cgroup controllers")?;
     }
     Ok(())
 }

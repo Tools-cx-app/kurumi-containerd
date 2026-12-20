@@ -1,8 +1,8 @@
-use std::{fs, path::Path};
+use std::fs::File;
 
 use serde::{Deserialize, Serialize};
 
-use super::{CgroupMembership, fd_path};
+use super::{CgroupMembership, read_cgroup_file};
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct ResourceUsage {
@@ -24,15 +24,15 @@ impl CgroupMembership {
     pub fn usage(&self) -> ResourceUsage {
         let mut usage = ResourceUsage::default();
         for directory in &self.directories {
-            usage.collect(&fd_path(directory));
+            usage.collect(directory);
         }
         usage
     }
 }
 
 impl ResourceUsage {
-    fn collect(&mut self, path: &Path) {
-        let read = |name: &str| fs::read_to_string(path.join(name)).ok();
+    fn collect(&mut self, directory: &File) {
+        let read = |name: &str| read_cgroup_file(directory, name).ok();
         let number = |name: &str| read(name)?.trim().parse::<u64>().ok();
         if let Some(stat) = read("cpu.stat") {
             self.cpu_usec = stat

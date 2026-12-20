@@ -1,3 +1,5 @@
+use std::fs;
+
 use super::*;
 
 #[test]
@@ -13,7 +15,7 @@ fn samples_unified_limits_and_multiple_devices() {
     )
     .unwrap();
     let mut usage = ResourceUsage::default();
-    usage.collect(path);
+    usage.collect(&File::open(path).unwrap());
     assert_eq!(usage.cpu_usec, Some(400));
     assert_eq!(usage.quota_usec, None);
     assert_eq!(usage.period_usec, Some(100_000));
@@ -37,7 +39,7 @@ fn legacy_counters_and_unlimited_memory() {
     )
     .unwrap();
     let mut usage = ResourceUsage::default();
-    usage.collect(path);
+    usage.collect(&File::open(path).unwrap());
     assert_eq!(usage.cpu_usec, Some(456));
     assert_eq!(usage.memory_limit, None);
     assert_eq!(usage.swap_bytes, Some(30));

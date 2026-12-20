@@ -1,10 +1,11 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
-use std::{fs::File, path::PathBuf};
+use std::{fs::File, os::fd::AsFd, path::PathBuf};
 #[cfg(feature = "servicectl")]
 use std::os::unix::fs::MetadataExt;
 
+use kurumi_containerd_abi::fs::mount_id;
 use kurumi_containerd_config::ResourceConfig;
 use procfs::{FromRead, ProcessCGroups, process::MountInfo};
 
@@ -45,15 +46,16 @@ fn enables_only_missing_requested_controllers() {
     .unwrap();
     let control = directory.path().join("cgroup.subtree_control");
     std::fs::write(&control, "cpu").unwrap();
-    enable_controllers(directory.path(), &[Controller::Cpu, Controller::Memory]).unwrap();
+    let handle = File::open(directory.path()).unwrap();
+    enable_controllers(&handle, &[Controller::Cpu, Controller::Memory]).unwrap();
     assert_eq!(std::fs::read_to_string(&control).unwrap(), "+memory");
 
     std::fs::write(&control, "cpu memory").unwrap();
-    enable_controllers(directory.path(), &[Controller::Memory]).unwrap();
+    enable_controllers(&handle, &[Controller::Memory]).unwrap();
     assert_eq!(std::fs::read_to_string(&control).unwrap(), "cpu memory");
 
     std::fs::write(directory.path().join("cgroup.controllers"), "cpu").unwrap();
-    assert!(enable_controllers(directory.path(), &[Controller::Memory]).is_err());
+    assert!(enable_controllers(&handle, &[Controller::Memory]).is_err());
     assert_eq!(std::fs::read_to_string(control).unwrap(), "cpu memory");
 }
 
@@ -101,7 +103,8 @@ fn resets_removed_limit() {
     let path = directory.path().join("memory.max");
     std::fs::write(&path, "1048576").unwrap();
 
-    write_limit(&path, None, "max").unwrap();
+    let handle = File::open(directory.path()).unwrap();
+    write_limit(&handle, "memory.max", None, "max").unwrap();
 
     assert_eq!(std::fs::read_to_string(path).unwrap(), "max");
 }
@@ -210,14 +213,8 @@ fn captures_live_execution_membership_on_delegated_host() {
 
 #[test]
 fn delegation_requires_the_expected_mount_id_and_cgroup_filesystem() {
-    use std::os::fd::AsRawFd;
     let dir = File::open("/").unwrap();
-    let fdinfo = std::fs::read_to_string(format!("/proc/self/fdinfo/{}", dir.as_raw_fd())).unwrap();
-    let id = fdinfo
-        .lines()
-        .find_map(|line| line.strip_prefix("mnt_id:"))
-        .unwrap()
-        .trim();
+    let id = mount_id(dir.as_fd()).unwrap();
     let fake = MountInfo::from_line(&format!("{id} 23 0:26 / / rw - cgroup2 cgroup rw")).unwrap();
     assert!(super::verify_cgroup_mount(&dir, &fake).is_err());
 
@@ -247,7 +244,11 @@ fn captured_execution_membership_keeps_limits_and_survives_directory_rename() {
         directories: vec![File::open(&original).unwrap()],
     };
     let renamed = directory.path().join("renamed");
-    std::fs::rename(original, &renamed).unwrap();
+    std::fs::rename(&original, &renamed).unwrap();
+    std::fs::create_dir(&original).unwrap();
+    std::fs::write(original.join("memory.current"), "1").unwrap();
+    std::fs::write(renamed.join("memory.current"), "2048").unwrap();
+    assert_eq!(membership.usage().memory_bytes, Some(2048));
     membership.attach(42).unwrap();
     assert_eq!(
         std::fs::read_to_string(renamed.join("kurumi-exec/cgroup.procs")).unwrap(),

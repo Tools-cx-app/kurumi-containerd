@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-v3-only
 
 use std::{
-    ffi::CString,
+    ffi::{CStr, CString, OsString},
     fs::{File, OpenOptions},
     io,
     os::{
-        fd::{AsFd, AsRawFd, BorrowedFd},
-        unix::fs::OpenOptionsExt,
+        fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd},
+        unix::{ffi::OsStringExt, fs::OpenOptionsExt},
     },
     path::{Path, PathBuf},
 };
@@ -19,6 +19,167 @@ pub const OPEN_NOFOLLOW: i32 = libc::O_NOFOLLOW;
 pub const OPEN_NONBLOCK: i32 = libc::O_NONBLOCK;
 
 const LOOP_ATTACH_ATTEMPTS: usize = 8;
+
+#[derive(Clone, Copy)]
+pub enum OpenAt {
+    Directory,
+    Read,
+    Truncate,
+    CreateOrTruncate,
+}
+
+/// Opens one entry without following symlinks. `.` and `..` are allowed.
+pub fn open_at(directory: BorrowedFd<'_>, path: &Path, access: OpenAt) -> io::Result<File> {
+    let path = entry_name(path)?;
+    let flags = match access {
+        OpenAt::Directory => libc::O_RDONLY | libc::O_DIRECTORY,
+        OpenAt::Read => libc::O_RDONLY,
+        OpenAt::Truncate => libc::O_WRONLY | libc::O_TRUNC,
+        OpenAt::CreateOrTruncate => libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC,
+    } | libc::O_NOFOLLOW
+        | libc::O_CLOEXEC;
+    // SAFETY: the directory and string remain live. The variadic mode is promoted
+    // to int even on 32-bit Android, where mode_t is only 16 bits.
+    let fd = cvt(unsafe { libc::openat(directory.as_raw_fd(), path.as_ptr(), flags, 0o666) })?;
+    // SAFETY: successful openat returns a new descriptor owned by this File.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+fn entry_name(path: &Path) -> io::Result<CString> {
+    if path.as_os_str().as_encoded_bytes().contains(&b'/') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected a single entry name",
+        ));
+    }
+    path_cstring(path)
+}
+
+/// Creates a directory entry relative to an open directory.
+pub fn create_directory_at(
+    directory: BorrowedFd<'_>,
+    path: &Path,
+    mode: libc::mode_t,
+) -> io::Result<()> {
+    let path = entry_name(path)?;
+    // SAFETY: directory remains live and path is a live NUL-terminated string.
+    cvt(unsafe { libc::mkdirat(directory.as_raw_fd(), path.as_ptr(), mode) }).map(drop)
+}
+
+/// Removes an empty directory relative to an open directory.
+pub fn remove_directory_at(directory: BorrowedFd<'_>, path: &Path) -> io::Result<()> {
+    let path = entry_name(path)?;
+    // SAFETY: directory remains live, path is NUL-terminated, and AT_REMOVEDIR requests rmdir semantics.
+    cvt(unsafe { libc::unlinkat(directory.as_raw_fd(), path.as_ptr(), libc::AT_REMOVEDIR) })
+        .map(drop)
+}
+
+/// Lists possible child directories. Open each candidate with `OpenAt::Directory`
+/// to handle filesystems without `d_type` and entries replaced during the scan.
+pub fn child_directories(directory: BorrowedFd<'_>) -> io::Result<Vec<(OsString, u64)>> {
+    // A duplicate would share the caller's directory offset across scans.
+    let file = open_at(directory, Path::new("."), OpenAt::Directory)?;
+    // SAFETY: file owns a newly opened directory, transferred only on success.
+    let stream = unsafe { libc::fdopendir(file.as_raw_fd()) };
+    if stream.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    std::mem::forget(file);
+    // SAFETY: libc supplies the calling thread's errno slot for this synchronous scan.
+    #[cfg(target_os = "android")]
+    let errno = unsafe { libc::__errno() };
+    #[cfg(not(target_os = "android"))]
+    let errno = unsafe { libc::__errno_location() };
+    let mut entries = Vec::new();
+    loop {
+        // SAFETY: this thread owns the stream and errno. Null means EOF only if errno is zero.
+        let entry = unsafe {
+            *errno = 0;
+            libc::readdir64(stream)
+        };
+        if entry.is_null() {
+            // SAFETY: save errno before releasing the stream and its descriptor exactly once.
+            let error = unsafe { *errno };
+            let closed = unsafe { libc::closedir(stream) };
+            if error != 0 {
+                return Err(io::Error::from_raw_os_error(error));
+            }
+            cvt(closed)?;
+            return Ok(entries);
+        }
+        // SAFETY: the record contains these fields and a terminating NUL until
+        // the next readdir64. Its storage may be shorter than a full dirent64.
+        let (kind, ino, name) = unsafe {
+            (
+                (*entry).d_type,
+                (*entry).d_ino,
+                CStr::from_ptr((&raw const (*entry).d_name).cast()),
+            )
+        };
+        if matches!(kind, libc::DT_DIR | libc::DT_UNKNOWN)
+            && !matches!(name.to_bytes(), b"." | b"..")
+        {
+            entries.push((OsString::from_vec(name.to_bytes().to_vec()), ino));
+        }
+    }
+}
+
+/// Returns the filesystem magic for an open file or directory.
+pub fn filesystem_type_fd(fd: BorrowedFd<'_>) -> io::Result<i64> {
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: fd is live and stat provides writable storage for the target's struct statfs.
+    cvt(unsafe { libc::fstatfs(fd.as_raw_fd(), stat.as_mut_ptr()) })?;
+    // SAFETY: successful fstatfs initialized the structure.
+    Ok(unsafe { stat.assume_init() }.f_type as i64)
+}
+
+/// Returns the mount ID from mountinfo for an open file or directory.
+pub fn mount_id(fd: BorrowedFd<'_>) -> io::Result<u64> {
+    // Linux UAPI statx is not exported by libc on every musl target.
+    #[repr(C)]
+    struct Statx {
+        mask: u32,
+        before_mount_id: [u8; 140],
+        mount_id: u64,
+        remaining: [u8; 104],
+    }
+    const STATX_MNT_ID: u32 = 0x1000;
+    let mut stat = std::mem::MaybeUninit::<Statx>::zeroed();
+    // SAFETY: fd is live, the empty path is NUL-terminated, and stat is writable
+    // storage matching the Linux UAPI statx layout (256 bytes, mount_id at byte 144).
+    let result = unsafe {
+        libc::syscall(
+            libc::SYS_statx,
+            fd.as_raw_fd(),
+            c"".as_ptr(),
+            libc::AT_EMPTY_PATH,
+            STATX_MNT_ID,
+            stat.as_mut_ptr(),
+        )
+    };
+    if result == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: successful statx initialized the structure.
+    let stat = unsafe { stat.assume_init() };
+    if stat.mask & STATX_MNT_ID == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "kernel did not return STATX_MNT_ID",
+        ));
+    }
+    Ok(stat.mount_id)
+}
+
+/// Changes the owner and group of an open file or directory.
+pub fn set_file_owner(
+    fd: BorrowedFd<'_>,
+    owner: libc::uid_t,
+    group: libc::gid_t,
+) -> io::Result<()> {
+    // SAFETY: fd remains live and fchown changes ownership through the descriptor.
+    cvt(unsafe { libc::fchown(fd.as_raw_fd(), owner, group) }).map(drop)
+}
 
 bitflags::bitflags! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -349,7 +510,6 @@ mod tests;
 
 /// Creates a close-on-exec anonymous memory file with no directory entry.
 pub fn anonymous_memory_file(name: &str) -> io::Result<File> {
-    use std::os::fd::FromRawFd;
     let name = CString::new(name)?;
     // SAFETY: name is a live NUL-terminated string and the flags match the kernel ABI.
     // Calling the syscall also supports Android API levels without the libc symbol.

@@ -6,10 +6,10 @@ use std::{
     ffi::CString,
     fs::{self, File},
     os::{
-        fd::{AsFd, AsRawFd},
+        fd::AsFd,
         unix::{
             ffi::OsStrExt,
-            fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, chown},
+            fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
         },
     },
     path::{Path, PathBuf},
@@ -17,6 +17,7 @@ use std::{
 
 use kurumi_containerd_config::{AndroidConfig, IsolationMode};
 use kurumi_containerd_abi::{
+    fs::set_file_owner,
     process::{
         ForkResult, NamespaceFlags, WaitStatus, chdir, chroot, close_fds_except, current_pid,
         execve, fchdir, fork, init_groups, set_gid, set_uid, setns, waitpid,
@@ -377,12 +378,8 @@ fn prepare_runtime_directory(parent: &Path, account: &PasswdEntry) -> Result<()>
         .context("failed to open XDG runtime directory")?;
     if created {
         // Follow our open descriptor, never a path a container user can replace.
-        chown(
-            format!("/proc/self/fd/{}", directory.as_raw_fd()),
-            Some(account.uid),
-            Some(account.gid),
-        )
-        .context("failed to set XDG runtime directory owner")?;
+        set_file_owner(directory.as_fd(), account.uid, account.gid)
+            .context("failed to set XDG runtime directory owner")?;
     }
     let metadata = directory.metadata()?;
     ensure!(

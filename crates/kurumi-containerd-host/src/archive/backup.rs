@@ -6,7 +6,7 @@ use std::{
     ffi::OsString,
     fs::{self, File, Metadata, OpenOptions},
     io::{BufWriter, Write, copy},
-    os::fd::AsRawFd,
+    os::fd::AsFd,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use kurumi_containerd_abi::fs::{OPEN_CLOEXEC, OPEN_NOFOLLOW};
+use kurumi_containerd_abi::fs::{OPEN_CLOEXEC, OPEN_NOFOLLOW, mount_id as file_mount_id};
 use tempfile::Builder;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
@@ -136,10 +136,7 @@ impl SourceFilesystem {
 }
 
 fn mount_id(file: &File) -> Result<u64> {
-    let info = fs::read_to_string(format!("/proc/self/fdinfo/{}", file.as_raw_fd()))?;
-    info.lines()
-        .find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse().ok())
-        .context("rootfs mount identity is unavailable")
+    file_mount_id(file.as_fd()).context("rootfs mount identity is unavailable")
 }
 
 fn ensure_no_mounts(root: &Path) -> Result<()> {
