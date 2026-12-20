@@ -16,16 +16,38 @@ qemu=2e7e8b7eae85ad523378eefefd03bfa7fbbe92f4
 output=prebuilt/qemu
 mkdir -p "$output"
 work=$(mktemp -d "$output/.build-XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+cache_dir=${QEMU_BUILDX_CACHE_DIR:-}
+cache_dir_new=
+cleanup() {
+    rm -rf -- "$work"
+    if [[ -n $cache_dir_new ]]; then
+        rm -rf -- "$cache_dir_new"
+    fi
+}
+trap cleanup EXIT
+
+cache_args=()
+if [[ -n $cache_dir ]]; then
+    cache_dir_new="$cache_dir.new"
+    mkdir -p "$cache_dir"
+    rm -rf -- "$cache_dir_new"
+    cache_args+=(--cache-from "type=local,src=$cache_dir")
+    cache_args+=(--cache-to "type=local,dest=$cache_dir_new,mode=max")
+fi
 
 git init -q "$work/builder"
 git -C "$work/builder" fetch --depth=1 https://github.com/tonistiigi/binfmt.git "$builder"
 git -C "$work/builder" checkout -q --detach FETCH_HEAD
 git -C "$work/builder" apply < xtask/qemu-user.patch
 
-docker buildx build --no-cache --platform "$platform" --target binaries \
+docker buildx build --platform "$platform" --target binaries \
     --build-arg "QEMU_VERSION=$qemu" --output "type=local,dest=$work/bin" \
+    "${cache_args[@]}" \
     "$work/builder"
+if [[ -n $cache_dir ]]; then
+    rm -rf -- "$cache_dir"
+    mv -- "$cache_dir_new" "$cache_dir"
+fi
 if [[ -d "$output/$host" ]]; then
     mv "$output/$host" "$work/previous"
 fi
