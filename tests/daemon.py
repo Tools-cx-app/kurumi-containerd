@@ -100,13 +100,13 @@ def live(pid):
 
 def migrate_container(cli, directory, rootfs, name):
     registry = directory / ".kurumi-containerd/config.json"
-    entries = json.loads(registry.read_text())
-    source = entries[0]["container"]
+    document = json.loads(registry.read_text())
+    source = document["containers"][0]["container"]
     external = directory / "source-data"
     external.mkdir()
     (external / "external-only").write_text("separate data")
     source["mounts"] = [{"source": str(external), "target": "/data", "read_only": True}]
-    registry.write_text(json.dumps(entries))
+    registry.write_text(json.dumps(document))
     bundle = directory / "export.kurumi"
     cli("export", name, bundle)
     assert bundle.stat().st_mode & 0o777 == 0o600
@@ -134,7 +134,7 @@ def migrate_container(cli, directory, rootfs, name):
     assert not list((destination / ".kurumi-containerd").glob(f"{new_name}-*"))
     cli(*arguments, registry_home=destination)
     new_registry = destination / ".kurumi-containerd/config.json"
-    restored, = json.loads(new_registry.read_text())
+    restored, = json.loads(new_registry.read_text())["containers"]
     restored = restored["container"]
     assert restored["name"] == new_name and restored["uuid"] != source["uuid"]
     assert restored["mounts"] == [{"source": str(data), "target": "/data", "read_only": True}]
@@ -174,10 +174,10 @@ def main(binary):
         registry = directory / ".kurumi-containerd"
         registry.mkdir()
         name = f"daemon-test-{os.getpid()}"
-        (registry / "config.json").write_text(json.dumps([{
+        (registry / "config.json").write_text(json.dumps({"containers": [{
             "runtime": {"stop_timeout_seconds": 1},
             "container": {"name": name, "rootfs": str(rootfs), "init": "/init", "network": "host"}
-        }]))
+        }]}))
         environment = dict(os.environ, HOME=str(directory), NO_COLOR="1")
 
         def cli(*args, check=True, registry_home=None):
@@ -339,11 +339,11 @@ def main(binary):
             (other_rootfs / "ignore-term").touch()
             other_registry = other_home / ".kurumi-containerd"
             other_registry.mkdir()
-            (other_registry / "config.json").write_text(json.dumps([{
+            (other_registry / "config.json").write_text(json.dumps({"containers": [{
                 "runtime": {"stop_timeout_seconds": 1},
                 "container": {"name": name + "-other", "rootfs": str(other_rootfs),
                               "init": "/init", "network": "host"}
-            }]))
+            }]}))
             cli("start", registry_home=other_home)
             wait_for("unresponsive init ready", lambda: (other_rootfs / "ready").exists())
             other_pid = int(cli("pid", registry_home=other_home).stdout)

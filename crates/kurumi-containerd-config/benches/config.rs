@@ -5,6 +5,21 @@ use std::{fmt::Write as _, fs, hint::black_box, os::unix::fs::symlink, path::Pat
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use kurumi_containerd_config::{Config, parse_environment, resolve_container_path};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ConfigSource {
+    Registry { containers: Vec<Config> },
+    Legacy(Vec<Config>),
+}
+
+fn parse_config_source(source: &str) -> Vec<Config> {
+    match serde_json::from_str(source).expect("valid JSON fixture") {
+        ConfigSource::Registry { containers } => containers,
+        ConfigSource::Legacy(configs) => configs,
+    }
+}
 
 const CONFIGS: &[(&str, &str)] = &[
     (
@@ -32,10 +47,7 @@ fn parse_json(criterion: &mut Criterion) {
             BenchmarkId::from_parameter(name),
             source,
             |bencher, source| {
-                bencher.iter(|| {
-                    serde_json::from_str::<Vec<Config>>(black_box(source))
-                        .expect("valid JSON fixture")
-                });
+                bencher.iter(|| parse_config_source(black_box(source)));
             },
         );
     }
