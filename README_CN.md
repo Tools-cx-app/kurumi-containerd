@@ -156,12 +156,15 @@ sudo -H sh -c 'mkdir -p "$HOME/.kurumi-containerd" && exec vi "$HOME/.kurumi-con
 参考 [config.example.json](config.example.json)，将所有配置写入这个文件，并修改 rootfs 路径：
 
 ```json
-[
-  {
-    "runtime": {},
-    "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs"}
-  }
-]
+{
+  "listen": {"port": 8080},
+  "containers": [
+    {
+      "runtime": {},
+      "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs"}
+    }
+  ]
+}
 ```
 
 ```bash

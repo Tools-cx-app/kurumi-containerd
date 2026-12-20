@@ -177,12 +177,15 @@ sudo -H sh -c 'mkdir -p "$HOME/.kurumi-containerd" && exec vi "$HOME/.kurumi-con
 Save all settings in this file, using [config.example.json](config.example.json) as a reference. Set your rootfs path:
 
 ```json
-[
-  {
-    "runtime": {},
-    "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs"}
-  }
-]
+{
+  "listen": {"port": 8080},
+  "containers": [
+    {
+      "runtime": {},
+      "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs"}
+    }
+  ]
+}
 ```
 
 ```bash

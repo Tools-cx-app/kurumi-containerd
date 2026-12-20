@@ -40,15 +40,18 @@ sudo -H ./target/release/kurumi-containerd --name debian install ./rootfs.tar.zs
 需要自定义路径时，先编辑 root 的登记文件再运行安装。最小配置如下：
 
 ```json
-[
-  {
-    "runtime": {},
-    "container": {
-      "name": "debian",
-      "rootfs": "/srv/kurumi/debian/rootfs"
+{
+  "listen": {"port": 8080},
+  "containers": [
+    {
+      "runtime": {},
+      "container": {
+        "name": "debian",
+        "rootfs": "/srv/kurumi/debian/rootfs"
+      }
     }
-  }
-]
+  ]
+}
 ```
 
 `rootfs` 与 `rootfs_image` 必须且只能配置一个。新建稀疏 ext4 镜像时使用

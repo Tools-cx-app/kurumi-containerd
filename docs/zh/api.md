@@ -28,7 +28,8 @@ api -X POST "$base/containers/debian/start"
 api -N "$base/containers/debian/stats/stream"
 ```
 
-环境变量在 daemon 启动时生效。`daemon-reload` 会停止现有容器并重启 daemon，不要用它做无中断刷新。
+`listen.port` 和 `listen.token` 写入配置文件顶层；环境变量在 daemon 启动时生效并覆盖
+对应的配置值。`daemon-reload` 会停止现有容器并重启 daemon，不要用它做无中断刷新。
 
 | 变量 | 默认值及约束 |
 | --- | --- |

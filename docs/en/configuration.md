@@ -14,21 +14,28 @@ new entry after installing the rootfs. Invalid JSON, unknown fields and invalid
 values produce errors. See [installation](usage.md#install-a-local-rootfs) and
 [portable packages](usage.md#portable-packages).
 
-The top level is a nonempty list of complete configuration objects:
+The top level is an object with global `listen` settings and a nonempty
+`containers` list:
 
 ```json
-[
-  {
-    "runtime": {},
-    "container": {
-      "name": "debian",
-      "rootfs": "/srv/kurumi/debian/rootfs"
+{
+  "listen": {
+    "port": 8080
+  },
+  "containers": [
+    {
+      "runtime": {},
+      "container": {
+        "name": "debian",
+        "rootfs": "/srv/kurumi/debian/rootfs"
+      }
     }
-  }
-]
+  ]
+}
 ```
 
-Each object requires `runtime` and `container`. Names are unique and
+`listen` configures the daemon HTTP API. Each container object requires
+`runtime` and `container`. Names are unique and
 case-sensitive. A sole entry is selected automatically; with multiple entries,
 put `--name NAME` before the command. For `backup` and `export`, give the source
 name as the positional `CONTAINER_ID` and omit `--name`. For `import`, `--name`
@@ -53,6 +60,17 @@ to the configuration file. Existing UUIDs remain unchanged. Installation,
 backup, export and read-only TUI refresh do not persist missing UUIDs. Import
 assigns a fresh UUID and a local rootfs path. Back up `config.json` separately
 to preserve the full registry and its original UUIDs.
+
+## HTTP API listener settings
+
+The top-level `listen` configures the daemon HTTP API. Omitting it uses the defaults.
+`token` is a Bearer token with 32 to 1024 printable ASCII characters. Keep the
+configuration file private to root.
+
+| `listen` field | Default | Meaning and validation |
+| --- | --- | --- |
+| `port` | `8080` | TCP port on the loopback address; must be greater than zero |
+| `token` | Generated `/var/kurumi/api.token` or `/dev/kurumi/api.token` | API Bearer token; when configured, the generated token file is not read |
 
 ## Runtime settings
 
@@ -178,16 +196,19 @@ private `/run`, `/dev` and `/dev/shm`, procfs and existing security filters rema
 required. `network: "host"` uses the existing `/proc/self/ns/net` handle without creating a new network namespace.
 
 ```json
-[
-  {
-    "runtime": {},
-    "container": {
-      "name": "debian-services",
-      "rootfs": "/srv/kurumi/debian/rootfs",
-      "isolation": "shared-pid-ipc"
+{
+  "listen": {"port": 8080},
+  "containers": [
+    {
+      "runtime": {},
+      "container": {
+        "name": "debian-services",
+        "rootfs": "/srv/kurumi/debian/rootfs",
+        "isolation": "shared-pid-ipc"
+      }
     }
-  }
-]
+  ]
+}
 ```
 
 Omit `init` in shared mode to keep the container running with a built-in process

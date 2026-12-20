@@ -14,21 +14,27 @@ CLI 和 TUI 读取 `$HOME/.kurumi-containerd/config.json`。`HOME` 必须是绝�
 条目，详见[安装说明](usage.md#install-a-local-rootfs)。JSON 无效、未知字段或非法值
 都会报错，不会被兜底配置覆盖。
 
-顶层是非空列表，每项都是完整的容器配置：
+顶层是配置对象，包含全局的 `listen` 和非空的 `containers` 列表：
 
 ```json
-[
-  {
-    "runtime": {},
-    "container": {
-      "name": "debian",
-      "rootfs": "/srv/kurumi/debian/rootfs"
+{
+  "listen": {
+    "port": 8080
+  },
+  "containers": [
+    {
+      "runtime": {},
+      "container": {
+        "name": "debian",
+        "rootfs": "/srv/kurumi/debian/rootfs"
+      }
     }
-  }
-]
+  ]
+}
 ```
 
-每项必须包含 `runtime` 和 `container`。名称区分大小写，且不能重复。
+`listen` 是整个 daemon 的 HTTP API 设置。每个容器条目必须包含 `runtime` 和
+`container`。名称区分大小写，且不能重复。
 只有一项时自动选择；有多项时，在子命令前写 `--name NAME`。
 `backup CONTAINER_ID OUTPUT` 使用位置参数 ID 匹配 `container.name`，不允许同时指定
 `--name`。TUI 列出全部条目。`check` 不读取 HOME 或配置。
@@ -47,6 +53,18 @@ bind mount 的 `source`、`environment_file`、`binfmt.interpreter`。路径不�
 普通运行时命令会为选中条目补写缺失的 UUID。原子重写保留其他条目、文件所有者、权限，
 以及指向配置文件的符号链接。已有 UUID 保持不变。安装、备份和 TUI 的只读刷新不会补写
 UUID。请在 rootfs 归档之外单独备份这份 JSON。
+
+<a id="listen-settings"></a>
+
+## HTTP API 监听设置
+
+顶层的 `listen` 描述 daemon 的 HTTP API。省略时使用默认值。`token` 是 32 至 1024
+个可打印 ASCII 字符组成的 Bearer 令牌，配置文件应保持 root 私有。
+
+| `listen` 字段 | 默认值 | 含义与校验 |
+| --- | --- | --- |
+| `port` | `8080` | 回环地址上的 TCP 端口，必须大于零 |
+| `token` | 自动生成的 `/var/kurumi/api.token` 或 `/dev/kurumi/api.token` | API Bearer 令牌；配置后不再读取自动生成的令牌文件 |
 
 <a id="runtime-settings"></a>
 
@@ -166,16 +184,19 @@ CI 只为 release 产物启用该 feature；本地构建需指定 `--features se
 与 debug/release profile 无关。未知值报错，namespace 创建失败不会自动降级。
 
 ```json
-[
-  {
-    "runtime": {},
-    "container": {
-      "name": "debian-services",
-      "rootfs": "/srv/kurumi/debian/rootfs",
-      "isolation": "shared-pid-ipc"
+{
+  "listen": {"port": 8080},
+  "containers": [
+    {
+      "runtime": {},
+      "container": {
+        "name": "debian-services",
+        "rootfs": "/srv/kurumi/debian/rootfs",
+        "isolation": "shared-pid-ipc"
+      }
     }
-  }
-]
+  ]
+}
 ```
 
 共享模式省略 `init` 时，Kurumi 用内置进程保持容器运行，`info` 显示 `builtin`。

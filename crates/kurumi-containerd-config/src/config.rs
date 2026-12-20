@@ -11,6 +11,7 @@ use std::{
 
 use fs2::FileExt;
 use kurumi_containerd_error::{config::ErrorContext as _, config_bail as bail, config_ensure as ensure};
+use serde::Serialize;
 pub use kurumi_containerd_error::config::{ConfigError, Result};
 use uuid::Uuid;
 
@@ -49,13 +50,11 @@ impl Config {
 
     pub(crate) fn read_resolved(path: &Path, name: Option<&str>, installing: bool) -> Result<Self> {
         let mut document = crate::registry::read_document(path)?;
-        let index = crate::registry::select_document(&document, name)?;
-        let mut config: Self =
-            serde_json::from_value(document.swap_remove(index)).map_err(|source| {
-                ConfigError::Context {
-                    context: format!("failed to parse JSON config {}", path.display()),
-                    source: Box::new(source),
-                }
+        let index = crate::registry::select_document(&document.containers, name)?;
+        let mut config: Self = serde_json::from_value(document.containers.swap_remove(index))
+            .map_err(|source| ConfigError::Context {
+                context: format!("failed to parse JSON config {}", path.display()),
+                source: Box::new(source),
             })?;
         config.resolve_paths(path, installing)?;
         Ok(config)
@@ -81,8 +80,8 @@ impl Config {
         let config = Self::load_selected(path, name, false)?;
         if config.container.uuid.is_none() {
             let mut document = crate::registry::read_document(&persistent_path)?;
-            let index = crate::registry::select_document(&document, name)?;
-            document[index]["container"]["uuid"] =
+            let index = crate::registry::select_document(&document.containers, name)?;
+            document.containers[index]["container"]["uuid"] =
                 serde_json::Value::String(Uuid::new_v4().to_string());
             write_document(&persistent_path, &document)?;
             return Self::load_selected(path, name, false);
@@ -489,13 +488,19 @@ pub(crate) fn lock_document(path: &Path) -> Result<File> {
     Ok(lock)
 }
 
-pub(crate) fn write_document(path: &Path, document: &[serde_json::Value]) -> Result<()> {
+pub(crate) fn write_document<T>(path: &Path, document: &T) -> Result<()>
+where
+    T: Serialize,
+{
     replace_document(path, document)?;
     File::open(path.parent().context("config path has no parent")?)?.sync_all()?;
     Ok(())
 }
 
-pub(crate) fn replace_document(path: &Path, document: &[serde_json::Value]) -> Result<()> {
+pub(crate) fn replace_document<T>(path: &Path, document: &T) -> Result<()>
+where
+    T: Serialize,
+{
     let encoded = serde_json::to_vec_pretty(document).map_err(|source| ConfigError::Context {
         context: "failed to serialize persistent JSON config".to_owned(),
         source: Box::new(source),

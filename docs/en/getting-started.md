@@ -46,15 +46,18 @@ To choose a custom path, edit root's registry before installation. A minimal
 configuration is:
 
 ```json
-[
-  {
-    "runtime": {},
-    "container": {
-      "name": "debian",
-      "rootfs": "/srv/kurumi/debian/rootfs"
+{
+  "listen": {"port": 8080},
+  "containers": [
+    {
+      "runtime": {},
+      "container": {
+        "name": "debian",
+        "rootfs": "/srv/kurumi/debian/rootfs"
+      }
     }
-  }
-]
+  ]
+}
 ```
 
 Configure exactly one of `rootfs` and `rootfs_image`. For a new sparse ext4 image,

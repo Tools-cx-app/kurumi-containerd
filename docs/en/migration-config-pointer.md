@@ -49,12 +49,15 @@ sudo -H sh -c 'mkdir -p "$HOME/.kurumi-containerd"; exec vi "$HOME/.kurumi-conta
 The result has this shape; retain your actual UUIDs and settings:
 
 ```json
-[
-  {
-    "runtime": {"stop_timeout_seconds": 15},
-    "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs", "init": "/sbin/init"}
-  }
-]
+{
+  "listen": {"port": 8080},
+  "containers": [
+    {
+      "runtime": {"stop_timeout_seconds": 15},
+      "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs", "init": "/sbin/init"}
+    }
+  ]
+}
 ```
 
 ## Verify and roll back

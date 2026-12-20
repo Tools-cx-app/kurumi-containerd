@@ -38,8 +38,8 @@ enum Commands {
     DaemonReload,
     #[command(name = "__api", hide = true, about = "Run the daemon-managed HTTP API")]
     Api {
-        #[arg(long, env = "KURUMI_API_LISTEN", default_value = "127.0.0.1:8080")]
-        listen: std::net::SocketAddr,
+        #[arg(long, env = "KURUMI_API_LISTEN")]
+        listen: Option<std::net::SocketAddr>,
         #[arg(long, env = "KURUMI_API_TOKEN_FILE")]
         token_file: Option<PathBuf>,
         #[arg(long, env = "KURUMI_API_READ_ONLY")]

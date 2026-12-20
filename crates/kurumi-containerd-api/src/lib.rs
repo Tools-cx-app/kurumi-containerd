@@ -21,6 +21,7 @@ use kurumi_containerd_abi::{
     fs::{OPEN_NOFOLLOW, OPEN_NONBLOCK},
     process::effective_uid,
 };
+use kurumi_containerd_config::{ConfigEntry, ListenConfig};
 use kurumi_containerd_daemon::Client;
 use kurumi_containerd_error::{ErrorContext as _, ensure};
 use serde_json::{Value, json};
@@ -144,6 +145,14 @@ fn data(value: impl serde::Serialize) -> Json<Value> {
     Json(json!({"data":value}))
 }
 
+fn token_digest_value(token: &str) -> kurumi_containerd_error::Result<[u8; 32]> {
+    ensure!(
+        (32..=1024).contains(&token.len()) && token.bytes().all(|byte| byte.is_ascii_graphic()),
+        "expected 32 to 1024 printable non-space ASCII token bytes"
+    );
+    Ok(Sha256::digest(token).into())
+}
+
 fn token_digest(path: &Path) -> kurumi_containerd_error::Result<[u8; 32]> {
     let file = File::options()
         .read(true)
@@ -161,12 +170,10 @@ fn token_digest(path: &Path) -> kurumi_containerd_error::Result<[u8; 32]> {
     file.take(1027).read_to_string(&mut text)?;
     let token = text.trim_end_matches(['\r', '\n']);
     ensure!(
-        text.len() < 1027
-            && (32..=1024).contains(&token.len())
-            && token.bytes().all(|byte| byte.is_ascii_graphic()),
+        text.len() < 1027,
         "expected 32 to 1024 printable non-space ASCII token bytes"
     );
-    Ok(Sha256::digest(token).into())
+    token_digest_value(token)
 }
 
 async fn guard(State(app): State<App>, request: Request, next: Next) -> Response {
@@ -288,29 +295,27 @@ impl Listener for LimitedListener {
 /// # Errors
 /// Returns errors from local access checks, token loading, binding or serving HTTP.
 pub fn serve(
-    listen: SocketAddr,
-    token_file: Option<&Path>,
+    listen_override: Option<SocketAddr>,
+    token_file_override: Option<&Path>,
     read_only: bool,
     max_connections: u16,
     mappings: Vec<(String, PathBuf)>,
 ) -> kurumi_containerd_error::Result<()> {
+    let listen_config: ListenConfig = ConfigEntry::load_listen_home()?;
+    let listen =
+        listen_override.unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], listen_config.port)));
     ensure!(
         effective_uid() == 0 && listen.ip().is_loopback() && max_connections > 0,
         "API requires root, loopback and a positive connection limit"
     );
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME is required")?);
     ensure!(home.is_absolute(), "HOME must be absolute");
-    let token_file = match token_file {
-        Some(path) => path.to_owned(),
-        None => kurumi_containerd_host::logs::api_token_path()?,
+    let token = match (token_file_override, listen_config.token) {
+        (Some(path), _) => token_digest(path)?,
+        (None, Some(token)) => token_digest_value(&token)?,
+        (None, None) => token_digest(&kurumi_containerd_host::logs::api_token_path()?)?,
     };
-    let app = Server::new(
-        Client::for_parent(),
-        token_digest(&token_file)?,
-        read_only,
-        mappings,
-        home,
-    );
+    let app = Server::new(Client::for_parent(), token, read_only, mappings, home);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;

@@ -13,7 +13,7 @@ pub use config::{ConfigError, Result, resolve_container_path, valid_name};
 pub use environment::parse_environment;
 pub use model::{
     AndroidConfig, BindMount, BinfmtArch, BinfmtConfig, Config, ContainerConfig, IsolationMode,
-    NetworkConfig, NetworkMode, PortForward, Protocol, ResourceConfig, RuntimeConfig,
+    ListenConfig, NetworkConfig, NetworkMode, PortForward, Protocol, ResourceConfig, RuntimeConfig,
     SecurityConfig,
 };
 pub use registry::ConfigEntry;

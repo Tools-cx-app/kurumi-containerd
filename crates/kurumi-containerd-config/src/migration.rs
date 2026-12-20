@@ -8,7 +8,7 @@ use tempfile::{Builder, TempDir};
 use uuid::Uuid;
 
 use crate::config::{lock_document, replace_document, valid_name};
-use crate::registry::{path_from_home, read_install_document, registry_for_write};
+use crate::registry::{RegistryDocument, path_from_home, read_install_document, registry_for_write};
 use crate::{BindMount, Config, ConfigError, Result};
 
 pub struct ExternalPath<'a> {
@@ -186,7 +186,7 @@ impl PendingImport {
         );
         let _lock = lock_document(&self.registry)?;
         let mut document = document_without_name(&self.registry, &container.name)?;
-        document.push(self.entry);
+        document.containers.push(self.entry);
         replace_document(&self.registry, &document)?;
         let _ = self.directory.keep();
         File::open(
@@ -199,10 +199,11 @@ impl PendingImport {
     }
 }
 
-fn document_without_name(path: &Path, name: &str) -> Result<Vec<serde_json::Value>> {
+fn document_without_name(path: &Path, name: &str) -> Result<RegistryDocument> {
     let document = read_install_document(path, true)?;
     ensure!(
         !document
+            .containers
             .iter()
             .any(|entry| entry["container"]["name"] == name),
         "container '{name}' already exists"

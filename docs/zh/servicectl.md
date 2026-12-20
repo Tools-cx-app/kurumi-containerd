@@ -68,18 +68,21 @@ sudo -E sh examples/servicectl/install.sh /srv/kurumi/debian/rootfs /tmp/service
 将以下条目合并到 `sudo -H` 所用的 HOME 配置列表：
 
 ```json
-[
-  {
-    "runtime": {"stop_timeout_seconds": 90},
-    "container": {
-      "name": "debian-services",
-      "rootfs": "/srv/kurumi/debian/rootfs",
-      "init": "/usr/local/sbin/kurumi-services",
-      "isolation": "shared-pid-ipc",
-      "network": "host"
+{
+  "listen": {"port": 8080},
+  "containers": [
+    {
+      "runtime": {"stop_timeout_seconds": 90},
+      "container": {
+        "name": "debian-services",
+        "rootfs": "/srv/kurumi/debian/rootfs",
+        "init": "/usr/local/sbin/kurumi-services",
+        "isolation": "shared-pid-ipc",
+        "network": "host"
+      }
     }
-  }
-]
+  ]
+}
 ```
 
 90 秒的停止时限用于覆盖正在运行的启动命令和示例中有界的回滚步骤。若服务关闭钩子耗时更久，

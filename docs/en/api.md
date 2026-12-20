@@ -34,8 +34,9 @@ api -X POST "$base/containers/debian/start"
 api -N "$base/containers/debian/stats/stream"
 ```
 
-Set environment variables before starting the daemon. `daemon-reload` stops all
-tracked containers and replaces the daemon; it is not a live configuration refresh.
+Set `listen.port` and `listen.token` at the top level of the configuration file when preferred.
+Environment variables take effect before daemon startup and override the corresponding values.
+`daemon-reload` stops all tracked containers and replaces the daemon; it is not a live configuration refresh.
 
 | Variable | Default and constraints |
 | --- | --- |

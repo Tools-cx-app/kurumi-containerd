@@ -43,12 +43,15 @@ sudo -H sh -c 'mkdir -p "$HOME/.kurumi-containerd"; exec vi "$HOME/.kurumi-conta
 结果结构如下；请保留实际 UUID 和设置：
 
 ```json
-[
-  {
-    "runtime": {"stop_timeout_seconds": 15},
-    "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs", "init": "/sbin/init"}
-  }
-]
+{
+  "listen": {"port": 8080},
+  "containers": [
+    {
+      "runtime": {"stop_timeout_seconds": 15},
+      "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs", "init": "/sbin/init"}
+    }
+  ]
+}
 ```
 
 ## 验证与回滚

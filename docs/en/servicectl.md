@@ -78,18 +78,21 @@ chosen rootfs; it never executes the rootfs's init or mounts a host resource.
 Merge this entry into the HOME registry used by `sudo -H`:
 
 ```json
-[
-  {
-    "runtime": {"stop_timeout_seconds": 90},
-    "container": {
-      "name": "debian-services",
-      "rootfs": "/srv/kurumi/debian/rootfs",
-      "init": "/usr/local/sbin/kurumi-services",
-      "isolation": "shared-pid-ipc",
-      "network": "host"
+{
+  "listen": {"port": 8080},
+  "containers": [
+    {
+      "runtime": {"stop_timeout_seconds": 90},
+      "container": {
+        "name": "debian-services",
+        "rootfs": "/srv/kurumi/debian/rootfs",
+        "init": "/usr/local/sbin/kurumi-services",
+        "isolation": "shared-pid-ipc",
+        "network": "host"
+      }
     }
-  }
-]
+  ]
+}
 ```
 
 The 90-second stop budget covers an in-flight startup command plus the example's

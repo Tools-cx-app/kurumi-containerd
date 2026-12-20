@@ -4,14 +4,16 @@
 use std::{
     ffi::OsString,
     fs,
+    ops::Deref,
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
 };
 
 use kurumi_containerd_error::{config::ErrorContext as _, config_ensure as ensure};
+use serde::{Deserialize, Serialize};
 
 use crate::{
-    Config, ConfigError, Result,
+    Config, ConfigError, ListenConfig, Result,
     config::{lock_document, valid_name, write_document},
 };
 
@@ -28,6 +30,13 @@ impl ConfigEntry {
     /// Returns an error for invalid HOME, JSON, names, or duplicate entries.
     pub fn load_home() -> Result<Vec<Self>> {
         Self::load(&path_from_home(std::env::var_os("HOME"))?)
+    }
+
+    /// Loads the shared HTTP API listener settings from the HOME registry.
+    /// # Errors
+    /// Returns an error for an invalid registry or listener settings.
+    pub fn load_listen_home() -> Result<ListenConfig> {
+        Ok(read_document(&path_from_home(std::env::var_os("HOME"))?)?.listen)
     }
 
     /// Lists available entries, allowing a fresh or empty registry.
@@ -52,11 +61,11 @@ impl ConfigEntry {
         let mut document = read_install_document(&persistent_path, true)?;
         let name = match name {
             Some(name) => name,
-            None if document.is_empty() => "default",
+            None if document.containers.is_empty() => "default",
             None => {
-                let index = select_document(&document, None)?;
+                let index = select_document(&document.containers, None)?;
                 return Ok(Self {
-                    name: document[index]["container"]["name"]
+                    name: document.containers[index]["container"]["name"]
                         .as_str()
                         .context("missing container.name")?
                         .to_owned(),
@@ -66,6 +75,7 @@ impl ConfigEntry {
         };
         ensure!(valid_name(name), "invalid container name: {name}");
         if !document
+            .containers
             .iter()
             .any(|entry| entry["container"]["name"] == name)
         {
@@ -79,7 +89,7 @@ impl ConfigEntry {
                 ("rootfs", "rootfs")
             };
             entry["container"][field] = format!("{name}.{extension}").into();
-            document.push(entry);
+            document.containers.push(entry);
             write_document(&persistent_path, &document)?;
         }
         Ok(Self {
@@ -92,7 +102,7 @@ impl ConfigEntry {
     /// # Errors
     /// Returns an error if the registry or its names are invalid.
     pub fn load(path: &Path) -> Result<Vec<Self>> {
-        Self::entries(path, &read_document(path)?)
+        Self::entries(path, &read_document(path)?.containers)
     }
 
     fn entries(path: &Path, document: &[serde_json::Value]) -> Result<Vec<Self>> {
@@ -158,35 +168,85 @@ impl ConfigEntry {
     }
 }
 
-pub(crate) fn read_document(path: &Path) -> Result<Vec<serde_json::Value>> {
+#[derive(Debug, PartialEq, Serialize)]
+pub(crate) struct RegistryDocument {
+    pub(crate) listen: ListenConfig,
+    pub(crate) containers: Vec<serde_json::Value>,
+}
+
+impl Deref for RegistryDocument {
+    type Target = [serde_json::Value];
+
+    fn deref(&self) -> &Self::Target {
+        &self.containers
+    }
+}
+
+impl PartialEq<Vec<serde_json::Value>> for RegistryDocument {
+    fn eq(&self, other: &Vec<serde_json::Value>) -> bool {
+        self.containers == *other
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParsedRegistryDocument {
+    #[serde(default)]
+    listen: ListenConfig,
+    containers: Vec<serde_json::Value>,
+}
+
+pub(crate) fn read_document(path: &Path) -> Result<RegistryDocument> {
     read_install_document(path, false)
 }
 
-pub(crate) fn read_install_document(
-    path: &Path,
-    installing: bool,
-) -> Result<Vec<serde_json::Value>> {
+pub(crate) fn read_install_document(path: &Path, installing: bool) -> Result<RegistryDocument> {
     let source = match fs::read_to_string(path) {
         Ok(source) => source,
         Err(error) if installing && error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Vec::new());
+            return Ok(RegistryDocument {
+                listen: ListenConfig::default(),
+                containers: Vec::new(),
+            });
         }
         Err(error) => {
             return Err(error).with_context(|| format!("failed to read config {}", path.display()));
         }
     };
-    let entries: Vec<serde_json::Value> =
+    let value: serde_json::Value =
         serde_json::from_str(&source).map_err(|source| ConfigError::Context {
             context: format!("failed to parse JSON config {}", path.display()),
             source: Box::new(source),
         })?;
+    let document = match value {
+        serde_json::Value::Array(containers) => RegistryDocument {
+            listen: ListenConfig::default(),
+            containers,
+        },
+        serde_json::Value::Object(_) => {
+            let parsed: ParsedRegistryDocument =
+                serde_json::from_value(value).map_err(|source| ConfigError::Context {
+                    context: format!("failed to parse JSON config {}", path.display()),
+                    source: Box::new(source),
+                })?;
+            RegistryDocument {
+                listen: parsed.listen,
+                containers: parsed.containers,
+            }
+        }
+        _ => {
+            return Err(ConfigError::Invalid(
+                "config must be an object or array".into(),
+            ));
+        }
+    };
     ensure!(
-        installing || !entries.is_empty(),
+        installing || !document.containers.is_empty(),
         "config {} must not be empty",
         path.display()
     );
     let mut names = std::collections::HashSet::new();
-    for entry in &entries {
+    for entry in &document.containers {
         let name = entry
             .get("container")
             .and_then(|container| container.get("name"))
@@ -202,7 +262,7 @@ pub(crate) fn read_install_document(
             path.display()
         );
     }
-    Ok(entries)
+    Ok(document)
 }
 
 pub(crate) fn select_document(entries: &[serde_json::Value], name: Option<&str>) -> Result<usize> {
