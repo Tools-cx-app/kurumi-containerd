@@ -17,9 +17,14 @@ static void stop(int sig) {
     _exit(0);
 }
 static void command_stop(int sig) {
-    int fd = open("/command-signal", O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    // The runner treats the final path's existence as proof of delivery.
+    const char *pending = "/command-signal.tmp";
+    int fd = open(pending, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     unsigned char value = sig;
-    if (fd >= 0) { write(fd, &value, 1); close(fd); }
+    if (fd < 0 || write(fd, &value, 1) != 1 || close(fd) != 0 ||
+        rename(pending, "/command-signal") != 0) {
+        _exit(1);
+    }
     _exit(128 + sig);
 }
 int main(int argc, char **argv) {
