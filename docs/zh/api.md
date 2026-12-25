@@ -72,6 +72,32 @@ api -N "$base/containers/debian/stats/stream"
 | GET | `/logs/{container}/boot` | 按容器名精确筛选的启动日志，移除容器名前缀 |
 | GET | `/events` | 初始 `snapshot` 以及 `container.started`、`container.stopped`、`container.restarted` |
 
+## 配置、服务与终端
+
+在**容器**页新建配置，或点击容器的设置按钮。表单和 JSON 编辑器共享草稿。设备页可配置 Android 选项，
+也可向绑定挂载列表添加设备路径。运行中容器的详情页提供服务和终端入口。
+
+| 方法 | 路径 | 请求或结果 |
+| --- | --- | --- |
+| GET | `/configs/{name}` | 单个容器的原始配置，包含内联环境变量。监听设置和环境文件内容保留在服务端。 |
+| POST | `/configs/{name}/validate` | `source` 是包含 `runtime` 和 `container` 的单项 JSON 字符串，返回 `valid` 及错误信息 `error`。 |
+| POST / PUT | `/configs/{name}` | 创建时传 `source`。更新时另传 `previous`，值为 GET 返回的原始 `data` 对象。 |
+| DELETE | `/configs/{name}` | 传入 `previous`，只删除注册项，保留 rootfs。 |
+| POST | `/containers/{name}/services` | `{"action":"list"}` 或 `{"action":"status","unit":"kurumi-demo.service"}`，返回退出码 `status` 和命令输出 `output`。 |
+| POST | `/containers/{name}/terminal` | `{"rows":24,"columns":80}` 以 root 登录容器，返回 SSE 事件流。 |
+| POST / DELETE | `/terminals/{id}` | 发送 `{"write":[108,115,13]}` 或 `{"resize":{"rows":40,"columns":120}}`。DELETE 关闭会话。 |
+
+配置请求上限为 1 MiB，容器名称须与 URL 一致。校验允许尚待安装的 rootfs。保存时请检查 `data.valid`。
+更新或删除前需停止容器。原配置已变化、名称重复或操作冲突时返回 HTTP 409。
+
+服务管理在容器内运行 [servicectl](servicectl.md)。列表和状态查询使用 `--json`，其余操作支持
+`start`、`stop`、`restart`、`enable`、`disable`，每次传入一个单元名。命令超时为 45 秒，输出上限
+为 256 KiB。只读模式会禁止所有服务命令、终端会话以及配置的 POST、PUT 和 DELETE 请求。
+
+终端的 `open` 事件返回会话 UUID，`output` 返回字节数组，`exit` 返回退出码或关闭时的 `null`。
+事件流和输入请求均使用携带认证头的 Fetch，按顺序发送输入，每次最多 8192 字节。服务器最多同时开启
+四个会话。关闭事件流或连续 30 分钟没有输入及窗口变化时释放 PTY。
+
 ## 主机能力检查
 
 `GET /api/v1/check` 返回 `data.host`（`linux` 或 `android`）和 `data.capabilities` 数组。

@@ -54,3 +54,27 @@ dialog { width: min(92vw, 480px); max-height: 90dvh; border: 1px solid var(--bor
 dialog::backdrop { background: #07141f88; }
 dialog footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 button[type=button] { background: transparent; color: var(--accent); }
+
+dialog.terminal[open] {
+  position: fixed;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left));
+  border: 0;
+  border-radius: 0;
+  background: #0b1514;
+  color: #e6f4ef;
+}
+.terminal header, .terminal nav { display: flex; align-items: center; gap: 6px; padding: 8px 0; }
+.terminal header { justify-content: space-between; padding-top: max(8px, env(safe-area-inset-top)); }
+.terminal strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.terminal button { padding: 8px 14px; font-size: .875rem; background: #214439; color: #b7f1dc; }
+.terminal .screen { min-width: 0; overflow: hidden; }
+.terminal nav { overflow-x: auto; }
+.terminal nav:empty { display: none; }
+.terminal nav button { flex: 1; min-height: 40px; }
+@media (pointer: fine) { .terminal nav { display: none; } }

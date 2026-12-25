@@ -6,6 +6,7 @@ use tessera_components::{
         button::button,
         dialog::{basic_dialog, dialog},
         icon::icon,
+        icon_button::icon_button,
         lazy_list::lazy_column,
         material_icons::filled,
         tabs::{tab, tabs},
@@ -34,16 +35,27 @@ pub fn list(app: App, mobile: bool, overview: bool) {
     ];
     let query = remember(String::new);
     let filter = remember(|| 0usize);
+    let store = app.with(|s| s.store);
     if !overview {
-        text_field()
-            .outlined()
+        row()
             .modifier(Modifier::new().fill_max_width())
-            .placeholder(tr("search"))
-            .accessibility_label(tr("search"))
-            .leading_icon(|| icon().painter(filled::SEARCH_SVG))
-            .on_change(move |value| {
-                query.set(value.to_ascii_lowercase());
-                value
+            .cross_axis_alignment(CrossAxisAlignment::Center)
+            .children(move || {
+                text_field()
+                    .outlined()
+                    .modifier(Modifier::new().weight(1.0))
+                    .placeholder(tr("search"))
+                    .accessibility_label(tr("search"))
+                    .leading_icon(|| icon().painter(filled::SEARCH_SVG))
+                    .on_change(move |value| {
+                        query.set(value.to_ascii_lowercase());
+                        value
+                    });
+                gap(8.0);
+                button()
+                    .enabled(store.with(|s| s.writable("")))
+                    .on_click(move || open(app, Page::Config(None)))
+                    .child(|| text(tr("create")));
             });
         gap(8.0);
         tabs(filter.get())
@@ -57,7 +69,6 @@ pub fn list(app: App, mobile: bool, overview: bool) {
             });
         gap(10.0);
     }
-    let store = app.with(|s| s.store);
     let Some(items) = store.with(|s| s.containers.clone()) else {
         if store.with(|s| s.notice.is_none()) {
             label(tr("loading"));
@@ -134,6 +145,13 @@ fn entry(app: App, item: Container, mobile: bool, overview: bool) {
                             }
                         });
                     indicator(tr(if active { "running" } else { "stopped" }), active);
+                    if !overview {
+                        let target = name.clone();
+                        icon_button()
+                            .icon(filled::SETTINGS_SVG)
+                            .accessibility_label(tr("config"))
+                            .on_click(move || open(app, Page::Config(Some(target.clone()))));
+                    }
                     if !mobile {
                         gap(18.0);
                         actions(app, name.clone(), active, true);

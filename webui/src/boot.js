@@ -31,7 +31,8 @@ try {
             "Open the loopback address in a browser with WebGPU enabled.");
     }
     const files = await import("./files.js");
-    window.kurumi = { displayChanged, language, ...files };
+    const terminal = await import("./terminal.js");
+    window.kurumi = { displayChanged, language, ...files, ...terminal };
     const { default: init } = await import("./pkg-web/kurumi_webui.js");
     window.addEventListener("error", event => {
         if (event.error instanceof WebAssembly.RuntimeError) failed(event.error);

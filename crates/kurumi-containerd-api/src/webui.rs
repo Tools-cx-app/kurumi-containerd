@@ -66,6 +66,29 @@ fn javascript(source: &'static str) -> Response {
 
 fn asset(path: &str) -> Response {
     let mime = match path {
+        "terminal.js" => return javascript(include_str!("../../../webui/src/api/terminal.js")),
+        "xterm.mjs" => {
+            return javascript(concat!(
+                "/*\n",
+                include_str!("../../../webui/vendor/xterm/xterm-LICENSE"),
+                "*/\n",
+                include_str!("../../../webui/vendor/xterm/xterm.mjs")
+            ));
+        }
+        "addon-fit.mjs" => {
+            return javascript(concat!(
+                "/*\n",
+                include_str!("../../../webui/vendor/xterm/addon-fit-LICENSE"),
+                "*/\n",
+                include_str!("../../../webui/vendor/xterm/addon-fit.mjs")
+            ));
+        }
+        "xterm.css" => {
+            return response(
+                "text/css; charset=utf-8",
+                include_str!("../../../webui/vendor/xterm/xterm.css"),
+            );
+        }
         "pkg-web/kurumi_webui.js" => "text/javascript; charset=utf-8",
         "pkg-web/kurumi_webui_bg.wasm" => "application/wasm",
         "app/manifest.webmanifest" => "application/manifest+json",

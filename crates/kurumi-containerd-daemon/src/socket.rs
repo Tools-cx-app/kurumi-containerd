@@ -1,6 +1,6 @@
 use std::fs::{self, Permissions};
 use std::io;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
@@ -44,19 +44,16 @@ pub(crate) fn lookup() -> Result<Option<Connection>> {
 }
 
 impl Connection {
-    pub(crate) fn submit(self, wire: &WireRequestRef<'_>) -> Result<UnixStream> {
+    pub(crate) fn submit_with(
+        self,
+        wire: &WireRequestRef<'_>,
+        streams: [BorrowedFd<'_>; 3],
+    ) -> Result<UnixStream> {
         wire.write(&self.stream)?;
         if wire.attach_stdio {
             let sent = self
                 .stream
-                .send_fds(
-                    b"P",
-                    &[
-                        io::stdin().as_raw_fd(),
-                        io::stdout().as_raw_fd(),
-                        io::stderr().as_raw_fd(),
-                    ],
-                )
+                .send_fds(b"P", &streams.map(|stream| stream.as_raw_fd()))
                 .context("failed to send command stdio to daemon")?;
             ensure!(sent == 1, "failed to send standard stream marker");
         }

@@ -1,9 +1,11 @@
+mod config;
 mod containers;
 mod dashboard;
 mod details;
 mod login;
 mod logs;
 mod migration;
+mod services;
 mod system;
 mod tasks;
 
@@ -27,6 +29,12 @@ pub fn content(app: App, page: Page, mobile: bool) {
             }
             Page::Detail(name) => {
                 details::details(app, name.clone(), mobile);
+            }
+            Page::Config(_) => {
+                config::editor(app);
+            }
+            Page::Services(name) => {
+                services::services(app, name.clone());
             }
             Page::Logs(source) => {
                 logs::logs(app, source.clone());

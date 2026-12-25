@@ -33,12 +33,15 @@ use tokio::{
 };
 use tokio_util::io::InspectReader;
 
+mod commands;
+mod configs;
 mod containers;
 mod events;
 mod files;
 mod logs;
 mod monitor;
 mod tasks;
+mod terminals;
 mod webui;
 
 #[cfg(test)]
@@ -49,6 +52,9 @@ type App = Arc<Server>;
 type Result<T> = std::result::Result<T, Error>;
 
 struct Server {
+    home: PathBuf,
+    mutations: configs::Mutations,
+    terminals: terminals::Terminals,
     client: Client,
     token: [u8; 32],
     read_only: bool,
@@ -70,6 +76,9 @@ impl Server {
         home: PathBuf,
     ) -> App {
         Arc::new(Self {
+            home: home.clone(),
+            mutations: configs::Mutations::default(),
+            terminals: terminals::Terminals::default(),
             client,
             token,
             read_only,
@@ -252,6 +261,13 @@ fn router(app: App) -> Router {
         )
         .route("/daemon/status", get(daemon_status))
         .route("/check", get(check))
+        .nest("/configs", configs::routes())
+        .route("/containers/{name}/services", post(commands::services))
+        .route("/containers/{name}/terminal", post(terminals::open))
+        .route(
+            "/terminals/{id}",
+            post(terminals::input).delete(terminals::close),
+        )
         .route("/containers", get(containers::list))
         .route("/containers/{name}", get(containers::info))
         .route("/containers/{name}/pid", get(containers::pid))

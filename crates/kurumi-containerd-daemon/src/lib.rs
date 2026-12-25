@@ -18,7 +18,7 @@ mod worker;
 use binder as transport;
 #[cfg(target_os = "android")]
 pub use binder::serve_binder;
-pub use client::{Client, ClientLog};
+pub use client::{Client, ClientLog, CommandHandle};
 #[cfg(target_os = "linux")]
 pub use kurumi_containerd_host::logs::SOCKET_PATH;
 pub use server::{LogReceivers, serve};

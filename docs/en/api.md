@@ -82,6 +82,37 @@ background work. Check the current state before retrying.
 | GET | `/logs/{container}/boot` | Boot logs for the exact container name, with the name prefix removed |
 | GET | `/events` | Initial `snapshot`, then `container.started`, `container.stopped`, `container.restarted` |
 
+## Configuration, services and terminal
+
+Open **Containers** to create a configuration or select a container's settings. The form and
+JSON editor share the same draft. The Devices tab offers Android options and adds device paths
+to the bind mount list. Open a running container's details for Services and Terminal.
+
+| Method | Path | Body or result |
+| --- | --- | --- |
+| GET | `/configs/{name}` | Original single entry including inline environment variables. Listener settings and environment file contents stay on the server. |
+| POST | `/configs/{name}/validate` | `source` is a JSON string containing one `runtime` and `container` object. Returns `valid` and any `error`. |
+| POST / PUT | `/configs/{name}` | Create with `source`. Update with `source` and the original GET `data` object as `previous`. |
+| DELETE | `/configs/{name}` | Supply `previous`. Removes only the registry entry and retains the rootfs. |
+| POST | `/containers/{name}/services` | `{"action":"list"}` or `{"action":"status","unit":"kurumi-demo.service"}`. Returns `status` (exit code) and `output`. |
+| POST | `/containers/{name}/terminal` | `{"rows":24,"columns":80}` opens an interactive container root login and streams SSE. |
+| POST / DELETE | `/terminals/{id}` | Send `{"write":[108,115,13]}` or `{"resize":{"rows":40,"columns":120}}`. DELETE closes the session. |
+
+Configuration requests are limited to 1 MiB. The name must match the URL. Validation allows a
+rootfs awaiting installation. Check `data.valid` before treating a write as successful. Stop the
+container before editing or deleting its configuration. Stale entries, duplicate names and
+conflicting operations return HTTP 409.
+
+Service actions run [servicectl](servicectl.md) inside the container. The list and status commands
+use `--json`. Other actions are `start`, `stop`, `restart`, `enable` and `disable` with one unit name.
+The command timeout is 45 seconds and the output limit is 256 KiB. Read-only mode blocks all
+service commands, terminal sessions and configuration POST, PUT and DELETE requests.
+
+The terminal's `open` event carries the session UUID. `output` carries byte arrays and `exit`
+carries the exit code or `null` on closure. Use authenticated Fetch for both the stream and
+ordered input requests of up to 8192 bytes each. The server allows four sessions. Closing the
+stream or 30 minutes without input or resize releases the PTY.
+
 ## Host capabilities
 
 `GET /api/v1/check` returns `data.host` (`linux` or `android`) and a `data.capabilities` array.

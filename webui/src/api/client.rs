@@ -103,7 +103,7 @@ impl Client {
         &self.0
     }
 
-    async fn send(
+    pub(super) async fn send(
         &self,
         method: &str,
         path: &str,
@@ -143,7 +143,7 @@ impl Client {
         .await
     }
 
-    async fn json<T>(
+    pub(super) async fn json<T>(
         &self,
         method: &str,
         path: &str,

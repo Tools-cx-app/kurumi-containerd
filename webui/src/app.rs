@@ -217,7 +217,7 @@ const DESTINATIONS: [(Page, &str, Asset); 4] = [
 
 fn current(page: &Page) -> Page {
     match page {
-        Page::Detail(_) => Page::Containers,
+        Page::Detail(_) | Page::Config(_) | Page::Services(_) => Page::Containers,
         Page::Task(_) => Page::Tasks,
         Page::Logs(_) => Page::Logs(LogSource::Daemon),
         _ => page.clone(),
@@ -289,6 +289,9 @@ fn title(app: App, page: Page) {
         Page::Overview => tr("overview"),
         Page::Containers => tr("containers"),
         Page::Detail(name) => name.clone(),
+        Page::Config(None) => tr("create-config"),
+        Page::Config(Some(name)) => format!("{} · {name}", tr("config")),
+        Page::Services(name) => format!("{} · {name}", tr("services")),
         Page::Logs(_) => tr("logs"),
         Page::System => tr("system"),
         Page::Migration => tr("migration"),
@@ -301,8 +304,14 @@ fn title(app: App, page: Page) {
         .modifier(Modifier::new().fill_max_width().height(Dp(52.0)))
         .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
-            if matches!(page, Page::Detail(_) | Page::Task(_)) {
-                let parent = current(&page);
+            if matches!(
+                page,
+                Page::Detail(_) | Page::Task(_) | Page::Config(_) | Page::Services(_)
+            ) {
+                let parent = match &page {
+                    Page::Services(name) => Page::Detail(name.clone()),
+                    _ => current(&page),
+                };
                 icon_button()
                     .icon(filled::ARROW_BACK_SVG)
                     .accessibility_label(tr("back"))

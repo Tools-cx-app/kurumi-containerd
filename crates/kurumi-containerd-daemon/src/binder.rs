@@ -75,16 +75,19 @@ pub(crate) fn lookup() -> Result<Option<Connection>> {
 }
 
 impl Connection {
-    pub(crate) fn submit(self, wire: &WireRequestRef<'_>) -> Result<UnixStream> {
+    pub(crate) fn submit_with(
+        self,
+        wire: &WireRequestRef<'_>,
+        streams: [BorrowedFd<'_>; 3],
+    ) -> Result<UnixStream> {
         let mut payload = anonymous_memory_file("kurumi-request")?;
         wire.write(&mut payload)?;
         payload.rewind()?;
         let stdio = if wire.attach_stdio {
-            vec![
-                ParcelFileDescriptor::new(io::stdin().as_fd().try_clone_to_owned()?),
-                ParcelFileDescriptor::new(io::stdout().as_fd().try_clone_to_owned()?),
-                ParcelFileDescriptor::new(io::stderr().as_fd().try_clone_to_owned()?),
-            ]
+            streams
+                .into_iter()
+                .map(|fd| fd.try_clone_to_owned().map(ParcelFileDescriptor::new))
+                .collect::<io::Result<Vec<_>>>()?
         } else {
             Vec::new()
         };

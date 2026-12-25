@@ -9,7 +9,7 @@ use tessera_foundation::modifier::ModifierExt as _;
 use tessera_ui::{Dp, Modifier, tessera, use_context};
 
 use crate::{
-    api::{App, open},
+    api::{App, open, terminal},
     components::{card, display, indicator, label, pair, tr},
     state::{Container, LogSource, Metrics, Page, Usage, bytes},
 };
@@ -29,6 +29,7 @@ pub fn details(app: App, name: String, mobile: bool) {
     let list = lazy_column()
         .modifier(Modifier::new().fill_max_size())
         .item_spacing(Dp(12.0));
+    let target = name.clone();
     list.item(move || {
         let name = name.clone();
         let logs = LogSource::Container(name.clone());
@@ -43,6 +44,31 @@ pub fn details(app: App, name: String, mobile: bool) {
                     .on_click(move || open(app, Page::Logs(logs.clone())))
                     .child(|| tessera_components::md3::text::text(tr("logs")));
             });
+    });
+    list.item(move || {
+        let name = target.clone();
+        row().children(move || {
+            let config = name.clone();
+            button()
+                .text()
+                .on_click(move || open(app, Page::Config(Some(config.clone()))))
+                .child(|| tessera_components::md3::text::text(tr("config")));
+            if active {
+                let enabled = store.with(|s| s.writable(&name));
+                let services = name.clone();
+                button()
+                    .text()
+                    .enabled(enabled)
+                    .on_click(move || open(app, Page::Services(services.clone())))
+                    .child(|| tessera_components::md3::text::text(tr("services")));
+                let target = name.clone();
+                button()
+                    .tonal()
+                    .enabled(enabled)
+                    .on_click(move || terminal::open(app, target.clone()))
+                    .child(|| tessera_components::md3::text::text(tr("terminal")));
+            }
+        });
     });
     list.item(move || charts(store, mobile));
     list.item(move || {

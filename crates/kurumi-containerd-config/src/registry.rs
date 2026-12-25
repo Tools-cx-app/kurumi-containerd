@@ -25,6 +25,126 @@ pub struct ConfigEntry {
 }
 
 impl ConfigEntry {
+    /// Selects a registry location even before the first container is installed.
+    /// # Errors
+    /// Returns an error for an invalid home directory or container name.
+    pub fn in_home(home: &Path, name: String) -> Result<Self> {
+        ensure!(valid_name(&name), "invalid container name");
+        Ok(Self {
+            name,
+            path: path_from_home(Some(home.into()))?,
+        })
+    }
+
+    /// Reads the original entry, without expanding paths, defaults or environment files.
+    /// # Errors
+    /// Returns a registry read or parse error.
+    pub fn source(&self) -> Result<Option<serde_json::Value>> {
+        Ok(read_install_document(&self.path, true)?
+            .containers
+            .into_iter()
+            .find(|entry| entry["container"]["name"] == self.name))
+    }
+
+    /// Validates a single entry, allowing a rootfs awaiting installation.
+    /// # Errors
+    /// Returns a syntax, schema, path or configuration error.
+    pub fn validate_source(&self, source: &str) -> Result<()> {
+        let mut config: Config = serde_json::from_str(source)
+            .map_err(|error| ConfigError::Invalid(error.to_string()))?;
+        ensure!(
+            config.container.name == self.name,
+            "container.name must match the selected name"
+        );
+        // A fresh registry may not have its private directory yet. A sibling
+        // install target only needs that directory, which the first write creates.
+        let target = config
+            .container
+            .rootfs
+            .as_mut()
+            .or(config.container.rootfs_image.as_mut());
+        if let Some(target) = target {
+            ensure!(
+                target.file_name().is_some(),
+                "expected a rootfs directory or image path"
+            );
+            if target.file_name() == Some(target.as_os_str())
+                && let Some(parent) = self.path.parent()
+                && !parent.try_exists()?
+            {
+                *target = parent
+                    .parent()
+                    .context("missing registry parent")?
+                    .join(&*target);
+            }
+        }
+        config.resolve_paths(&self.path, true)?;
+        config.validate_inner(false)
+    }
+
+    /// Atomically creates, updates or removes one entry. Returns false when
+    /// another writer has changed it since the caller read the original value.
+    /// # Errors
+    /// Returns validation, locking or persistence errors.
+    pub fn edit(&self, previous: Option<&serde_json::Value>, source: Option<&str>) -> Result<bool> {
+        ensure!(valid_name(&self.name), "invalid container name");
+        ensure!(
+            previous.is_some() || source.is_some(),
+            "missing configuration"
+        );
+        let mut updated = if let Some(source) = source {
+            self.validate_source(source)
+                .map_err(|error| ConfigError::Invalid(error.to_string()))?;
+            Some(
+                serde_json::from_str::<serde_json::Value>(source)
+                    .map_err(|error| ConfigError::Invalid(error.to_string()))?,
+            )
+        } else {
+            None
+        };
+        let path = registry_for_write(&self.path)?;
+        let _lock = lock_document(&path)?;
+        let mut document = read_install_document(&path, true)?;
+        let index = document
+            .iter()
+            .position(|entry| entry["container"]["name"] == self.name);
+        if index.map(|i| &document[i]) != previous {
+            return Ok(false);
+        }
+        if let Some(entry) = &mut updated {
+            let uuid = &mut entry["container"]["uuid"];
+            if let Some(old) = previous
+                .map(|v| &v["container"]["uuid"])
+                .filter(|v| !v.is_null())
+            {
+                ensure!(
+                    uuid.is_null() || uuid == old,
+                    "container.uuid cannot change"
+                );
+                uuid.clone_from(old);
+            } else if uuid.is_null() {
+                *uuid = uuid::Uuid::new_v4().to_string().into();
+            }
+            ensure!(
+                !document
+                    .iter()
+                    .any(|other| other["container"]["name"] != self.name
+                        && other["container"]["uuid"] == *uuid),
+                "duplicate container.uuid"
+            );
+        }
+        match (index, updated) {
+            (None, Some(value)) => document.containers.push(value),
+            (Some(i), Some(value)) => document.containers[i] = value,
+            (Some(i), None) => {
+                document.containers.remove(i);
+            }
+            (None, None) => return Ok(false),
+        }
+        write_document(&path, &document)?;
+        Ok(true)
+    }
+
     /// Loads the entries under the running process's HOME.
     /// # Errors
     /// Returns an error for invalid HOME, JSON, names, or duplicate entries.

@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::{
     App, Error, Result,
-    containers::{entry, request, validate},
+    containers::{entry, request},
     data, events,
     files::Artifact,
     internal,
@@ -60,15 +60,12 @@ fn submit(
     operation: &'static str,
     work: impl FnOnce(&App, &str, &watch::Sender<Task>) -> Result<Option<Uuid>> + Send + 'static,
 ) -> Accepted {
-    validate(&container)?;
+    let lease = app.mutations.reserve(&container)?;
     let mut tasks = app.tasks.0.lock().map_err(internal)?;
     let mut running = 0;
     for receiver in &*tasks {
         let task = receiver.borrow();
         if task.status == "running" {
-            if task.container == container {
-                return Err(Error::CONFLICT);
-            }
             running += 1;
         }
     }
@@ -99,6 +96,7 @@ fn submit(
     let updates = sender.clone();
     let job = tokio::task::spawn_blocking(move || work(&source, &container, &updates));
     tokio::spawn(async move {
+        let _lease = lease;
         let result = job.await.map_err(internal).and_then(std::convert::identity);
         sender.send_modify(|task| {
             match result {

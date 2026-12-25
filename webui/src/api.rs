@@ -1,6 +1,9 @@
 mod client;
+pub mod config;
 pub mod files;
+pub mod services;
 mod sse;
+pub mod terminal;
 
 use futures_util::try_join;
 use serde::Deserialize;
@@ -32,6 +35,7 @@ pub struct Session {
     pub page: State<Option<Page>>,
     client: Option<Client>,
     subscription: Option<Task>,
+    terminal: Option<Task>,
     operations: Vec<Task>,
 }
 
@@ -42,6 +46,7 @@ impl ModelInit for Session {
             page: State::new(None),
             client: None,
             subscription: None,
+            terminal: None,
             operations: Vec::new(),
         }
     }
@@ -72,6 +77,7 @@ pub async fn sign_in(app: App, token: &str) {
 pub fn logout(app: App, notice: Option<&'static str>) {
     app.with_mut(|s| {
         s.client = None;
+        s.terminal = None;
         s.subscription = None;
         s.operations.clear();
         s.store.set(Store {
@@ -104,6 +110,7 @@ pub fn open(app: App, page: Page) {
             return;
         };
         // Dropping this task also drops its readers, retry timers and fetch controllers.
+        s.terminal = None;
         s.subscription = None;
         let store = s.store;
         store.with_mut(Store::open);
@@ -132,6 +139,8 @@ async fn load(client: &Client, store: State<Store>, page: Page) -> Result<()> {
         return Err(Error("offline"));
     }
     match page {
+        Page::Config(name) => config::load(client, store, name).await?,
+        Page::Services(name) => services::load(client, store, &name).await?,
         Page::Overview | Page::Containers | Page::Migration => {
             let list = client.get("containers").await?;
             store.with_mut(|s| s.containers = Some(list));

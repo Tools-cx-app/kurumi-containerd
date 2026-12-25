@@ -6,6 +6,48 @@ use serde_json::json;
 use super::*;
 
 #[test]
+fn editor_preserves_source_identity_and_rejects_stale_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = ConfigEntry::in_home(dir.path(), "one".into()).unwrap();
+    let source = json!({"runtime":{},"container":{"name":"one","rootfs":"one.rootfs"}});
+    entry.validate_source(&source.to_string()).unwrap();
+    assert!(!entry.path.exists());
+    assert!(entry.edit(None, Some(&source.to_string())).unwrap());
+    assert!(!entry.edit(None, Some(&source.to_string())).unwrap());
+    let original = entry.source().unwrap().unwrap();
+    let uuid = original["container"]["uuid"].as_str().unwrap();
+    let mut document = read_document(&entry.path).unwrap();
+    document.listen.token = Some("private".to_owned());
+    let peer = json!({"container":{"name":"other","unknown":true}});
+    document.containers.push(peer.clone());
+    write_document(&entry.path, &document).unwrap();
+    let rootfs = entry.path.parent().unwrap().join("one.rootfs");
+    fs::create_dir(&rootfs).unwrap();
+    let mut edited = source;
+    edited["container"]["resources"] = json!({"pids":0});
+    assert!(
+        entry
+            .edit(Some(&original), Some(&edited.to_string()))
+            .is_err()
+    );
+    edited["container"]["resources"]["pids"] = json!(32);
+    assert!(
+        entry
+            .edit(Some(&original), Some(&edited.to_string()))
+            .unwrap()
+    );
+    assert!(!entry.edit(Some(&original), None).unwrap());
+    let current = entry.source().unwrap().unwrap();
+    assert_eq!(current["container"]["uuid"], uuid);
+    assert_eq!(current["container"]["rootfs"], "one.rootfs");
+    assert!(entry.edit(Some(&current), None).unwrap());
+    assert!(rootfs.is_dir());
+    let remaining = read_document(&entry.path).unwrap();
+    assert_eq!(remaining.listen, document.listen);
+    assert_eq!(remaining.containers, vec![peer]);
+}
+
+#[test]
 fn selects_by_container_name_and_rejects_invalid_registries() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.json");

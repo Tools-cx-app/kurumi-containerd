@@ -8,6 +8,8 @@ pub enum Page {
     Overview,
     Containers,
     Detail(String),
+    Config(Option<String>),
+    Services(String),
     Logs(LogSource),
     Migration,
     Tasks,
@@ -150,6 +152,8 @@ pub struct Store {
     pub reconnecting: usize,
     pub containers: Option<Vec<Container>>,
     pub detail: Option<Container>,
+    pub editor: Option<crate::api::config::Editor>,
+    pub services: Option<crate::api::services::Services>,
     pub stats: Vec<Metrics>,
     pub cpu_history: VecDeque<Option<f64>>,
     pub memory_history: VecDeque<Option<f64>>,
@@ -171,6 +175,8 @@ impl Store {
         self.report = None;
         self.task = None;
         self.detail = None;
+        self.editor = None;
+        self.services = None;
         self.stats.clear();
         self.cpu_history.clear();
         self.memory_history.clear();
