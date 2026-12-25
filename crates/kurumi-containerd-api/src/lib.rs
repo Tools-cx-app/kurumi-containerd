@@ -280,7 +280,7 @@ fn router(app: App) -> Router {
     let router = Router::new()
         .nest("/api/v1", endpoints)
         .layer(DefaultBodyLimit::max(64 * 1024))
-        .layer(middleware::from_fn_with_state(app.clone(), guard))
+        .route_layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app);
     #[cfg(feature = "webui")]
     let router = router.merge(webui::routes());

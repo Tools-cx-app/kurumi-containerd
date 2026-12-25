@@ -16,9 +16,11 @@ available. Check the launching CLI for startup diagnostics.
 With the `webui` feature, open `http://127.0.0.1:8080/ui/` in a local WebGPU browser.
 The UI follows the API port. Sign in with the API token to manage containers, monitor resources,
 read logs, check host capabilities, transfer archives and track tasks. The page keeps the token
-in memory until sign-out or reload. The static files under `/ui/` are public.
+in memory until sign-out or reload. The login page and its static files load without an
+`Authorization` header. Builds without `webui` return `404` for `/ui/`.
 
-Every endpoint requires `Authorization: Bearer <token>`. The daemon's API creates
+Every `/api/v1` endpoint, including event streams, requires `Authorization: Bearer <token>`.
+The daemon's API creates
 `/var/kurumi/api.token` on Linux or `/dev/kurumi/api.token` on Android on first
 use with mode `0600`. Treat the token as root access. Use only trusted hosts,
 do not expose the port through a proxy, and install or import only trusted
