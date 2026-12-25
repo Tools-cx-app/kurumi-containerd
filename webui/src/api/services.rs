@@ -1,5 +1,8 @@
+use std::rc::Rc;
+
+use futures_util::try_join;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use tessera_ui::{State, spawn_local};
 
 use super::{
@@ -9,7 +12,7 @@ use super::{
 };
 use crate::{components::tr, state::Store};
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 pub struct Unit {
     pub unit: String,
     pub runtime_state: String,
@@ -17,11 +20,24 @@ pub struct Unit {
     pub description: Option<String>,
 }
 
+#[derive(Deserialize)]
+pub struct Summary {
+    pub runtime_state: Option<String>,
+    pub aggregate_health: Option<String>,
+    pub enabled_state: Option<String>,
+    pub main_pid: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct Status {
+    summary: Summary,
+}
+
 #[derive(Default)]
 pub struct Services {
-    pub units: Vec<Unit>,
+    pub units: Rc<Vec<Unit>>,
     pub selected: Option<String>,
-    pub status: Option<Value>,
+    pub summary: Option<Rc<Summary>>,
     pub message: String,
     pub busy: bool,
 }
@@ -65,7 +81,7 @@ async fn list(client: &Client, name: &str) -> Result<Services> {
     let mut services = Services::default();
     if result.status == 0 {
         let list: List = serde_json::from_str(&result.output)?;
-        services.units = list.units.unwrap_or_default();
+        services.units = Rc::new(list.units.unwrap_or_default());
     } else {
         services.message = result.message();
     }
@@ -88,19 +104,23 @@ async fn update(
     unit: &str,
     action: &str,
 ) -> Result<()> {
-    if action != "status" {
+    let status = command(client, name, "status", Some(unit));
+    let (units, reply) = if action == "status" {
+        (None, status.await?)
+    } else {
         let reply = command(client, name, action, Some(unit)).await?;
         store.with_mut(|s| s.services.as_mut().unwrap().message = reply.message());
-        let refreshed = list(client, name).await?;
-        store.with_mut(|s| s.services.as_mut().unwrap().units = refreshed.units);
-    }
-    let reply = command(client, name, "status", Some(unit)).await?;
+        let (refreshed, reply) = try_join!(list(client, name), status)?;
+        (Some(refreshed.units), reply)
+    };
+    let status = serde_json::from_str::<Status>(&reply.output);
     store.with_mut(|s| {
         let services = s.services.as_mut().unwrap();
-        if let Ok(status) = serde_json::from_str::<Value>(&reply.output)
-            && status["summary"].is_object()
-        {
-            services.status = Some(status);
+        if let Some(units) = units {
+            services.units = units;
+        }
+        if let Ok(status) = status {
+            services.summary = Some(Rc::new(status.summary));
         } else {
             services.message = reply.message();
         }
@@ -123,7 +143,7 @@ pub fn run(app: App, name: String, unit: String, action: &'static str) {
             s.notice = None;
             let services = s.services.as_mut().unwrap();
             services.busy = true;
-            services.status = None;
+            services.summary = None;
             services.message.clear();
             services.selected = Some(unit.clone());
         });

@@ -1,16 +1,14 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tessera_ui::{State, spawn_local};
+use tessera_components::md3::text_input::TextInputController;
+use tessera_ui::{Dp, State, spawn_local};
 
 use super::{
     App,
     client::{Client, Error, Result},
     open, report,
 };
-use crate::{
-    components::tr,
-    state::{Page, Store},
-};
+use crate::{components::tr, state::Page};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
@@ -22,10 +20,26 @@ pub enum Section {
     Json,
 }
 
+// Text fields own their displayed text. Keeping the draft in the model lets
+// each keystroke update just that field until validation or a section change.
+pub struct Draft {
+    pub value: Value,
+    pub json: State<TextInputController>,
+}
+
+pub(super) fn json_controller() -> TextInputController {
+    TextInputController::new(Dp(14.0), None)
+}
+
+impl Draft {
+    pub(super) fn clear(&mut self) {
+        self.value = Value::Null;
+        self.json.set(json_controller());
+    }
+}
+
 pub struct Editor {
     previous: Option<Value>,
-    pub value: Value,
-    pub source: String,
     pub section: Section,
     pub generation: usize,
     pub busy: bool,
@@ -43,15 +57,20 @@ impl Editor {
         self.error = None;
     }
 
-    pub fn switch(&mut self, section: Section) {
+    pub fn switch(&mut self, section: Section, draft: &mut Draft) {
         if self.section == section || self.busy {
             return;
         }
         if section == Section::Json {
-            self.source = serde_json::to_string_pretty(&self.value).unwrap_or_default();
+            let source = serde_json::to_string_pretty(&draft.value).unwrap_or_default();
+            draft.json.with_mut(|input| input.set_text(&source));
         } else if self.section == Section::Json {
-            match serde_json::from_str::<Value>(&self.source) {
-                Ok(value) if form_compatible(&value) => self.value = value,
+            let source = draft.json.with(TextInputController::text);
+            match serde_json::from_str::<Value>(&source) {
+                Ok(value) if form_compatible(&value) => {
+                    draft.value = value;
+                    draft.json.with_mut(|input| input.set_text(""));
+                }
                 Ok(_) => {
                     self.error = Some(tr("config-shape"));
                     return;
@@ -66,16 +85,18 @@ impl Editor {
         self.generation += 1;
     }
 
-    fn draft(&self) -> std::result::Result<(String, String), String> {
-        let source = if self.section == Section::Json {
-            self.source.clone()
+    fn name(&self, draft: &Draft, source: Option<&str>) -> std::result::Result<String, String> {
+        let parsed;
+        let value = if self.section == Section::Json && self.previous.is_none() {
+            parsed = serde_json::from_str::<Value>(source.unwrap_or_default())
+                .map_err(|e| e.to_string())?;
+            &parsed
         } else {
-            self.value.to_string()
+            &draft.value
         };
-        let parsed: Value = serde_json::from_str(&source).map_err(|e| e.to_string())?;
         let name = self
             .existing()
-            .or_else(|| parsed["container"]["name"].as_str())
+            .or_else(|| value["container"]["name"].as_str())
             .unwrap_or_default();
         if !(1..=128).contains(&name.len())
             || matches!(name, "." | "..")
@@ -85,7 +106,7 @@ impl Editor {
         {
             return Err(tr("invalid-name"));
         }
-        Ok((name.to_owned(), source))
+        Ok(name.to_owned())
     }
 }
 
@@ -109,7 +130,7 @@ fn form_compatible(value: &Value) -> bool {
         })
 }
 
-pub(super) async fn load(client: &Client, store: State<Store>, name: Option<String>) -> Result<()> {
+pub(super) async fn load(client: &Client, app: App, name: Option<String>) -> Result<()> {
     let previous: Option<Value> = match name {
         Some(name) => Some(client.get(&format!("configs/{name}")).await?),
         None => None,
@@ -119,18 +140,19 @@ pub(super) async fn load(client: &Client, store: State<Store>, name: Option<Stri
         .unwrap_or_else(|| json!({"runtime":{}, "container":{"name":""}}));
     let mut editor = Editor {
         previous,
-        value,
-        source: String::new(),
         section: Section::General,
         generation: 0,
         busy: false,
         valid: false,
         error: None,
     };
-    if !form_compatible(&editor.value) {
-        editor.switch(Section::Json);
-    }
-    store.with_mut(|s| s.editor = Some(editor));
+    app.with_mut(|s| {
+        s.draft.value = value;
+        if !form_compatible(&s.draft.value) {
+            editor.switch(Section::Json, &mut s.draft);
+        }
+        s.store.with_mut(|s| s.editor = Some(editor));
+    });
     Ok(())
 }
 
@@ -147,28 +169,45 @@ struct Validation {
     error: Option<String>,
 }
 
+#[derive(Serialize)]
+struct Request<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous: Option<&'a Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<&'a str>,
+}
+
 impl Editor {
     fn request(
         &self,
         action: Action,
-    ) -> std::result::Result<(&'static str, String, Value), String> {
-        if action == Action::Delete {
-            let name = self.existing().ok_or_else(|| tr("missing"))?;
-            return Ok((
-                "DELETE",
-                format!("configs/{name}"),
-                json!({"previous":self.previous}),
-            ));
-        }
-        let (name, source) = self.draft()?;
-        let path = format!("configs/{name}");
-        if action == Action::Validate {
-            Ok(("POST", format!("{path}/validate"), json!({"source":source})))
-        } else if let Some(previous) = &self.previous {
-            Ok(("PUT", path, json!({"previous":previous,"source":source})))
-        } else {
-            Ok(("POST", path, json!({"source":source})))
-        }
+        draft: &Draft,
+    ) -> std::result::Result<(&'static str, String, String), String> {
+        let source = match (action, self.section) {
+            (Action::Delete, _) => None,
+            (_, Section::Json) => Some(draft.json.with(TextInputController::text)),
+            _ => Some(draft.value.to_string()),
+        };
+        let source = source.as_deref();
+        let name = self.name(draft, source)?;
+        let mut path = format!("configs/{name}");
+        let method = match action {
+            Action::Delete if self.previous.is_none() => return Err(tr("missing")),
+            Action::Delete => "DELETE",
+            Action::Validate => {
+                path.push_str("/validate");
+                "POST"
+            }
+            Action::Save if self.previous.is_some() => "PUT",
+            Action::Save => "POST",
+        };
+        let previous = self
+            .previous
+            .as_ref()
+            .filter(|_| action != Action::Validate);
+        let body =
+            serde_json::to_string(&Request { source, previous }).map_err(|e| e.to_string())?;
+        Ok((method, path, body))
     }
 }
 
@@ -185,7 +224,7 @@ pub fn submit(app: App, action: Action) {
             }
             s.notice = None;
             editor.changed();
-            match editor.request(action) {
+            match editor.request(action, &session.draft) {
                 Ok(request) => {
                     editor.busy = true;
                     Some(request)

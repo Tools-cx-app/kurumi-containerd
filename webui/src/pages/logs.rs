@@ -63,8 +63,6 @@ fn source_tabs(app: App, source: LogSource) {
 
 #[tessera]
 pub fn logs(app: App, source: LogSource) {
-    let store = app.with(|s| s.store);
-    let controller = remember(LazyListController::new);
     let follow = remember(|| true);
     row()
         .modifier(Modifier::new().fill_max_width())
@@ -82,19 +80,25 @@ pub fn logs(app: App, source: LogSource) {
                 .on_click(move || follow.set(!follow.get()));
         });
     gap(10.0);
-    let (count, last) = store.with(|s| (s.logs.len(), s.logs.back().map(|line| line.id.clone())));
+    rows(app, follow.get());
+}
+
+#[tessera]
+fn rows(app: App, following: bool) {
+    let controller = remember(LazyListController::new);
+    let logs = app.with(|s| s.logs);
+    let (count, last) = logs.with(|s| (s.lines.len(), s.lines.back().map(|line| line.id.clone())));
     if count == 0 {
-        if store.with(|s| s.notice.is_none()) {
+        if app.with(|s| s.store).with(|s| s.notice.is_none()) {
             label(tr("no-logs"));
         }
         return;
     }
-    let following = follow.get();
-    launch((last, following), async move {
-        if following {
+    if following {
+        launch(last, async move {
             controller.with_mut(|list| list.scroll_to_item(count - 1, Dp(0.0)));
-        }
-    });
+        });
+    }
     let colors = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     lazy_column()
         .controller(controller)
@@ -111,10 +115,10 @@ pub fn logs(app: App, source: LogSource) {
         .estimated_item_size(Dp(22.0))
         .items_with_key(
             count,
-            move |i| store.with(|s| s.logs.get(i).map(|line| line.id.clone())),
+            move |i| logs.with(|s| s.lines.get(i).map(|line| line.id.clone())),
             move |i| {
                 if let Some(message) =
-                    store.with(|s| s.logs.get(i).map(|line| line.message.clone()))
+                    logs.with(|s| s.lines.get(i).map(|line| line.message.clone()))
                 {
                     text(message).style(TextStyle {
                         font_family: Some("Fira Mono"),

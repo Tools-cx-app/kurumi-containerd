@@ -24,7 +24,7 @@ pub fn details(app: App, name: String, mobile: bool) {
         }
         return;
     };
-    let metrics = store.with(|s| s.stats.first().cloned());
+    let stats = app.with(|s| s.stats);
     let active = info.active;
     let list = lazy_column()
         .modifier(Modifier::new().fill_max_size())
@@ -70,11 +70,12 @@ pub fn details(app: App, name: String, mobile: bool) {
             }
         });
     });
-    list.item(move || charts(store, mobile));
+    list.item(move || charts(stats, mobile));
     list.item(move || {
+        let metrics = stats.with(|s| s.get(&info.name).cloned());
         let panel = properties(info.clone());
-        if let Some(metrics) = &metrics {
-            panel.metrics(metrics.clone());
+        if let Some(metrics) = metrics {
+            panel.metrics(metrics);
         }
     });
 }

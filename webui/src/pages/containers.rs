@@ -22,7 +22,7 @@ use crate::{
     api::{self, App, open},
     components::{card, gap, heading, indicator, label, style, tr},
     res::I18N,
-    state::{Action, Container, Page, bytes, percent},
+    state::{Action, Container, Page, bytes, matches_search, percent},
 };
 use super::dashboard;
 
@@ -48,7 +48,7 @@ pub fn list(app: App, mobile: bool, overview: bool) {
                     .accessibility_label(tr("search"))
                     .leading_icon(|| icon().painter(filled::SEARCH_SVG))
                     .on_change(move |value| {
-                        query.set(value.to_ascii_lowercase());
+                        query.set_if_changed(value.to_ascii_lowercase());
                         value
                     });
                 gap(8.0);
@@ -69,79 +69,96 @@ pub fn list(app: App, mobile: bool, overview: bool) {
             });
         gap(10.0);
     }
-    let Some(items) = store.with(|s| s.containers.clone()) else {
+    let search = query.get();
+    let status = FILTERS[filter.get()].1;
+    let Some((count, active, rows)) = store.with(|s| {
+        let items = s.containers.as_ref()?;
+        let mut active = 0;
+        let mut rows = Vec::with_capacity(items.len());
+        for (i, item) in items.iter().enumerate() {
+            active += usize::from(item.active);
+            if status.is_none_or(|status| item.active == status)
+                && matches_search(&item.name, &search)
+            {
+                rows.push(i);
+            }
+        }
+        Some((items.len(), active, rows))
+    }) else {
         if store.with(|s| s.notice.is_none()) {
             label(tr("loading"));
         }
         return;
     };
-    let count = items.len();
-    let active = items.iter().filter(|item| item.active).count();
-    let search = query.get();
-    let status = FILTERS[filter.get()].1;
     let list = lazy_column()
         .modifier(Modifier::new().fill_max_width().weight(1.0))
         .item_spacing(Dp(12.0));
     if overview {
+        let stats = app.with(|s| s.stats);
         list.item(move || dashboard::totals(count, active))
-            .item(move || dashboard::charts(store, mobile))
+            .item(move || dashboard::charts(stats, mobile))
             .item(|| heading("containers"));
     }
-    let mut empty = true;
-    for item in items {
-        if status.is_some_and(|status| item.active != status)
-            || !item.name.to_ascii_lowercase().contains(&search)
-        {
-            continue;
-        }
-        empty = false;
-        list.item_with_key(item.name.clone(), move || {
-            entry(app, item.clone(), mobile, overview)
-        });
-    }
-    if empty {
+    if rows.is_empty() {
         list.item(move || label(tr(if count == 0 { "empty" } else { "no-match" })));
     }
+    list.items_from_iter_with_key(
+        rows,
+        move |_, &i| store.with(|s| Some(s.containers.as_ref()?.get(i)?.name.clone())),
+        move |_, &i| {
+            if let Some(item) = store.with(|s| s.containers.as_ref()?.get(i).cloned()) {
+                entry(app, item, mobile, overview);
+            }
+        },
+    );
+}
+
+#[tessera]
+fn resources(app: App, name: String, active: bool) {
+    let usage = if active {
+        app.with(|s| s.stats).with(|stats| {
+            stats
+                .get(&name)
+                .filter(|m| m.active)
+                .map(|m| (m.cpu.usage_percent, m.memory.usage_bytes))
+        })
+    } else {
+        None
+    };
+    let (cpu, memory) = usage.unwrap_or_default();
+    label(format!(
+        "CPU {}     {} {}",
+        percent(cpu),
+        tr("memory"),
+        bytes(memory)
+    ));
 }
 
 #[tessera]
 fn entry(app: App, item: Container, mobile: bool, overview: bool) {
-    let store = app.with(|s| s.store);
-    let metrics = store.with(|s| {
-        s.stats
-            .iter()
-            .find(|m| m.name == item.name && m.active && item.active)
-            .cloned()
-    });
-    let resources = if overview {
-        let cpu = percent(metrics.as_ref().and_then(|m| m.cpu.usage_percent));
-        let memory = bytes(metrics.and_then(|m| m.memory.usage_bytes));
-        format!("CPU {cpu}     {} {memory}", tr("memory"))
-    } else {
-        format!("PID {}", crate::components::display(item.pid))
-    };
     column()
         .modifier(card(
             use_context::<MaterialTheme>().unwrap().get().color_scheme,
         ))
         .children(move || {
             let name = item.name.clone();
-            let summary = resources.clone();
+            let pid = item.pid;
             let active = item.active;
             row()
                 .modifier(Modifier::new().fill_max_width())
                 .cross_axis_alignment(CrossAxisAlignment::Center)
                 .children(move || {
                     let title = name.clone();
-                    let summary = summary.clone();
                     column()
                         .modifier(Modifier::new().weight(1.0))
                         .children(move || {
                             text(title.clone())
                                 .style(style(17.0, 600))
                                 .single_line(true);
-                            if !mobile {
-                                label(summary.clone());
+                            if !mobile && overview {
+                                resources(app, title.clone(), active);
+                            } else if !mobile {
+                                label(format!("PID {}", crate::components::display(pid)));
                             }
                         });
                     indicator(tr(if active { "running" } else { "stopped" }), active);
@@ -158,7 +175,11 @@ fn entry(app: App, item: Container, mobile: bool, overview: bool) {
                     }
                 });
             if mobile {
-                label(resources.clone());
+                if overview {
+                    resources(app, item.name.clone(), active);
+                } else {
+                    label(format!("PID {}", crate::components::display(pid)));
+                }
                 gap(6.0);
                 row().children({
                     let name = item.name.clone();

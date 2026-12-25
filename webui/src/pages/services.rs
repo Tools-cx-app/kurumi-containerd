@@ -13,6 +13,7 @@ use tessera_ui::{Dp, Modifier, remember, tessera, use_context};
 use crate::{
     api::{App, services::run},
     components::{card, gap, indicator, label, pair, style, tr},
+    state::matches_search,
 };
 
 #[tessera]
@@ -46,7 +47,7 @@ pub fn services(app: App, name: String) {
                 .accessibility_label(tr("unit"))
                 .modifier(Modifier::new().weight(1.0))
                 .on_change(move |value| {
-                    query.set(value.trim().to_owned());
+                    query.set_if_changed(value.trim().to_owned());
                     value
                 });
             let name = target.clone();
@@ -73,29 +74,34 @@ pub fn services(app: App, name: String) {
     if units.is_empty() {
         list.item(|| label(tr("no-services")));
     }
-    let filter = query.get().to_ascii_lowercase();
-    for unit in units
-        .into_iter()
-        .filter(|unit| unit.unit.to_ascii_lowercase().contains(&filter))
-    {
-        let name = name.clone();
-        list.item_with_key(unit.unit.clone(), move || {
+    let filter = query.get();
+    let rows = units
+        .iter()
+        .enumerate()
+        .filter_map(|(i, unit)| matches_search(&unit.unit, &filter).then_some(i))
+        .collect::<Vec<_>>();
+    let keys = units.clone();
+    list.items_from_iter_with_key(
+        rows,
+        move |_, &i| keys[i].unit.clone(),
+        move |_, &i| {
             let name = name.clone();
-            let unit = unit.clone();
+            let units = units.clone();
             column()
                 .modifier(card(
                     use_context::<MaterialTheme>().unwrap().get().color_scheme,
                 ))
                 .children(move || {
-                    let unit = unit.clone();
+                    let units = units.clone();
                     let name = name.clone();
-                    if let Some(description) = &unit.description {
+                    if let Some(description) = &units[i].description {
                         label(description.clone());
                     }
                     row()
                         .modifier(Modifier::new().fill_max_width())
                         .cross_axis_alignment(CrossAxisAlignment::Center)
                         .children(move || {
+                            let unit = &units[i];
                             let title = unit.unit.clone();
                             let target = title.clone();
                             let name = name.clone();
@@ -111,20 +117,14 @@ pub fn services(app: App, name: String) {
                             );
                         });
                 });
-        });
-    }
+        },
+    );
 }
 
 #[tessera]
 fn panel(app: App, name: String, unit: String, enabled: bool) {
     let store = app.with(|s| s.store);
-    let summary = store.with(|s| {
-        s.services
-            .as_ref()?
-            .status
-            .as_ref()
-            .map(|status| status["summary"].clone())
-    });
+    let summary = store.with(|s| s.services.as_ref()?.summary.clone());
     column()
         .modifier(card(
             use_context::<MaterialTheme>().unwrap().get().color_scheme,
@@ -132,11 +132,11 @@ fn panel(app: App, name: String, unit: String, enabled: bool) {
         .children(move || {
             text(unit.clone()).style(style(17.0, 600)).single_line(true);
             if let Some(summary) = &summary {
-                let state = summary["runtime_state"].as_str().unwrap_or("—");
-                let health = summary["aggregate_health"].as_str().unwrap_or("—");
-                let startup = summary["enabled_state"].as_str().unwrap_or("—");
+                let state = summary.runtime_state.as_deref().unwrap_or("—");
+                let health = summary.aggregate_health.as_deref().unwrap_or("—");
+                let startup = summary.enabled_state.as_deref().unwrap_or("—");
                 label(format!("{state} · {health} · {startup}"));
-                if let Some(pid) = summary["main_pid"].as_u64() {
+                if let Some(pid) = summary.main_pid {
                     pair("PID".to_owned(), pid.to_string());
                 }
             }

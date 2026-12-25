@@ -30,10 +30,10 @@ try {
         throw new Error(zh ? "请使用支持 WebGPU 的浏览器打开本机地址。" :
             "Open the loopback address in a browser with WebGPU enabled.");
     }
-    const files = await import("./files.js");
-    const terminal = await import("./terminal.js");
+    const [files, terminal, { default: init }] = await Promise.all([
+        import("./files.js"), import("./terminal.js"), import("./pkg-web/kurumi_webui.js"),
+    ]);
     window.kurumi = { displayChanged, language, ...files, ...terminal };
-    const { default: init } = await import("./pkg-web/kurumi_webui.js");
     window.addEventListener("error", event => {
         if (event.error instanceof WebAssembly.RuntimeError) failed(event.error);
     });

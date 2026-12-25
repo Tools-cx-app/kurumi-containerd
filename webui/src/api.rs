@@ -5,11 +5,13 @@ pub mod services;
 mod sse;
 pub mod terminal;
 
+use std::rc::Rc;
+
 use futures_util::try_join;
 use serde::Deserialize;
 use tessera_ui::{Model, ModelInit, State, Task, spawn_local};
 
-use crate::state::{Action, Container, Line, Page, Store, Task as ArchiveTask};
+use crate::state::{Action, Container, Logs, Page, Statistics, Store, Task as ArchiveTask};
 use client::{Client, Error, Result};
 use sse::{Feed, watch};
 
@@ -33,6 +35,10 @@ struct Status {
 pub struct Session {
     pub store: State<Store>,
     pub page: State<Option<Page>>,
+    pub stats: State<Statistics>,
+    pub logs: State<Logs>,
+    pub task: State<Option<ArchiveTask>>,
+    pub draft: config::Draft,
     client: Option<Client>,
     subscription: Option<Task>,
     terminal: Option<Task>,
@@ -44,6 +50,13 @@ impl ModelInit for Session {
         Self {
             store: State::new(Store::default()),
             page: State::new(None),
+            stats: State::new(Statistics::default()),
+            logs: State::new(Logs::default()),
+            task: State::new(None),
+            draft: config::Draft {
+                value: serde_json::Value::Null,
+                json: State::new(config::json_controller()),
+            },
             client: None,
             subscription: None,
             terminal: None,
@@ -54,22 +67,35 @@ impl ModelInit for Session {
 
 pub type App = Model<Session>;
 
+impl Session {
+    fn leave_page(&mut self) {
+        self.terminal = None;
+        // Drop the stream and pending fetches before clearing their data.
+        self.subscription = None;
+        match self.page.get() {
+            Some(Page::Overview | Page::Detail(_)) => self.stats.set(Statistics::default()),
+            Some(Page::Logs(_)) => self.logs.set(Logs::default()),
+            Some(Page::Task(_)) => self.task.set(None),
+            Some(Page::Config(_)) => self.draft.clear(),
+            _ => (),
+        }
+    }
+}
+
 pub async fn sign_in(app: App, token: &str) {
     let store = app.with(|s| s.store);
     let client = Client::new(token.trim());
-    let result = async {
-        if client.get::<Health>("health").await?.status != "ok" {
-            return Err(Error("invalid"));
-        }
-        client.get::<Version>("version").await
-    }
-    .await;
+    let result = try_join!(
+        client.get::<Health>("health"),
+        client.get::<Version>("version")
+    );
     match result {
-        Ok(version) => {
+        Ok((health, version)) if health.status == "ok" => {
             app.with_mut(|s| s.client = Some(client));
             store.with_mut(|s| s.version = version.version);
             open(app, Page::Overview);
         }
+        Ok(_) => store.with_mut(|s| s.notice = Some("invalid")),
         Err(error) => store.with_mut(|s| s.notice = Some(error.0)),
     }
 }
@@ -77,8 +103,7 @@ pub async fn sign_in(app: App, token: &str) {
 pub fn logout(app: App, notice: Option<&'static str>) {
     app.with_mut(|s| {
         s.client = None;
-        s.terminal = None;
-        s.subscription = None;
+        s.leave_page();
         s.operations.clear();
         s.store.set(Store {
             notice,
@@ -109,14 +134,12 @@ pub fn open(app: App, page: Page) {
         let Some(client) = s.client.clone() else {
             return;
         };
-        // Dropping this task also drops its readers, retry timers and fetch controllers.
-        s.terminal = None;
-        s.subscription = None;
+        s.leave_page();
         let store = s.store;
         store.with_mut(Store::open);
-        s.page.set(Some(page.clone()));
+        s.page.set_if_changed(Some(page.clone()));
         s.subscription = Some(spawn_local(async move {
-            if let Err(error) = load(&client, store, page).await {
+            if let Err(error) = load(&client, app, page).await {
                 store.with_mut(|s| s.reconnecting = 0);
                 report(app, error);
             }
@@ -124,81 +147,86 @@ pub fn open(app: App, page: Page) {
     });
 }
 
-async fn load(client: &Client, store: State<Store>, page: Page) -> Result<()> {
+async fn daemon_status(client: &Client, store: State<Store>, allow_offline: bool) -> Result<bool> {
     let status: Status = client.get("daemon/status").await?;
-    store.with_mut(|s| {
-        s.available = status.available;
-        s.read_only = status.read_only;
-    });
-    if !status.available
-        && !matches!(
-            page,
-            Page::Logs(_) | Page::Tasks | Page::Task(_) | Page::System
-        )
-    {
+    if store.with(|s| s.available != status.available || s.read_only != status.read_only) {
+        store.with_mut(|s| {
+            s.available = status.available;
+            s.read_only = status.read_only;
+        });
+    }
+    if !status.available && !allow_offline {
         return Err(Error("offline"));
     }
+    Ok(status.available)
+}
+
+async fn load(client: &Client, app: App, page: Page) -> Result<()> {
+    let (store, stats, logs, task) = app.with(|s| (s.store, s.stats, s.logs, s.task));
+    let allow_offline = matches!(
+        page,
+        Page::Logs(_) | Page::Tasks | Page::Task(_) | Page::System
+    );
+    let status = daemon_status(client, store, allow_offline);
     match page {
-        Page::Config(name) => config::load(client, store, name).await?,
-        Page::Services(name) => services::load(client, store, &name).await?,
+        Page::Config(name) => {
+            status.await?;
+            config::load(client, app, name).await?;
+        }
+        Page::Services(name) => {
+            status.await?;
+            services::load(client, store, &name).await?;
+        }
         Page::Overview | Page::Containers | Page::Migration => {
-            let list = client.get("containers").await?;
+            let (_, list) = try_join!(status, client.get("containers"))?;
             store.with_mut(|s| s.containers = Some(list));
             let events = watch(client, store, Feed::Events, "events");
             if page == Page::Overview {
                 // The stats stream starts with the same snapshot as GET /stats.
-                try_join!(events, watch(client, store, Feed::Stats, "stats/stream"))?;
+                try_join!(
+                    events,
+                    watch(client, store, Feed::Stats(stats), "stats/stream")
+                )?;
             } else {
                 events.await?;
             }
         }
         Page::Detail(name) => {
             let path = format!("containers/{name}");
-            let info = client.get(&path).await?;
+            let (_, info) = try_join!(status, client.get(&path))?;
             store.with_mut(|s| s.detail = Some(info));
-            let stats = format!("{path}/stats/stream");
+            let stream = format!("{path}/stats/stream");
             try_join!(
-                watch(client, store, Feed::Detail, &stats),
+                watch(client, store, Feed::Detail(stats), &stream),
                 watch(client, store, Feed::Identity(name), "events")
             )?;
         }
         Page::Logs(source) => {
-            let path = source.path();
-            let lines: Vec<Line> = client.get(&format!("{path}?tail=200")).await?;
-            store.with_mut(|s| s.logs = lines.into());
-            watch(
-                client,
-                store,
-                Feed::Logs,
-                &format!("{path}/stream?tail=200"),
-            )
-            .await?;
+            let path = format!("{}/stream?tail=200", source.path());
+            try_join!(status, watch(client, store, Feed::Logs(logs), &path))?;
         }
         Page::Tasks => {
-            let tasks = client.get("tasks").await?;
-            store.with_mut(|s| s.tasks = Some(tasks));
+            let (_, tasks) = try_join!(status, client.get("tasks"))?;
+            store.with_mut(|s| s.tasks = Some(Rc::new(tasks)));
         }
         Page::Task(id) => {
-            let path = format!("tasks/{id}");
-            let task: ArchiveTask = match client.get(&path).await {
+            // The first SSE event also carries the final state of a finished task.
+            let path = format!("tasks/{id}/stream");
+            match try_join!(status, watch(client, store, Feed::Task(task), &path)) {
                 Err(Error("missing")) => {
                     let tasks = client.get("tasks").await?;
-                    store.with_mut(|s| s.tasks = Some(tasks));
+                    store.with_mut(|s| s.tasks = Some(Rc::new(tasks)));
                     return Err(Error("task-missing"));
                 }
                 other => other?,
             };
-            let running = task.status == "running";
-            store.with_mut(|s| s.task = Some(task));
-            if running {
-                watch(client, store, Feed::Task, &format!("{path}/stream")).await?;
+        }
+        Page::System => {
+            if status.await? {
+                let report = client.get("check").await?;
+                store.with_mut(|s| s.report = Some(Rc::new(report)));
             }
         }
-        Page::System if status.available => {
-            let report = client.get("check").await?;
-            store.with_mut(|s| s.report = Some(report));
-        }
-        Page::System => {}
     }
     Ok(())
 }

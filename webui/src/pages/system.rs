@@ -37,9 +37,10 @@ pub fn system(app: App) {
     });
     if let Some(report) = report {
         list.item(|| heading("capabilities"));
+        let host = report.host.clone();
+        let available = report.required_namespaces_available;
         list.item(move || {
-            let host = report.host.clone();
-            let available = report.required_namespaces_available;
+            let host = host.clone();
             column()
                 .modifier(card(
                     use_context::<MaterialTheme>().unwrap().get().color_scheme,
@@ -49,21 +50,25 @@ pub fn system(app: App) {
                     pair(tr("namespaces"), availability(available));
                 });
         });
-        for item in report.capabilities {
-            list.item_with_key(item.name.clone(), move || {
-                let item = item.clone();
+        let keys = report.clone();
+        list.items_with_key(
+            report.capabilities.len(),
+            move |i| keys.capabilities[i].name.clone(),
+            move |i| {
+                let report = report.clone();
                 column()
                     .modifier(card(
                         use_context::<MaterialTheme>().unwrap().get().color_scheme,
                     ))
                     .children(move || {
+                        let item = &report.capabilities[i];
                         indicator(
                             format!("{} · {}", item.name, availability(item.available)),
                             item.available,
                         );
                         label(item.detail.clone());
                     });
-            });
-        }
+            },
+        );
     }
 }

@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    rc::Rc,
+};
 
 use serde::Deserialize;
 
@@ -126,10 +129,26 @@ pub struct Change {
     pub state: Option<Running>,
 }
 
-#[derive(Deserialize)]
 pub struct Line {
-    pub id: String,
+    pub id: Rc<str>,
     pub message: String,
+}
+
+#[derive(Default)]
+pub struct Logs {
+    pub lines: VecDeque<Line>,
+}
+
+impl Logs {
+    pub fn append(&mut self, line: Line) {
+        if self.lines.back().is_some_and(|last| last.id == line.id) {
+            return;
+        }
+        if self.lines.len() == 1000 {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(line);
+    }
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
@@ -154,13 +173,8 @@ pub struct Store {
     pub detail: Option<Container>,
     pub editor: Option<crate::api::config::Editor>,
     pub services: Option<crate::api::services::Services>,
-    pub stats: Vec<Metrics>,
-    pub cpu_history: VecDeque<Option<f64>>,
-    pub memory_history: VecDeque<Option<f64>>,
-    pub logs: VecDeque<Line>,
-    pub report: Option<Report>,
-    pub tasks: Option<Vec<Task>>,
-    pub task: Option<Task>,
+    pub report: Option<Rc<Report>>,
+    pub tasks: Option<Rc<Vec<Task>>>,
     pub removed: Vec<String>,
     pub transferring: bool,
     pub busy: Vec<String>,
@@ -171,15 +185,10 @@ impl Store {
     pub fn open(&mut self) {
         self.notice = None;
         self.reconnecting = 0;
-        self.logs.clear();
         self.report = None;
-        self.task = None;
         self.detail = None;
         self.editor = None;
         self.services = None;
-        self.stats.clear();
-        self.cpu_history.clear();
-        self.memory_history.clear();
     }
 
     pub fn writable(&self, name: &str) -> bool {
@@ -205,8 +214,39 @@ impl Store {
             item.set_running(change.state.as_ref());
         }
     }
+}
 
-    pub fn sample(&mut self, items: Vec<Metrics>) {
+#[derive(PartialEq)]
+pub struct Statistics {
+    items: Vec<Metrics>,
+    pub cpu_history: History,
+    pub memory_history: History,
+}
+
+pub type History = [Option<f64>; 40];
+
+impl Default for Statistics {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            cpu_history: [None; 40],
+            memory_history: [None; 40],
+        }
+    }
+}
+
+impl Statistics {
+    pub fn get(&self, name: &str) -> Option<&Metrics> {
+        let index = self
+            .items
+            .binary_search_by(|item| item.name.as_str().cmp(name))
+            .ok()?;
+        self.items.get(index)
+    }
+
+    pub fn sample(&self, mut items: Vec<Metrics>) -> Self {
+        // Already ordered in current API snapshots. Index once for all visible rows.
+        items.sort_unstable_by(|left, right| left.name.cmp(&right.name));
         let active = items.iter().filter(|item| item.active);
         // An incomplete sample must not look like a fall in aggregate usage.
         let cpu = active
@@ -218,24 +258,25 @@ impl Store {
             .map(|item| item.memory.usage_bytes.map(|v| v as f64))
             .reduce(sum)
             .flatten();
-        self.cpu_history.push_back(cpu);
-        self.memory_history.push_back(memory);
-        if self.cpu_history.len() > 40 {
-            self.cpu_history.pop_front();
-            self.memory_history.pop_front();
+        let advance = |mut history: History, value| {
+            history.rotate_left(1);
+            history[history.len() - 1] = value;
+            history
+        };
+        Self {
+            items,
+            cpu_history: advance(self.cpu_history, cpu),
+            memory_history: advance(self.memory_history, memory),
         }
-        self.stats = items;
     }
+}
 
-    pub fn append(&mut self, line: Line) {
-        if self.logs.back().is_some_and(|last| last.id == line.id) {
-            return;
-        }
-        self.logs.push_back(line);
-        if self.logs.len() > 1000 {
-            self.logs.pop_front();
-        }
-    }
+pub fn matches_search(name: &str, query: &str) -> bool {
+    query.is_empty()
+        || name
+            .as_bytes()
+            .windows(query.len())
+            .any(|part| part.eq_ignore_ascii_case(query.as_bytes()))
 }
 
 impl Container {

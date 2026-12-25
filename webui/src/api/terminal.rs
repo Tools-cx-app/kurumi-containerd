@@ -1,13 +1,10 @@
-use eventsource_stream::Eventsource as _;
 use futures_util::{
     StreamExt as _,
     future::{Either, select},
 };
 use js_sys::Uint8Array;
-use serde_json::Value;
 use tessera_ui::spawn_local;
 use wasm_bindgen::prelude::*;
-use wasm_streams::ReadableStream;
 use web_sys::{AbortController, AbortSignal};
 
 use super::{
@@ -52,24 +49,16 @@ async fn input(client: &Client, terminal: &Terminal, path: &str) -> Result<()> {
             .await
             .as_string()
             .ok_or(Error("invalid"))?;
-        let _: bool = client.post(path, &serde_json::from_str(&message)?).await?;
+        let _: bool = client.json("POST", path, Some(&message)).await?;
     }
 }
 
 async fn connect(client: &Client, name: &str, terminal: &Terminal) -> Result<()> {
     let path = format!("containers/{name}/terminal");
-    let size: Value = serde_json::from_str(&terminal.size())?;
+    let size = terminal.size();
     let (_request, response) = client.send("POST", &path, None, Some(&size)).await?;
-    let body = response.body().ok_or(Error("invalid"))?;
-    let mut events = ReadableStream::from_raw(body)
-        .into_stream()
-        .map(|chunk| chunk.map(|value| Uint8Array::new(&value).to_vec()))
-        .eventsource();
-    let open = events
-        .next()
-        .await
-        .ok_or(Error("network"))?
-        .map_err(|_| Error("network"))?;
+    let mut events = super::sse::events(response)?;
+    let open = events.next().await.ok_or(Error("network"))??;
     if open.event != "open" {
         return Err(Error("failed"));
     }
@@ -77,11 +66,11 @@ async fn connect(client: &Client, name: &str, terminal: &Terminal) -> Result<()>
     let path = format!("terminals/{id}");
     let output = async {
         while let Some(event) = events.next().await {
-            let event = event.map_err(|_| Error("network"))?;
+            let event = event?;
             match event.event.as_str() {
                 "output" => {
-                    let bytes: Vec<u8> = serde_json::from_str(&event.data)?;
-                    terminal.output(Uint8Array::from(bytes.as_slice())).await;
+                    let bytes = js_sys::JSON::parse(&event.data)?;
+                    terminal.output(Uint8Array::new(&bytes)).await;
                 }
                 "exit" => {
                     let code: Option<i32> = serde_json::from_str(&event.data)?;

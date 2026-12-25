@@ -108,7 +108,7 @@ impl Client {
         method: &str,
         path: &str,
         cursor: Option<&str>,
-        input: Option<&serde_json::Value>,
+        input: Option<&str>,
     ) -> Result<(Request, Response)> {
         let request = Request(AbortController::new()?);
         let headers = Headers::new()?;
@@ -119,7 +119,7 @@ impl Client {
         let options = RequestInit::new();
         if let Some(value) = input {
             headers.set("Content-Type", "application/json")?;
-            options.set_body(&JsValue::from_str(&value.to_string()));
+            options.set_body(&JsValue::from_str(value));
         }
         options.set_headers_headers(&headers);
         options.set_method(method);
@@ -143,12 +143,7 @@ impl Client {
         .await
     }
 
-    pub(super) async fn json<T>(
-        &self,
-        method: &str,
-        path: &str,
-        input: Option<&serde_json::Value>,
-    ) -> Result<T>
+    pub(super) async fn json<T>(&self, method: &str, path: &str, input: Option<&str>) -> Result<T>
     where
         T: DeserializeOwned,
     {
@@ -168,6 +163,6 @@ impl Client {
     where
         T: DeserializeOwned,
     {
-        self.json("POST", path, Some(input)).await
+        self.json("POST", path, Some(&input.to_string())).await
     }
 }

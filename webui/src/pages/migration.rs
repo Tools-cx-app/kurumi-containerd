@@ -19,8 +19,8 @@ pub fn migration(app: App) {
         s.containers
             .iter()
             .flatten()
-            .filter(|item| !item.active)
-            .map(|item| item.name.clone())
+            .enumerate()
+            .filter_map(|(index, item)| (!item.active).then_some(index))
             .collect::<Vec<_>>()
     });
     let list = lazy_column()
@@ -49,9 +49,12 @@ pub fn migration(app: App) {
     if stopped.is_empty() {
         list.item(|| label(tr("no-stopped")));
     }
-    for name in stopped {
-        list.item_with_key(name.clone(), move || {
-            let name = name.clone();
+    let name_at = move |i: usize| store.with(|s| Some(s.containers.as_ref()?.get(i)?.name.clone()));
+    list.items_from_iter_with_key(
+        stopped,
+        move |_, &i| name_at(i),
+        move |_, &i| {
+            let Some(name) = name_at(i) else { return };
             column()
                 .modifier(card(
                     use_context::<MaterialTheme>().unwrap().get().color_scheme,
@@ -72,6 +75,6 @@ pub fn migration(app: App) {
                         }
                     });
                 });
-        });
-    }
+        },
+    );
 }

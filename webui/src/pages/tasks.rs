@@ -41,38 +41,42 @@ pub fn list(app: App) {
     let list = lazy_column()
         .modifier(Modifier::new().fill_max_size())
         .item_spacing(Dp(12.0));
-    for task in tasks {
-        list.item_with_key(task.id.clone(), move || {
-            let task = task.clone();
+    let keys = tasks.clone();
+    list.items_with_key(
+        tasks.len(),
+        move |i| keys[i].id.clone(),
+        move |i| {
+            let tasks = tasks.clone();
             row()
                 .modifier(card(
                     use_context::<MaterialTheme>().unwrap().get().color_scheme,
                 ))
                 .cross_axis_alignment(CrossAxisAlignment::Center)
                 .children(move || {
-                    let id = task.id.clone();
-                    let info = task.clone();
+                    let id = tasks[i].id.clone();
+                    let tasks = tasks.clone();
                     column()
                         .modifier(Modifier::new().weight(1.0))
                         .children(move || {
+                            let info = &tasks[i];
                             text(info.container.clone())
                                 .style(style(17.0, 600))
                                 .single_line(true);
-                            label(format!("{} · {}", tr(&info.operation), phase(&info)));
+                            label(format!("{} · {}", tr(&info.operation), phase(info)));
                         });
                     button()
                         .text()
                         .on_click(move || open(app, Page::Task(id.clone())))
                         .child(|| text(tr("details")));
                 });
-        });
-    }
+        },
+    );
 }
 
 #[tessera]
 pub fn details(app: App) {
     let store = app.with(|s| s.store);
-    let Some(task) = store.with(|s| s.task.clone()) else {
+    let Some(task) = app.with(|s| s.task).get() else {
         if store.with(|s| s.notice.is_none()) {
             label(tr("loading"));
         }

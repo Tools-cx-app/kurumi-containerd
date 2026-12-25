@@ -80,16 +80,18 @@ fn credentials(app: App) {
     let store = app.with(|s| s.store);
     let editor = remember(|| TextInputController::new(Dp(16.0), Some(Dp(24.0))));
     let pending = remember(|| false);
+    let has_token = remember(|| false);
     let connecting = pending.get();
     launch(connecting, async move {
         if connecting {
             let token = editor.with(TextInputController::text);
             editor.with_mut(|input| input.set_text(""));
+            has_token.set(false);
             api::sign_in(app, &token).await;
             pending.set(false);
         }
     });
-    let ready = !connecting && editor.with(|input| !input.text().trim().is_empty());
+    let ready = !connecting && has_token.get();
     let submit = move || {
         if ready && !pending.get() {
             store.with_mut(|s| s.notice = None);
@@ -104,6 +106,10 @@ fn credentials(app: App) {
         .enabled(!connecting)
         .label(tr("api-token"))
         .is_error(notice == Some("unauthorized"))
+        .on_change(move |value| {
+            has_token.set_if_changed(!value.trim().is_empty());
+            value
+        })
         .on_submit(submit);
     if let Some(message) = notice {
         gap(8.0);

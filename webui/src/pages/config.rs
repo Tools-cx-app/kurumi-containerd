@@ -22,7 +22,7 @@ use tessera_ui::{Dp, Modifier, State, key, remember, tessera, use_context};
 use crate::{
     api::{
         App,
-        config::{self, Action, Editor, Section},
+        config::{self, Action, Draft, Editor, Section},
     },
     components::{card, gap, label, style, tr},
     res::I18N,
@@ -38,15 +38,35 @@ const SECTIONS: [(Section, &str); 6] = [
     (Section::Json, "json"),
 ];
 
-fn change(store: State<Store>, apply: impl FnOnce(&mut Editor)) {
-    store.with_mut(|s| {
-        if let Some(editor) = &mut s.editor
-            && !editor.busy
-            && !s.read_only
-        {
-            editor.changed();
-            apply(editor);
+fn edit_text(app: App, apply: impl FnOnce(&mut Draft)) {
+    app.with_mut(|session| {
+        if !editable(session.store) {
+            return;
         }
+        apply(&mut session.draft);
+        if session.store.with(|s| {
+            s.editor
+                .as_ref()
+                .is_some_and(|e| e.valid || e.error.is_some())
+        }) {
+            session
+                .store
+                .with_mut(|s| s.editor.as_mut().unwrap().changed());
+        }
+    });
+}
+
+fn change(app: App, apply: impl FnOnce(&mut Editor, &mut Draft)) {
+    app.with_mut(|session| {
+        session.store.with_mut(|s| {
+            if let Some(editor) = &mut s.editor
+                && !editor.busy
+                && !s.read_only
+            {
+                editor.changed();
+                apply(editor, &mut session.draft);
+            }
+        })
     });
 }
 
@@ -71,10 +91,12 @@ pub fn editor(app: App) {
         .edge_padding(Dp(0.0))
         .tab_padding(Dp(10.0))
         .on_select(move |i| {
-            store.with_mut(|s| {
-                if let Some(editor) = &mut s.editor {
-                    editor.switch(SECTIONS[i].0);
-                }
+            app.with_mut(|session| {
+                store.with_mut(|s| {
+                    if let Some(editor) = &mut s.editor {
+                        editor.switch(SECTIONS[i].0, &mut session.draft);
+                    }
+                })
             })
         })
         .content(|row| {
@@ -85,21 +107,32 @@ pub fn editor(app: App) {
     gap(12.0);
     key(generation, || {
         if section == Section::Json {
-            let source = store.with(|s| s.editor.as_ref().unwrap().source.clone());
-            text_field()
+            let input = text_field()
                 .outlined()
                 .line_limit(TextFieldLineLimit::MultiLine)
                 .modifier(Modifier::new().weight(1.0).fill_max_width())
                 .font_size(Dp(14.0))
-                .initial_text(source)
+                .controller(app.with(|s| s.draft.json))
                 .accessibility_label(tr("json"))
-                .read_only(!editable(store))
-                .on_change(move |value| {
-                    change(store, |editor| editor.source.clone_from(&value));
+                .read_only(!editable(store));
+            // Tessera can edit multiline text in place with its default callback.
+            // Intercept just the first change after a validation result.
+            if store.with(|s| {
+                s.editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.valid || editor.error.is_some())
+            }) {
+                input.on_change(move |value| {
+                    store.with_mut(|s| {
+                        if let Some(editor) = &mut s.editor {
+                            editor.changed();
+                        }
+                    });
                     value
                 });
+            }
         } else {
-            form(store, section);
+            form(app, section);
         }
     });
     controls(app);
@@ -131,25 +164,23 @@ impl Group {
         }
     }
 
-    fn set(self, store: State<Store>, name: &str, value: Value) {
-        change(store, |editor| {
-            let container = &mut editor.value["container"];
-            let object = match self {
-                Self::Container => container,
-                Self::Network => &mut container["network_options"],
-                Self::Port(i) => &mut container["network_options"]["ports"][i],
-                Self::Mount(i) => &mut container["mounts"][i],
-                Self::Android => &mut container["android"],
-                Self::Resources => &mut container["resources"],
-            };
-            if value.is_null() {
-                if let Some(map) = object.as_object_mut() {
-                    map.remove(name);
-                }
-            } else {
-                object[name] = value;
+    fn set(self, draft: &mut Draft, name: &str, value: Value) {
+        let container = &mut draft.value["container"];
+        let object = match self {
+            Self::Container => container,
+            Self::Network => &mut container["network_options"],
+            Self::Port(i) => &mut container["network_options"]["ports"][i],
+            Self::Mount(i) => &mut container["mounts"][i],
+            Self::Android => &mut container["android"],
+            Self::Resources => &mut container["resources"],
+        };
+        if value.is_null() {
+            if let Some(map) = object.as_object_mut() {
+                map.remove(name);
             }
-        });
+        } else {
+            object[name] = value;
+        }
     }
 }
 
@@ -164,11 +195,11 @@ enum Kind {
 type Field = (&'static str, &'static str, Kind);
 
 #[tessera]
-fn field(store: State<Store>, group: Group, spec: Field) {
+fn field(app: App, group: Group, spec: Field) {
+    let store = app.with(|s| s.store);
     let (name, id, kind) = spec;
     let title = tr(id);
-    let value =
-        store.with(|s| group.get(&s.editor.as_ref().unwrap().value["container"])[name].clone());
+    let value = app.with(|s| group.get(&s.draft.value["container"])[name].clone());
     let enabled = editable(store)
         && !(name == "name" && store.with(|s| s.editor.as_ref().unwrap().existing().is_some()));
     if matches!(kind, Kind::Toggle | Kind::Protocol) {
@@ -189,7 +220,7 @@ fn field(store: State<Store>, group: Group, spec: Field) {
                         } else {
                             json!(checked)
                         };
-                        group.set(store, name, value);
+                        change(app, |_, draft| group.set(draft, name, value));
                     });
             });
     } else {
@@ -223,14 +254,15 @@ fn field(store: State<Store>, group: Group, spec: Field) {
                         .map_or_else(|_| json!(text), Value::from),
                     _ => json!(text),
                 };
-                group.set(store, name, value);
+                edit_text(app, |draft| group.set(draft, name, value));
                 text
             });
     }
 }
 
 #[tessera]
-fn form(store: State<Store>, section: Section) {
+fn form(app: App, section: Section) {
+    let store = app.with(|s| s.store);
     use Kind::{Dns, Number, Text, Toggle};
     let list = lazy_column()
         .modifier(Modifier::new().weight(1.0).fill_max_width())
@@ -249,7 +281,7 @@ fn form(store: State<Store>, section: Section) {
             ],
         ),
         Section::Network => {
-            list.item(move || network_mode(store));
+            list.item(move || network_mode(app));
             (
                 Group::Network,
                 &[
@@ -286,15 +318,15 @@ fn form(store: State<Store>, section: Section) {
         Section::Mounts | Section::Json => (Group::Container, &[]),
     };
     for &spec in fields {
-        list.item_with_key(spec.0, move || field(store, group, spec));
+        list.item_with_key(spec.0, move || field(app, group, spec));
     }
     if matches!(
         section,
         Section::Network | Section::Mounts | Section::Devices
     ) {
         let ports = section == Section::Network;
-        let count = store.with(|s| {
-            let container = &s.editor.as_ref().unwrap().value["container"];
+        let count = app.with(|s| {
+            let container = &s.draft.value["container"];
             let entries = if ports {
                 &container["network_options"]["ports"]
             } else {
@@ -303,9 +335,7 @@ fn form(store: State<Store>, section: Section) {
             entries.as_array().map_or(0, Vec::len)
         });
         if section != Section::Devices {
-            for i in 0..count {
-                list.item_with_key(i, move || binding(store, i, ports));
-            }
+            list.items_with_key(count, |i| i, move |i| binding(app, i, ports));
         }
         list.item(move || {
             button()
@@ -313,8 +343,8 @@ fn form(store: State<Store>, section: Section) {
                 .enabled(editable(store))
                 .modifier(Modifier::new().fill_max_width())
                 .on_click(move || {
-                    change(store, |editor| {
-                        let container = &mut editor.value["container"];
+                    change(app, |editor, draft| {
+                        let container = &mut draft.value["container"];
                         let (rows, item) = match section {
                             Section::Network => (
                                 &mut container["network_options"]["ports"],
@@ -331,7 +361,7 @@ fn form(store: State<Store>, section: Section) {
                         }
                         rows.as_array_mut().unwrap().push(item);
                         if section == Section::Devices {
-                            editor.switch(Section::Mounts);
+                            editor.switch(Section::Mounts, draft);
                         }
                     })
                 })
@@ -347,10 +377,10 @@ fn form(store: State<Store>, section: Section) {
 }
 
 #[tessera]
-fn network_mode(store: State<Store>) {
+fn network_mode(app: App) {
     const MODES: [&str; 5] = ["host", "none", "nat", "gateway", "dhcp"];
-    let selected = store.with(|s| {
-        let mode = &s.editor.as_ref().unwrap().value["container"]["network"];
+    let selected = app.with(|s| {
+        let mode = &s.draft.value["container"]["network"];
         MODES.iter().position(|name| mode == name).unwrap_or(0)
     });
     tabs(selected)
@@ -358,7 +388,11 @@ fn network_mode(store: State<Store>) {
         .modifier(Modifier::new().fill_max_width())
         .edge_padding(Dp(0.0))
         .tab_padding(Dp(10.0))
-        .on_select(move |i| Group::Container.set(store, "network", json!(MODES[i])))
+        .on_select(move |i| {
+            change(app, |_, draft| {
+                Group::Container.set(draft, "network", json!(MODES[i]))
+            })
+        })
         .content(|row| {
             for mode in MODES {
                 tab(row).label(mode);
@@ -367,7 +401,8 @@ fn network_mode(store: State<Store>) {
 }
 
 #[tessera]
-fn binding(store: State<Store>, index: usize, ports: bool) {
+fn binding(app: App, index: usize, ports: bool) {
+    let store = app.with(|s| s.store);
     let group = if ports {
         Group::Port(index)
     } else {
@@ -392,15 +427,15 @@ fn binding(store: State<Store>, index: usize, ports: bool) {
                 ]
             };
             for spec in fields {
-                key(spec.0, || field(store, group, spec));
+                key(spec.0, || field(app, group, spec));
                 gap(8.0);
             }
             button()
                 .text()
                 .enabled(editable(store))
                 .on_click(move || {
-                    change(store, |editor| {
-                        let container = &mut editor.value["container"];
+                    change(app, |editor, draft| {
+                        let container = &mut draft.value["container"];
                         let rows = if ports {
                             &mut container["network_options"]["ports"]
                         } else {

@@ -66,11 +66,21 @@ export async function openTerminal(name, closeLabel, signal) {
     term.focus();
     const size = () => JSON.stringify({ rows: term.rows, columns: term.cols });
     function enqueue(message) {
+        // Coalesce only adjacent events. A resize must stay ordered with input.
+        const last = queue.at(-1);
+        if (last?.resize && message.resize) {
+            last.resize = message.resize;
+            return;
+        }
+        if (last?.write && message.write && last.write.length + message.write.length <= 8192) {
+            last.write.push(...message.write);
+            return;
+        }
         if (queue.length >= 128) {
             dialog.close("overflow");
             return;
         }
-        queue.push(JSON.stringify(message));
+        queue.push(message);
         wake?.();
         wake = undefined;
     }
@@ -81,6 +91,7 @@ export async function openTerminal(name, closeLabel, signal) {
         }
     }
     const encoder = new TextEncoder();
+    let buffered = 0;
     term.onData(data => send(encoder.encode(data)));
     term.onBinary(data => send(Uint8Array.from(data, char => char.charCodeAt(0))));
     term.onResize(({ rows, cols }) => enqueue({ resize: { rows, columns: cols } }));
@@ -96,9 +107,18 @@ export async function openTerminal(name, closeLabel, signal) {
         size,
         async nextInput() {
             if (!queue.length) await new Promise(resolve => { wake = resolve; });
-            return queue.shift();
+            return JSON.stringify(queue.shift());
         },
-        output(bytes) { return new Promise(resolve => term.write(bytes, resolve)); },
+        async output(bytes) {
+            // Let xterm batch small writes and bound queued output during a flood.
+            buffered += bytes.length;
+            if (buffered < 65536) {
+                term.write(bytes);
+                return;
+            }
+            await new Promise(resolve => term.write(bytes, resolve));
+            buffered = 0;
+        },
         exited(message) {
             title.textContent = name + " · " + message;
             term.options.disableStdin = true;
