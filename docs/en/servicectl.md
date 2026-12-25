@@ -153,8 +153,8 @@ The entry compiles the source graph, starts `s6-svscan`, runs `s6-rc-init`, brin
 up the core daemons, then starts `default`, including the persisted enabled-unit
 bundle. Only after those transitions succeed does it create
 `/run/kurumi-services/ready`. A fresh private `/run` is required for each Kurumi
-generation. Logs are `/run/kurumi-services/dinit.log`, `dinit-events.log` and
-`control-plane.log`; all control sockets and runtime state stay in private `/run`.
+generation. Dinit and s6 write to the container console. Read background output
+at `/api/v1/logs/boot`. Control sockets and runtime state stay in private `/run`.
 Enablement/source definitions under `/s6/rc` and property state in the rootfs
 survive stop/start. The demo markers are in `/var/lib/kurumi-demo`.
 

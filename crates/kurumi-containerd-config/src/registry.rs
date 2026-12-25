@@ -32,11 +32,12 @@ impl ConfigEntry {
         Self::load(&path_from_home(std::env::var_os("HOME"))?)
     }
 
-    /// Loads the shared HTTP API listener settings from the HOME registry.
+    /// Loads the API listener settings, using defaults before the first installation.
     /// # Errors
     /// Returns an error for an invalid registry or listener settings.
     pub fn load_listen_home() -> Result<ListenConfig> {
-        Ok(read_document(&path_from_home(std::env::var_os("HOME"))?)?.listen)
+        let path = path_from_home(std::env::var_os("HOME"))?;
+        Ok(read_install_document(&path, true)?.listen)
     }
 
     /// Lists available entries, allowing a fresh or empty registry.

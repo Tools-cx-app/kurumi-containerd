@@ -9,7 +9,7 @@ Axum in a dedicated child process and closes it on shutdown. The API uses the
 daemon's startup `HOME` to select the configuration registry. Requests cannot
 switch registries. No separate command or Cargo feature is required. If the port
 is busy, token permissions are unsafe or API startup fails, local CLI access stays
-available. Check `daemon.log` for details.
+available. Check the launching CLI for startup diagnostics.
 
 ## Access
 
@@ -68,7 +68,9 @@ background work. Check the current state before retrying.
 | GET | `/tasks`, `/tasks/{id}`, `/tasks/{id}/stream` | Task list, details and task SSE |
 | GET | `/stats`, `/stats/stream` | Resource snapshot and SSE for all containers |
 | GET | `/containers/{name}/stats`, `/containers/{name}/stats/stream` | Resource snapshot and SSE for one container |
-| GET | `/containers/{name}/logs`, `/containers/{name}/logs/stream` | Background console history and SSE; query parameter `tail=0..1000` |
+| GET | `/logs/daemon` | Daemon, API and runtime events, plus CLI diagnostics prefixed with `[client]` |
+| GET | `/logs/boot` | Boot logs from all containers, prefixed with `[container-name]` |
+| GET | `/logs/{container}/boot` | Boot logs for the exact container name, with the name prefix removed |
 | GET | `/events` | Initial `snapshot`, then `container.started`, `container.stopped`, `container.restarted` |
 
 ## Archives and live data
@@ -99,8 +101,30 @@ The first sample and first sample after restart return `null` for CPU percentage
 Memory, swap and I/O use bytes. Missing controllers and unlimited limits return
 `null`. Lifecycle events compare snapshots, so short transitions can be missed.
 
-Logs select complete lines for the requested name from the shared `container.log`.
-History searches the last 4 MiB, returning 200 lines by default or 100 on initial
-SSE connection. Reconnect with `Last-Event-ID` to resume `log` events; an invalidated
-cursor produces `reset`. Reusing a name includes older records for that name,
-because logs are keyed by name rather than UUID.
+## In-memory logs
+
+All endpoints under `/api/v1/logs/` require a Bearer token. History returns a `data`
+array of `{"id":"…","message":"…"}` records in chronological order. Append `/stream` to
+any log path for SSE. Use the `api` helper above to read or follow logs.
+
+```sh
+api "$base/logs/boot"
+api "$base/logs/debian/boot"
+api "$base/logs/daemon?tail=20"
+api -N "$base/logs/boot/stream?tail=0"
+api -N "$base/logs/debian/boot/stream"
+```
+
+The `boot` history captures background console output from startup onward. It returns
+all retained records by default, optionally filtered by exact container name. Reusing a
+name can include earlier boots. The `daemon` and original `/containers/{name}/logs`
+endpoints default to the last 200 lines. Each of the two buffers holds up to 4 MiB
+of text and 16,384 records, evicting oldest records when either limit is reached.
+All containers share the `boot` buffer. History expires when the API process exits,
+including daemon restarts. Congested channels can drop records so monitors can
+keep draining their PTYs.
+
+Optionally pass `tail=0..1000` to limit the initial history. SSE defaults to 100 lines.
+Use `tail=0` to follow new records only. Reconnect with the last record's `id` in the
+`Last-Event-ID` header to resume `log` events. An expired cursor or a restart produces
+a `reset` event followed by the selected tail.

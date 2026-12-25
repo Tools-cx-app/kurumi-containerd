@@ -8,7 +8,6 @@ umask 077
 [ -d "$data" ] && [ ! -L "$data" ] || exit 1
 [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ] || exit 0
 [ -f "$data/autostart.txt" ] || exit 0
-exec > "$data/boot.log" 2>&1
 while [ "$(getprop sys.boot_completed)" != 1 ]; do
   [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ] || exit 0
   sleep 2

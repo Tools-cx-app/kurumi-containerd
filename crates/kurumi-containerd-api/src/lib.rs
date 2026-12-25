@@ -22,7 +22,7 @@ use kurumi_containerd_abi::{
     process::effective_uid,
 };
 use kurumi_containerd_config::{ConfigEntry, ListenConfig};
-use kurumi_containerd_daemon::Client;
+use kurumi_containerd_daemon::{Client, LogReceivers};
 use kurumi_containerd_error::{ErrorContext as _, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -54,6 +54,7 @@ struct Server {
     mappings: Vec<(String, PathBuf)>,
     workers: Arc<Semaphore>,
     shutdown: watch::Sender<bool>,
+    logs: logs::Logs,
     monitor: monitor::Monitor,
     files: files::Storage,
     tasks: tasks::Tasks,
@@ -74,6 +75,7 @@ impl Server {
             mappings,
             workers: Arc::new(Semaphore::new(8)),
             shutdown: watch::channel(false).0,
+            logs: logs::Logs::default(),
             monitor: monitor::Monitor::default(),
             files: files::Storage::new(home),
             tasks: tasks::Tasks::default(),
@@ -238,6 +240,7 @@ fn router(app: App) -> Router {
         .route("/containers/{name}/start", post(containers::start))
         .route("/containers/{name}/stop", post(containers::stop))
         .route("/containers/{name}/restart", post(containers::restart))
+        .nest("/logs", logs::routes())
         .route("/containers/{name}/logs", get(logs::history))
         .route("/containers/{name}/logs/stream", get(logs::stream))
         .route("/stats", get(monitor::stats))
@@ -320,6 +323,7 @@ pub fn serve(
         .enable_all()
         .build()?;
     let result = runtime.block_on(async move {
+        app.logs.listen(LogReceivers::receive(io::stdin())?)?;
         let mut terminate = signal(SignalKind::terminate())?;
         let mut interrupt = signal(SignalKind::interrupt())?;
         let listener = LimitedListener(

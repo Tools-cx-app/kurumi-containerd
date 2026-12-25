@@ -69,23 +69,19 @@ Foreground start/restart reports completion when the container exits. Background
 start/restart confirms startup with the init PID. The TUI captures results and
 diagnostics for noninteractive actions.
 
-Root-owned logs are created with mode `0600` in
-`/var/kurumi/` on Linux and `/dev/kurumi/` on Android.
+The daemon starts the [HTTP API](api.md) on `127.0.0.1:8080` by default, using its
+startup `HOME`. Logs live in the API process's memory and expire on daemon restart.
+All endpoints require a Bearer token.
 
-| File | Contents |
+| GET path | Contents |
 | --- | --- |
-| `client.log` | CLI command names and diagnostics for root invocations. `--verbose` includes debug events. |
-| `daemon.log` | Daemon startup, requests, results and runtime diagnostics. |
-| `container.log` | The combined console stdout and stderr of background containers, with ANSI escape sequences removed. Each record starts with `[container-name]`. |
+| `/api/v1/logs/daemon` | Daemon startup, requests, results, API and runtime diagnostics. Root CLI commands and diagnostics start with `[client]`. |
+| `/api/v1/logs/boot` | Boot logs from all background containers with ANSI escapes removed. Each record starts with `[container-name]`. |
+| `/api/v1/logs/{container}/boot` | Boot logs for one container, including background console stdout and stderr. |
 
-For example, run `sudo tail -f /var/kurumi/container.log` on Linux. Foreground
-consoles and `run` or `enter` sessions send output to their caller. Long or
-partially written console lines can span records. Log files grow by appending
-across starts. Android's `/dev`
-normally resides on tmpfs and is cleared at reboot.
-
-The daemon automatically starts the [HTTP API](api.md) on `127.0.0.1:8080` by
-default. It uses `api.token` in the log directory and the daemon's startup `HOME`.
+Append `/stream` to any path to follow new records. Foreground consoles and `run` or
+`enter` sessions send output to their caller. Long or partially written console lines
+can span records.
 
 When upgrading a running daemon, `sudo kurumi-containerd daemon-reload` loads
 the new binary and stops its containers. Start them again in the background to
@@ -419,7 +415,7 @@ sudo -H kurumi-containerd scan
 against process identities. Runtime state and recovery metadata remain in memory.
 The CLI automatically starts the daemon when absent. Linux uses
 `/var/kurumi/socket.sock` and Android uses the `kurumi.containerd` Binder service.
-Request logs append to `daemon.log` in the log directory.
+Read request logs at `/api/v1/logs/daemon`.
 The daemon detaches from the terminal and is adopted by PID 1. Run
 `sudo kurumi-containerd daemon-reload` to restart it with an empty registry, or
 start it if absent. The old daemon requests an orderly shutdown of all containers

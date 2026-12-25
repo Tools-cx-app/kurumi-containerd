@@ -5,6 +5,7 @@
 
 import concurrent.futures
 import fcntl
+import http.client
 import json
 import os
 from pathlib import Path
@@ -178,7 +179,23 @@ def main(binary):
             "runtime": {"stop_timeout_seconds": 1},
             "container": {"name": name, "rootfs": str(rootfs), "init": "/init", "network": "host"}
         }]}))
-        environment = dict(os.environ, HOME=str(directory), NO_COLOR="1")
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        environment = {key: value for key, value in os.environ.items() if not key.startswith("KURUMI_API_")}
+        environment.update(HOME=str(directory), NO_COLOR="1", KURUMI_API_LISTEN=f"127.0.0.1:{port}")
+
+        def logs(source):
+            token = SOCKET.with_name("api.token").read_text().strip()
+            client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                client.request("GET", f"/api/v1/logs/{source}",
+                               headers={"Authorization": f"Bearer {token}"})
+                response = client.getresponse()
+                assert response.status == 200, response.status
+                return "\n".join(line["message"] for line in json.loads(response.read())["data"])
+            finally:
+                client.close()
 
         def cli(*args, check=True, registry_home=None):
             env = environment if registry_home is None else dict(environment, HOME=str(registry_home))
@@ -202,32 +219,20 @@ def main(binary):
             assert any("starting daemon" in result.stdout + result.stderr for result in results)
             current_daemon = detached()
             assert daemon_pid() == current_daemon
-            log = SOCKET.with_name("daemon.log")
-            assert log.is_file() and log.stat().st_mode & 0o077 == 0
-            client_log = SOCKET.with_name("client.log")
-            console_log = SOCKET.with_name("container.log")
-            assert client_log.is_file() and client_log.stat().st_mode & 0o077 == 0
-            assert 'command="show"' in client_log.read_text()
-            assert "starting daemon" in client_log.read_text()
-            saved_log = client_log.with_suffix(".saved")
-            client_log.rename(saved_log)
-            client_log.symlink_to(saved_log)
-            saved_size = saved_log.stat().st_size
-            refused = cli("show")
-            assert "client file logging unavailable" in refused.stdout + refused.stderr
-            assert saved_log.stat().st_size == saved_size
-            saved_log.replace(client_log)
+            assert not list(SOCKET.parent.glob("*.log"))
+            wait_for("client diagnostics", lambda: "starting daemon" in logs("daemon"))
+            assert 'command="show"' in logs("daemon")
             assert cli("pid", check=False).returncode != 0
-            assert "command failed" in client_log.read_text()
+            wait_for("command failure", lambda: "command failed" in logs("daemon"))
             # Force the first stop to reach its timeout and send SIGKILL.
             (rootfs / "ignore-term").touch()
             cli("start")
             wait_for("background output drained", lambda: (rootfs / "ready").exists())
-            marker = f"[{name}] background stderr marker".encode()
-            wait_for("plain background console line", lambda: marker in console_log.read_bytes().splitlines())
-            assert console_log.stat().st_mode & 0o077 == 0
-            assert f"[{name}] background stdout marker".encode() in console_log.read_bytes()
-            assert console_log.stat().st_size >= 1024 * 1024
+            marker = f"[{name}] background stderr marker"
+            wait_for("plain background console line", lambda: marker in logs("boot").splitlines())
+            assert f"[{name}] background stdout marker" in logs("boot")
+            assert "background stderr marker" in logs(f"{name}/boot").splitlines()
+            assert not list(SOCKET.parent.glob("*.log"))
             live_export = directory / "running.kurumi"
             assert cli("export", name, live_export, check=False).returncode != 0
             assert not live_export.exists()
@@ -267,14 +272,14 @@ def main(binary):
             cli("run", "/init", "signal", (rootfs / "command-ready").read_text())
             wait_for("background command termination", lambda: (rootfs / "command-signal").exists())
             assert (rootfs / "command-signal").read_bytes() == bytes([signal.SIGTERM])
-            assert b"command stdout" not in console_log.read_bytes()
-            assert "command stdout" not in client_log.read_text()
+            assert "command stdout" not in logs("boot")
+            assert "command stdout" not in logs("daemon")
             assert not Path(f"/run/kurumi-containerd/state/{name}.json").exists()
-            assert "operation=\"start\"" in log.read_text()
-            assert "request completed" in log.read_text() and "exit_code=23" in log.read_text()
+            assert "operation=\"start\"" in logs("daemon")
+            assert "request completed" in logs("daemon") and "exit_code=23" in logs("daemon")
             cli("stop")
             assert not live(init_pid)
-            assert "monitor failed" not in log.read_text(), log.read_text()
+            assert "monitor failed" not in logs("daemon"), logs("daemon")
             (rootfs / "ignore-term").unlink()
             print("PASS: requested SIGKILL shutdown does not report monitor failure")
             lifecycle, = [fd for fd in Path(f"/proc/{current_daemon}/fd").iterdir()
@@ -283,13 +288,13 @@ def main(binary):
             # size or machine speed. Reload must cancel it while this lock is held.
             with lifecycle.open("r+b") as locked:
                 fcntl.flock(locked, fcntl.LOCK_EX)
-                before = log.read_text().count('operation="backup"')
+                before = logs("daemon").count('operation="backup"')
                 blocked_output = directory / "blocked.tar"
                 backup = subprocess.Popen([binary, "backup", name, str(blocked_output)],
                                           env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 try:
                     wait_for("blocked backup request", lambda:
-                             log.read_text().count('operation="backup"') > before)
+                             logs("daemon").count('operation="backup"') > before)
                     cli("daemon-reload")
                     current_daemon = detached()
                     backup.communicate(timeout=10)
@@ -299,7 +304,7 @@ def main(binary):
                         backup.kill()
                     backup.communicate(timeout=10)
             print("PASS: daemon reload cancels a blocked archive worker")
-            console_size = console_log.stat().st_size
+            assert not logs("boot"), "reload retained console logs"
             (rootfs / "ready").unlink()
             with (directory / "foreground-output").open("w") as output:
                 foreground = subprocess.Popen([binary, "start", "--foreground"], env=environment,
@@ -315,11 +320,11 @@ def main(binary):
                     if foreground.poll() is None:
                         foreground.kill()
                     foreground.wait(timeout=5)
-            assert console_log.stat().st_size == console_size
+            assert not logs("boot"), "foreground console was logged"
             (rootfs / "ready").unlink()
             cli("start")
             wait_for("second generation ready", lambda: (rootfs / "ready").exists())
-            wait_for("console log append", lambda: console_log.read_bytes().count(marker) == 2)
+            wait_for("console log append", lambda: logs("boot").count(marker) == 1)
             init_pid = int(cli("pid").stdout)
             os.kill(current_daemon, signal.SIGKILL)
             wait_for("daemon loss container cleanup", lambda: not live(init_pid))
@@ -347,34 +352,42 @@ def main(binary):
             cli("start", registry_home=other_home)
             wait_for("unresponsive init ready", lambda: (other_rootfs / "ready").exists())
             other_pid = int(cli("pid", registry_home=other_home).stdout)
-            failures = log.read_text().count("monitor failed")
+            wait_for("combined boot logs", lambda: f"[{name}-other] background stderr marker" in logs("boot"))
+            assert marker in logs("boot")
+            for container in [name, name + "-other"]:
+                assert logs(f"{container}/boot").splitlines().count("background stderr marker") == 1
             old_daemon = current_daemon
             cli("daemon-reload")
             current_daemon = detached()
             assert current_daemon != old_daemon and not live(old_daemon)
             assert (rootfs / "stopped").exists(), "reload skipped graceful init shutdown"
             assert not live(other_pid), "reload left unresponsive init running"
-            assert log.read_text().count("monitor failed") == failures
+            assert not logs("boot")
             assert not live(init_pid) and name not in cli("show").stdout
             print("PASS: reload drains shutdown output and stops containers across registries")
             migrate_container(cli, directory, rootfs, name)
             (rootfs / "ready").unlink(missing_ok=True)
-            saved_console = console_log.with_suffix(".saved")
-            console_log.rename(saved_console)
-            console_log.symlink_to(saved_console)
-            saved_size = saved_console.stat().st_size
+            with socket.socket() as busy:
+                busy.bind(("127.0.0.1", 0))
+                busy.listen()
+                blocked = dict(environment, KURUMI_API_LISTEN=f"127.0.0.1:{busy.getsockname()[1]}")
+                reload = subprocess.run([binary, "daemon-reload"], env=blocked, capture_output=True,
+                                        text=True, timeout=45, check=True)
+                current_daemon = detached()
+                assert "HTTP API unavailable" in reload.stderr
             cli("start")
-            wait_for("PTY drained with log unavailable", lambda: (rootfs / "ready").exists())
+            wait_for("PTY drained with API unavailable", lambda: (rootfs / "ready").exists())
             cli("stop")
-            assert "container log unavailable" in log.read_text()
-            assert saved_console.stat().st_size == saved_size
-            print("PASS: private client and background console logs, append, foreground separation and continued PTY draining on log failure")
+            assert not list(SOCKET.parent.glob("*.log"))
+            cli("daemon-reload")
+            current_daemon = detached()
+            print("PASS: in-memory logs, foreground separation and continued PTY draining on API loss")
             (rootfs / "ready").unlink()
             cli("start")
             wait_for("init ready before unexpected kill", lambda: (rootfs / "ready").exists())
             os.kill(int(cli("pid").stdout), signal.SIGKILL)
             wait_for("unexpected init SIGKILL diagnostic", lambda:
-                     "container terminated by SIGKILL (signal 9, exit status 137)" in log.read_text())
+                     "container terminated by SIGKILL (signal 9, exit status 137)" in logs("daemon"))
             assert cli("pid", check=False).returncode != 0
             print("PASS: unexpected SIGKILL retains its signal diagnostic")
             os.kill(current_daemon, signal.SIGTERM)

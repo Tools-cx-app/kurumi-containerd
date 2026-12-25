@@ -1,7 +1,7 @@
 use std::io::{self, IsTerminal, Write};
 
 use kurumi_containerd_abi::process::effective_uid;
-use kurumi_containerd_host::logs::LogFile;
+use kurumi_containerd_daemon::ClientLog;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::prelude::*;
@@ -20,19 +20,11 @@ fn diagnostic_stream() -> impl Write + IsTerminal {
 }
 
 pub(super) fn init(verbose: bool, command: &str, name: Option<&str>) {
-    let (file, open_error) = if effective_uid() == 0 {
-        match LogFile::Client.open() {
-            Ok(file) => (Some(file), None),
-            Err(error) => (None, Some(error)),
-        }
-    } else {
-        (None, None)
-    };
-    let file_layer = file.map(|file| {
+    let client_layer = (effective_uid() == 0).then(|| {
         tracing_subscriber::fmt::layer()
             .with_target(false)
             .with_ansi(false)
-            .with_writer(file)
+            .with_writer(|| ClientLog)
     });
     let terminal_layer = tracing_subscriber::fmt::layer()
         .with_target(false)
@@ -50,10 +42,7 @@ pub(super) fn init(verbose: bool, command: &str, name: Option<&str>) {
             LevelFilter::INFO
         })
         .with(terminal_layer)
-        .with(file_layer)
+        .with(client_layer)
         .init();
-    if let Some(error) = open_error {
-        tracing::warn!(%error, "client file logging unavailable");
-    }
     tracing::info!(target: CLIENT_ACTIVITY, command, name, pid = std::process::id(), "command started");
 }

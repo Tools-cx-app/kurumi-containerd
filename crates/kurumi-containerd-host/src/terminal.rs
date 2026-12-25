@@ -21,7 +21,7 @@ use kurumi_containerd_abi::{
     },
 };
 
-use super::logs::{ConsoleLog, LogFile};
+use super::logs::ConsoleLog;
 use super::process::ProcessHandle;
 use crate::{Result, error::ErrorContext as _};
 
@@ -199,7 +199,7 @@ pub fn drain_with_check(
     drain_background(master, child, check, None)
 }
 
-/// Appends background console output to the shared container log while supervising the child.
+/// Forwards background console output to the API while supervising the child.
 /// # Errors
 /// Returns polling, reading, process wait, or lifetime check errors.
 pub fn log_background(
@@ -208,19 +208,14 @@ pub fn log_background(
     name: &str,
     check: &dyn Fn() -> Result<()>,
 ) -> Result<WaitStatus> {
-    let log = LogFile::Container
-        .open()
-        .inspect_err(|error| tracing::warn!(container = name, %error, "container log unavailable"))
-        .ok()
-        .map(|file| ConsoleLog::new(file, name));
-    drain_background(master, child, check, log)
+    drain_background(master, child, check, ConsoleLog::for_container(name))
 }
 
 fn drain_background(
     master: &OwnedFd,
     child: i32,
     check: &dyn Fn() -> Result<()>,
-    mut log: Option<ConsoleLog>,
+    mut log: Option<ConsoleLog<'_>>,
 ) -> Result<WaitStatus> {
     set_nonblocking(master.as_fd()).context("failed to set PTY nonblocking")?;
     let mut buffer = [0_u8; 16 * 1024];

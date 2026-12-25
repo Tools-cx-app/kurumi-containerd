@@ -63,6 +63,116 @@ async fn bearer_required_and_read_only_blocks_mutations() {
 }
 
 #[tokio::test]
+async fn log_routes_require_the_api_prefix() {
+    let (_home, app) = fixture(true);
+    for path in ["/v1/logs/boot", "/v1/logs/daemon", "/v1/logs/boot/stream"] {
+        let request = HttpRequest::builder()
+            .uri(path)
+            .header(header::AUTHORIZATION, "Bearer test")
+            .body(Body::empty())
+            .unwrap();
+        let response = router(app.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn log_history_is_available_in_read_only_mode() {
+    let (_home, app) = fixture(true);
+    for source in ["boot", "daemon"] {
+        let path = format!("/logs/{source}?tail=0");
+        let response = call(&app, Method::GET, &path, "").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(text(response).await, r#"{"data":[]}"#);
+    }
+    assert_eq!(
+        call(&app, Method::GET, "/logs/unknown", "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&app, Method::GET, "/logs/daemon?tail=1001", "")
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn log_stream_follows_live_records_and_resumes_from_history() {
+    use std::os::unix::net::UnixDatagram;
+
+    use futures_util::StreamExt as _;
+
+    let (_home, app) = fixture(true);
+    let (_client, client) = UnixDatagram::pair().unwrap();
+    let (daemon_writer, daemon) = UnixDatagram::pair().unwrap();
+    let (console, container) = UnixDatagram::pair().unwrap();
+    app.logs
+        .listen(LogReceivers {
+            client,
+            daemon,
+            container,
+        })
+        .unwrap();
+    let request = || HttpRequest::builder().uri("/api/v1/logs/boot/stream?tail=0");
+    let send = |builder: axum::http::request::Builder| {
+        router(app.clone()).oneshot(builder.body(Body::empty()).unwrap())
+    };
+    assert_eq!(
+        send(request()).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let authorized = || request().header(header::AUTHORIZATION, "Bearer test");
+    let response = send(authorized()).await.unwrap();
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/event-stream"
+    );
+    let mut stream = response.into_body().into_data_stream();
+    daemon_writer.send(b"other source\n").unwrap();
+    let records = format!("[first] hello\n{}", "[second] world\n".repeat(200));
+    console.send(records.as_bytes()).unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(2), stream.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let first = std::str::from_utf8(&first).unwrap();
+    assert!(first.contains("event: log") && first.contains("first"));
+    drop(stream);
+    let history = call(&app, Method::GET, "/logs/boot", "").await;
+    let result: Value = serde_json::from_str(&text(history).await).unwrap();
+    let lines = result["data"].as_array().unwrap();
+    assert_eq!(lines.len(), 201);
+    assert_eq!(lines[0]["message"], "[first] hello");
+    assert_eq!(lines[200]["message"], "[second] world");
+    let named = call(&app, Method::GET, "/logs/first/boot", "").await;
+    let named: Value = serde_json::from_str(&text(named).await).unwrap();
+    assert_eq!(
+        named["data"],
+        json!([{"id":lines[0]["id"], "message":"hello"}])
+    );
+    let id = lines[0]["id"].as_str().unwrap();
+    assert!(first.contains(id));
+    let response = send(authorized().header("last-event-id", id))
+        .await
+        .unwrap();
+    let mut resumed = response.into_body().into_data_stream();
+    let second = tokio::time::timeout(Duration::from_secs(2), resumed.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let second = std::str::from_utf8(&second).unwrap();
+    assert!(second.contains("second") && !second.contains("first"));
+    let response = send(authorized().header("last-event-id", "invalid"))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn invalid_names_and_arbitrary_file_arguments_are_rejected() {
     let (_home, app) = fixture(false);
     for (path, body) in [

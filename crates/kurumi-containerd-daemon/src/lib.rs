@@ -18,10 +18,10 @@ mod worker;
 use binder as transport;
 #[cfg(target_os = "android")]
 pub use binder::serve_binder;
-pub use client::Client;
+pub use client::{Client, ClientLog};
 #[cfg(target_os = "linux")]
 pub use kurumi_containerd_host::logs::SOCKET_PATH;
-pub use server::serve;
+pub use server::{LogReceivers, serve};
 pub use service::{Job, Operation, Request, Response, Service};
 #[cfg(target_os = "linux")]
 use socket as transport;
@@ -44,24 +44,48 @@ where
     Ok(serde_json::from_slice(&data)?)
 }
 
-fn write_frame(mut writer: impl std::io::Write, value: &impl serde::Serialize) -> Result<()> {
-    let data = serde_json::to_vec(value)?;
+fn write_frame(writer: impl std::io::Write, value: &impl serde::Serialize) -> Result<()> {
+    write_data(writer, &serde_json::to_vec(value)?)
+}
+
+fn write_data(mut writer: impl std::io::Write, data: &[u8]) -> Result<()> {
     kurumi_containerd_error::ensure!(data.len() <= MAX_FRAME, "daemon message exceeds size limit");
     writer.write_all(&u32::try_from(data.len())?.to_be_bytes())?;
-    writer.write_all(&data)?;
+    writer.write_all(data)?;
     Ok(())
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct WireRequest {
-    request: Request,
+    request: Option<Request>,
     attach_stdio: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    client_log: String,
 }
 
 #[derive(serde::Serialize)]
 struct WireRequestRef<'a> {
-    request: &'a Request,
+    request: Option<&'a Request>,
     attach_stdio: bool,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    client_log: &'a str,
+}
+
+impl WireRequestRef<'_> {
+    fn write(&self, writer: impl std::io::Write) -> Result<()> {
+        let data = serde_json::to_vec(self)?;
+        // Diagnostics must never push an otherwise valid request over the frame limit.
+        if data.len() > MAX_FRAME && !self.client_log.is_empty() {
+            return write_frame(
+                writer,
+                &Self {
+                    client_log: "",
+                    ..*self
+                },
+            );
+        }
+        write_data(writer, &data)
+    }
 }
 
 #[cfg(test)]

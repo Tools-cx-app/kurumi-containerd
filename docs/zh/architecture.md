@@ -205,9 +205,9 @@ Binder 传递包含请求帧的 memfd、可选的标准流描述符，并返回�
 这样无需大体积 Binder 事务就能保留 4 MiB 帧上限，Android 也不再创建文件系统 socket。
 
 找不到服务时客户端会自动拉起 daemon。daemon 双重 fork、创建独立 session 后由 PID 1 收养，
-三个标准流指向 `/dev/null`。在 daemon 私有目录，root CLI 将诊断追加到 `client.log`，
-daemon 将请求和运行时事件追加到 `daemon.log`，monitor 将后台控制台记录追加到 `container.log`。
-写入日志失败后，monitor 继续读取 PTY，避免阻塞容器。
+三个标准流指向 `/dev/null`。root CLI 通过已验证的本地传输发送诊断。daemon 将三个匿名数据报通道
+传给 API 子进程，分别传递客户端、daemon 和后台控制台记录。API 在内存中保留有容量限制的
+历史记录，通过 JSON 和 SSE 提供访问。日志通道不可用时，monitor 继续读取 PTY。
 
 daemon 持有 `RuntimeRegistry`，每个容器名对应私有 `StateStore`。匿名 memfd 将内存
 记录共享给单线程请求 worker 和容器 monitor。状态先写入非活动槽，再在匿名锁保护下提交

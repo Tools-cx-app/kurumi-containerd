@@ -14,7 +14,6 @@ LIVE = "/run/s6/state"
 SCAN = str(RUN / "scan")
 stopping = False
 children = []
-logs = []
 
 
 def request_stop(signum, frame):
@@ -26,10 +25,8 @@ def command(*args, timeout=20):
     subprocess.run(args, check=True, timeout=timeout)
 
 
-def start(*args, log):
-    stream = (RUN / log).open("ab", buffering=0)
-    logs.append(stream)
-    child = subprocess.Popen(args, stdout=stream, stderr=subprocess.STDOUT)
+def start(*args):
+    child = subprocess.Popen(args)
     children.append(child)
     return child
 
@@ -115,10 +112,10 @@ def main():
         command("s6-rc-compile", str(RUN / "bootdb"), "/s6/rc")
         dinit = start("dinit", "--system", "--container", "--services-dir", "/etc/dinit.d",
                      "--services-dir", "/run/dinit.d/generated", "--socket-path", "/run/dinitctl",
-                     "--log-file", str(RUN / "dinit-events.log"), "kurumi-anchor", log="dinit.log")
+                     "--log-file", "/dev/stderr", "kurumi-anchor")
         ready(lambda: Path("/run/dinitctl").is_socket(), "Dinit control socket")
         command("servicectl", "dinit", "list")  # Validates control protocol >= 5.
-        scan = start("s6-svscan", SCAN, log="control-plane.log")
+        scan = start("s6-svscan", SCAN)
         ready(lambda: Path(SCAN, ".s6-svscan/control").exists(), "s6-svscan")
         command("s6-rc-init", "-t", "10000", "-c", str(RUN / "bootdb"), "-l", LIVE, SCAN)
         command("s6-rc", "-l", LIVE, "-t", "15000", "-u", "change",
@@ -139,8 +136,6 @@ def main():
                 result = 1
             (RUN / "ready").unlink(missing_ok=True)
             (RUN / "stopped").write_text(str(result) + "\n")
-        for stream in logs:
-            stream.close()
     return result
 
 

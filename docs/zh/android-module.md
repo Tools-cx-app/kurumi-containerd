@@ -18,7 +18,7 @@ ZIP 包含 `arm64-v8a`、`armeabi-v7a`、`x86_64`、`x86` 二进制，
 CLI 通过 `rsbinder` 访问 `kurumi.containerd` 服务。root 所在的 SELinux 域需要能使用
 Binder、向 Android ServiceManager 注册和查询该服务，并传递文件描述符。这与是否将
 Binder 设备暴露给容器无关。以 root 执行 `kurumi-containerd show` 后，可用
-`service check kurumi.containerd` 确认注册状态。注册失败时检查 `/dev/kurumi/daemon.log`
+`service check kurumi.containerd` 确认注册状态。注册失败时检查 CLI 诊断
 和 SELinux 拒绝记录。从旧版 Unix socket daemon 升级时请重启设备，让旧实例释放锁。
 
 ## 持久化文件与命令
@@ -29,7 +29,6 @@ Binder 设备暴露给容器无关。以 root 执行 `kurumi-containerd show` �
 /data/adb/kurumi-containerd/
 ├── .kurumi-containerd/config.json
 ├── autostart.txt
-├── boot.log
 └── tmp/
 ```
 
@@ -62,11 +61,10 @@ alpine
 所有自启动条目都应设置 `container.foreground` 为 `false`。
 等待 `sys.boot_completed=1` 后，脚本按顺序处理条目：先检查容器是否已运行，
 再将停止的容器启动到后台。每次 CLI 调用限时 120 秒。
-某个条目失败时记录日志并继续处理后续条目，不会自动重试。
+某个条目失败时脚本会输出提示并继续处理后续条目。
 
-开机启动失败后查看 `/data/adb/kurumi-containerd/boot.log`。
-存在自启动文件时，启动脚本将自身输出重定向到这个文件；它不是持久化的容器控制台日志。
-参阅 [CLI 输出说明](usage.md#output-and-diagnostics)。
+API 运行期间，可通过 `/api/v1/logs/daemon` 查看自启动调用的 `pid` 和 `start` 诊断。
+后台控制台输出见 `/api/v1/logs/boot`。参阅 [HTTP API](api.md)。
 
 ## 停止容器或禁用自启动
 

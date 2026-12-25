@@ -153,14 +153,16 @@ fn main() -> std::process::ExitCode {
     } else if !matches!(cli.command, Commands::Daemon) {
         logging::init(cli.verbose, &command, cli.name.as_deref());
     }
-    match run(cli) {
+    let status = match run(cli) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) if output::is_broken_pipe(&error) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(error = %format_args!("{error:#}"), "command failed");
             std::process::ExitCode::FAILURE
         }
-    }
+    };
+    kurumi_containerd_daemon::ClientLog::finish();
+    status
 }
 
 #[allow(clippy::too_many_lines)]

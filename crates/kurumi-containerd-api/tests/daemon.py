@@ -50,13 +50,31 @@ def exercise(binary, home):
         token = token_file.read_text().strip()
         assert len(token) >= 32
         check(port, "/health", expected=401)
+        check(port, "/logs/daemon", expected=401)
+        assert not list(DIRECTORY.glob("*.log"))
+        assert check(port, "/logs/boot", token)["data"] == []
+        daemon = check(port, "/logs/daemon", token)["data"]
+        assert any(line["message"].startswith("[client] ") and 'command="show"' in line["message"]
+                   for line in daemon)
+        assert any("daemon started" in line["message"] for line in daemon)
+        assert any("API listening" in line["message"] for line in daemon)
         assert check(port, "/health", token)["data"]["status"] == "ok"
         assert check(port, "/daemon/status", token)["data"]["available"]
         assert check(port, "/containers", token)["data"] == []
         assert check(port, "/stats", token)["data"] == []
+        check(port, "/logs/missing/boot", token, expected=404)
+        registry = Path(home) / ".kurumi-containerd"
+        registry.mkdir(exist_ok=True)
+        (registry / "config.json").write_text(json.dumps({"containers": [
+            {"runtime": {}, "container": {"name": "app", "rootfs": "/tmp/rootfs"}}
+        ]}))
+        assert check(port, "/logs/app/boot", token) == check(port, "/containers/app/logs", token)
         subprocess.run([binary, "daemon-reload"], env=env, check=True, timeout=45)
         previous, pid = pid, daemon_pid()
         assert previous != pid
+        assert not list(DIRECTORY.glob("*.log"))
+        assert not any('command="show"' in line["message"]
+                       for line in check(port, "/logs/daemon", token)["data"])
         assert check(port, "/daemon/status", token)["data"]["available"]
     finally:
         os.kill(pid, signal.SIGTERM)

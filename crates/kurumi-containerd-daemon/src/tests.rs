@@ -83,6 +83,28 @@ fn frame_limit_accepts_exact_boundary_and_rejects_larger_messages() {
 }
 
 #[test]
+fn client_diagnostics_fit_within_the_existing_frame_limit() {
+    let request = Request {
+        config: None,
+        operation: Operation::Run {
+            command: vec!["x".repeat(MAX_FRAME - 256)],
+        },
+    };
+    let wire = WireRequestRef {
+        request: Some(&request),
+        attach_stdio: true,
+        client_log: &"y".repeat(256),
+    };
+    let mut bytes = Vec::new();
+    wire.write(&mut bytes).unwrap();
+    let decoded: WireRequest = read_frame(bytes.as_slice()).unwrap();
+    assert_eq!(decoded.client_log, "");
+    assert!(decoded.attach_stdio);
+    assert!(matches!(decoded.request.unwrap().operation,
+        Operation::Run { command } if command[0].len() == MAX_FRAME - 256));
+}
+
+#[test]
 fn truncated_headers_and_bodies_keep_io_errors() {
     let mut bytes = Vec::new();
     write_frame(&mut bytes, &Response::Done).unwrap();
@@ -172,10 +194,11 @@ fn requests_preserve_operation_fields_and_stdio_policy() {
         assert_eq!(operation.name(), name);
         assert_eq!(operation.uses_stdio(), stdio, "{name}");
         let request = WireRequest {
-            request: Request {
+            request: Some(Request {
                 config: None,
                 operation,
-            },
+            }),
+            client_log: String::new(),
             attach_stdio: stdio,
         };
         let expected = serde_json::to_value(&request).unwrap();

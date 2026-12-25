@@ -1,10 +1,12 @@
-use std::fs::{DirBuilder, File, OpenOptions};
+use std::fs::{DirBuilder, File};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::net::UnixDatagram;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use anstyle_parse::state::{Action, State, state_change};
-use kurumi_containerd_abi::fs::{OPEN_CLOEXEC, OPEN_NOFOLLOW, OPEN_NONBLOCK};
+use kurumi_containerd_abi::fs::{OPEN_CLOEXEC, OPEN_NOFOLLOW};
 use kurumi_containerd_abi::process::effective_uid;
 
 use crate::Result;
@@ -17,7 +19,7 @@ const DIRECTORY: &str = "/var/kurumi";
 #[cfg(target_os = "linux")]
 pub const SOCKET_PATH: &str = "/var/kurumi/socket.sock";
 
-/// Opens the private host directory shared by the daemon and logs.
+/// Opens the private host directory for the daemon and API token.
 /// # Errors
 /// Returns an error if root cannot create or verify the directory.
 pub fn socket_directory() -> Result<File> {
@@ -47,13 +49,6 @@ pub fn socket_directory() -> Result<File> {
     Ok(file)
 }
 
-#[derive(Clone, Copy)]
-pub enum LogFile {
-    Client,
-    Container,
-    Daemon,
-}
-
 /// # Errors
 /// Returns errors when the private daemon directory or token cannot be provisioned.
 pub fn api_token_path() -> Result<std::path::PathBuf> {
@@ -80,81 +75,48 @@ pub fn api_token_path() -> Result<std::path::PathBuf> {
     Ok(path)
 }
 
-impl LogFile {
-    /// # Errors
-    /// Returns an error for unsafe ownership, permissions or I/O failures.
-    pub fn read_console() -> Result<Option<File>> {
-        let _directory = socket_directory()?;
-        let path = Path::new(DIRECTORY).join("container.log");
-        let file = match File::options()
-            .read(true)
-            .custom_flags(OPEN_CLOEXEC | OPEN_NOFOLLOW | OPEN_NONBLOCK)
-            .open(&path)
-        {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        Self::validate(&file, &path)?;
-        Ok(Some(file))
-    }
+static CONSOLE: OnceLock<UnixDatagram> = OnceLock::new();
 
-    /// Opens a private, append-only writer in the daemon directory.
-    /// # Errors
-    /// Returns an error for an unsafe directory, unsafe file or I/O failure.
-    pub fn open(self) -> Result<File> {
-        let _directory = socket_directory()?;
-        let path = Path::new(DIRECTORY).join(match self {
-            Self::Client => "client.log",
-            Self::Container => "container.log",
-            Self::Daemon => "daemon.log",
-        });
-        let file = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .mode(0o600)
-            .custom_flags(OPEN_CLOEXEC | OPEN_NOFOLLOW | OPEN_NONBLOCK | libc::O_NOCTTY)
-            .open(&path)
-            .with_context(|| format!("cannot open {}", path.display()))?;
-        Self::validate(&file, &path)?;
-        Ok(file)
-    }
-
-    fn validate(file: &File, path: &Path) -> Result<()> {
-        let metadata = file.metadata()?;
-        ensure!(
-            metadata.is_file()
-                && metadata.uid() == 0
-                && metadata.mode().trailing_zeros() >= 6
-                && metadata.nlink() == 1,
-            "log must be a private root-owned regular file with one link: {}",
-            path.display()
-        );
-        Ok(())
-    }
+/// Installs the console channel before the daemon forks any monitors.
+///
+/// # Errors
+/// Returns an error if the channel is already installed.
+pub fn set_console_channel(channel: UnixDatagram) -> Result<()> {
+    ensure!(
+        CONSOLE.set(channel).is_ok(),
+        "console channel already installed"
+    );
+    Ok(())
 }
 
-pub(crate) struct ConsoleLog {
-    file: File,
+pub(crate) struct ConsoleLog<'a> {
+    channel: &'a UnixDatagram,
     record: Vec<u8>,
     prefix_len: usize,
     escape_state: State,
+    congested: bool,
 }
 
-impl ConsoleLog {
-    pub(crate) fn new(file: File, name: &str) -> Self {
+impl<'a> ConsoleLog<'a> {
+    pub(crate) fn for_container(name: &str) -> Option<Self> {
+        CONSOLE.get().map(|channel| Self::new(channel, name))
+    }
+
+    fn new(channel: &'a UnixDatagram, name: &str) -> Self {
         let record = format!("[{name}] ").into_bytes();
         let prefix_len = record.len();
         Self {
-            file,
+            channel,
             record,
             prefix_len,
             escape_state: State::Ground,
+            congested: false,
         }
     }
 
     pub(crate) fn append(&mut self, bytes: &[u8]) -> io::Result<()> {
         const MAX_LINE: usize = 16 * 1024;
+        self.congested = false;
         for &byte in bytes {
             if self.escape_state != State::Ground || byte == 0x1b {
                 let (next, action) = state_change(self.escape_state, byte);
@@ -178,7 +140,15 @@ impl ConsoleLog {
             if !self.record.ends_with(b"\n") {
                 self.record.push(b'\n');
             }
-            self.file.write_all(&self.record)?;
+            // Pay at most one socket timeout per PTY read, even for thousands of short lines.
+            if !self.congested
+                && let Err(error) = self.channel.send(&self.record)
+            {
+                if error.kind() != io::ErrorKind::WouldBlock {
+                    return Err(error);
+                }
+                self.congested = true;
+            }
             self.record.truncate(self.prefix_len);
         }
         Ok(())

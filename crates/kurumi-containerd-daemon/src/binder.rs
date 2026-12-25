@@ -8,13 +8,12 @@ use kurumi_containerd_abi::fs::anonymous_memory_file;
 use kurumi_containerd_abi::process::{effective_uid, parent_pid};
 use kurumi_containerd_abi::terminal::{receive_fds, send_fds};
 use kurumi_containerd_error::{ErrorContext as _, Result, RuntimeError, ensure};
-use kurumi_containerd_host::logs::LogFile;
 use rsbinder::{
     BinderResult, Caller, Interface, ParcelFileDescriptor, ProcessState, Status, StatusCode,
     Strong, calling_caller, hub, interface,
 };
 
-use crate::{MAX_FRAME, WireRequest, WireRequestRef, read_frame, write_frame};
+use crate::{MAX_FRAME, WireRequest, WireRequestRef, read_frame};
 
 pub(crate) const ENDPOINT: &str = "kurumi.containerd";
 pub(crate) type Listener = UnixStream;
@@ -78,7 +77,7 @@ pub(crate) fn lookup() -> Result<Option<Connection>> {
 impl Connection {
     pub(crate) fn submit(self, wire: &WireRequestRef<'_>) -> Result<UnixStream> {
         let mut payload = anonymous_memory_file("kurumi-request")?;
-        write_frame(&mut payload, wire)?;
+        wire.write(&mut payload)?;
         payload.rewind()?;
         let stdio = if wire.attach_stdio {
             vec![
@@ -148,12 +147,11 @@ pub fn serve_binder() -> Result<()> {
         effective_uid() == 0 && owner > 1,
         "Binder frontend requires a root daemon"
     );
-    let log = LogFile::Daemon.open()?;
     tracing_subscriber::fmt()
         .with_max_level(tracing::level_filters::LevelFilter::INFO)
         .with_target(false)
         .with_ansi(false)
-        .with_writer(log)
+        .with_writer(io::stderr)
         .try_init()
         .map_err(|error| {
             RuntimeError::Message(format!("failed to initialize Binder logging: {error}"))

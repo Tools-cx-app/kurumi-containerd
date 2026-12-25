@@ -19,7 +19,7 @@ The CLI uses `rsbinder` to reach the `kurumi.containerd` service. The root domai
 must be able to use Binder, register and find the service in Android ServiceManager,
 and transfer file descriptors. This is independent of exposing Binder to containers.
 As root, run `kurumi-containerd show` followed by `service check kurumi.containerd`.
-If registration fails, check `/dev/kurumi/daemon.log` and SELinux denials.
+If registration fails, check CLI diagnostics and SELinux denials.
 Reboot when upgrading from the Unix socket daemon so the old instance releases its lock.
 
 ## Persistent files and commands
@@ -30,7 +30,6 @@ The module keeps persistent data outside its installation directory:
 /data/adb/kurumi-containerd/
 ├── .kurumi-containerd/config.json
 ├── autostart.txt
-├── boot.log
 └── tmp/
 ```
 
@@ -65,12 +64,12 @@ alpine
 Set `container.foreground` to `false` for every autostart entry. After
 `sys.boot_completed=1`, the script processes entries in order, checks whether
 each container is already running, and starts stopped containers in the
-background. Each CLI attempt has a 120-second timeout. A failed entry is logged
-and processing continues; there are no automatic retries.
+background. Each CLI attempt has a 120-second timeout. The script reports each failure and
+continues with the next entry.
 
-Review `/data/adb/kurumi-containerd/boot.log` after boot failures. The boot
-script redirects its output there when an autostart file is present; it is
-not a persistent container-console log. See [CLI output](usage.md#output-and-diagnostics).
+While the API is running, read diagnostics from the script's `pid` and `start`
+commands at `/api/v1/logs/daemon` and background consoles at `/api/v1/logs/boot`.
+See the [HTTP API guide](api.md).
 
 ## Stop or disable startup
 

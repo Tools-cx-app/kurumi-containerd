@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Operation, Request, Response};
+use crate::{Operation, Request, Response, write_frame};
 
 #[test]
 fn accepts_only_identified_kernel_root_callers() {
@@ -25,13 +25,12 @@ fn payload(attach_stdio: bool) -> ParcelFileDescriptor {
             command: vec!["x".repeat(2 * 1024 * 1024)],
         },
     };
-    write_frame(
-        &mut file,
-        &WireRequestRef {
-            request: &request,
-            attach_stdio,
-        },
-    )
+    WireRequestRef {
+        request: Some(&request),
+        client_log: "command started\n",
+        attach_stdio,
+    }
+    .write(&mut file)
     .unwrap();
     file.rewind().unwrap();
     file.into()
@@ -51,8 +50,9 @@ fn hands_off_large_requests_stdio_and_duplex_replies() {
     let (mut worker, pid) = accept(&listener).unwrap().unwrap();
     assert_eq!(pid, Some(42));
     let (wire, received) = read_request(&worker).unwrap();
+    assert_eq!(wire.client_log, "command started\n");
     assert!(
-        matches!(wire.request.operation, Operation::Run { command } if command[0].len() == 2 * 1024 * 1024)
+        matches!(wire.request.unwrap().operation, Operation::Run { command } if command[0].len() == 2 * 1024 * 1024)
     );
     assert_eq!(received.len(), 3);
     for (descriptor, marker) in received.into_iter().zip([1, 2, 3]) {

@@ -64,22 +64,17 @@ debug 构建将诊断日志写入 stdout，release 构建写入 stderr。默认�
 前台 start/restart 在容器退出后报告完成；后台 start/restart 在启动成功后报告 init PID。
 TUI 会捕获非交互操作的结果和诊断输出。
 
-日志目录在 Linux 上为 `/var/kurumi/`，在 Android 上为 `/dev/kurumi/`。
-日志文件由 root 持有，创建权限为 `0600`。
+daemon 自动启动 [HTTP API](api.md)，默认监听 `127.0.0.1:8080`，使用启动时的 `HOME`。
+日志只保存在 API 进程内存中，daemon 重启后清空。每个接口都需要 Bearer 令牌。
 
-| 文件 | 内容 |
+| GET 路径 | 内容 |
 | --- | --- |
-| `client.log` | root 调用的 CLI 命令名和客户端诊断，`--verbose` 会加入 DEBUG 事件。 |
-| `daemon.log` | daemon 启动、收到的请求、执行结果和运行时诊断。 |
-| `container.log` | 后台容器控制台的 stdout 和 stderr。写入时过滤 ANSI 颜色等转义序列，每条记录以 `[容器名]` 开头。 |
+| `/api/v1/logs/daemon` | daemon 启动、请求、执行结果、API 和运行时诊断。root CLI 的命令名和诊断带有 `[client]` 前缀。 |
+| `/api/v1/logs/boot` | 所有后台容器的启动日志，过滤 ANSI 转义序列，每条记录以 `[容器名]` 开头。 |
+| `/api/v1/logs/{container}/boot` | 指定容器的启动日志，包括后台控制台 stdout 和 stderr。 |
 
-在 Linux 上运行 `sudo tail -f /var/kurumi/container.log` 即可跟踪后台输出。
-前台控制台以及 `run`、`enter` 会话的输出发送给调用方。长行或分次写出的行可能拆成多条记录。
-日志跨多次启动持续追加。
-Android 的 `/dev` 通常位于 tmpfs，重启设备会清空日志。
-
-daemon 会自动启动 [HTTP API](api.md)，默认监听 `127.0.0.1:8080`。它使用日志目录下的
-`api.token` 和 daemon 启动时的 `HOME`。
+在路径后加 `/stream` 可实时跟踪日志。前台控制台以及 `run`、`enter` 会话的输出发送给调用方。
+长行或分次写出的行可能拆成多条记录。
 
 升级正在运行的 daemon 时，`sudo kurumi-containerd daemon-reload` 会加载新二进制并停止它管理的容器。
 重新在后台启动容器后，即可查看控制台日志。
@@ -339,7 +334,7 @@ sudo -H kurumi-containerd scan
 而不是宿主总量。`show` 列出 daemon 内存中跟踪的容器，`scan` 校验这些记录的进程身份。
 运行状态与恢复元数据均保存在内存。CLI 在 daemon 不存在时自动拉起它。
 Linux 使用 `/var/kurumi/socket.sock`，Android 使用 `kurumi.containerd` Binder 服务。
-请求日志追加到日志目录的 `daemon.log`。daemon 脱离终端并由 PID 1 收养。
+通过 `/api/v1/logs/daemon` 查看请求日志。daemon 脱离终端并由 PID 1 收养。
 执行 `sudo kurumi-containerd daemon-reload` 会重启 daemon。旧 daemon 并行请求所有容器正常关机，
 各容器的 monitor 在 `runtime.stop_timeout_seconds` 到期后强制终止仍在运行的 init。
 旧 daemon 最多等待 25 秒让 monitor 完成清理，随后退出。此时仍在运行的容器会被强制终止。

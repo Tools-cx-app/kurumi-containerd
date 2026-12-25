@@ -12,9 +12,9 @@ sudo -H kurumi-containerd --name debian --verbose info
 ```
 
 release 诊断写入 stderr，debug 诊断写入 stdout。普通结果输出到 stdout。
-命令失败时查看 daemon 目录的 `client.log` 和 `daemon.log`。后台控制台输出写入同目录的
-`container.log`。在 Linux 上运行 `sudo tail -f /var/kurumi/container.log`，在 Android 上以
-root 身份运行 `tail -f /dev/kurumi/container.log`。
+命令失败时通过 `/api/v1/logs/daemon` 查阅诊断。
+跟踪后台控制台输出可使用 `/api/v1/logs/boot/stream`。重启前请先查看内存日志。
+认证和请求示例见 [HTTP API](api.md)。
 
 ## 配置或容器选择失败
 
@@ -71,6 +71,6 @@ cgroup v2 子树及 cgroup namespace；不要求 `cgroup.kill`。
 状态记录或把删除运行目录作为常规修复；先核对进程身份和完整错误链。
 
 Android 模块应使用模块 wrapper，以保持 HOME/TMP 一致。检查
-`/data/adb/kurumi-containerd/boot.log`、`autostart.txt` 中的精确名称和
+`/api/v1/logs/daemon` 中的启动诊断、`autostart.txt` 中的精确名称和
 `foreground: false`。每次启动尝试有 120 秒超时且不自动重试。详见
 [Android 部署](android-module.md)。

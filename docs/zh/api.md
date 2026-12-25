@@ -6,7 +6,7 @@
 
 CLI 在 daemon 不存在时自动启动它（Linux 使用 Unix socket，Android 使用 Binder）。daemon 启动独立的 Axum 子进程，并在退出时关闭它。
 API 使用 daemon 启动时的 `HOME` 查找容器配置，不能通过请求切换注册表。无需单独运行 HTTP 命令。
-若端口被占用、令牌文件不安全或启动失败，API 不可用，本地 CLI 仍可使用；检查 `daemon.log`。
+若端口被占用、令牌文件不安全或 API 启动失败，可在启动 daemon 的 CLI 中查看诊断。本地命令仍可使用。
 
 ## 访问
 
@@ -59,7 +59,9 @@ api -N "$base/containers/debian/stats/stream"
 | GET | `/tasks`、`/tasks/{id}`、`/tasks/{id}/stream` | 任务列表、详情和任务 SSE |
 | GET | `/stats`、`/stats/stream` | 全部容器资源快照和 SSE |
 | GET | `/containers/{name}/stats`、`/containers/{name}/stats/stream` | 单容器资源快照和 SSE |
-| GET | `/containers/{name}/logs`、`/containers/{name}/logs/stream` | 后台控制台历史日志和 SSE，查询参数 `tail=0..1000` |
+| GET | `/logs/daemon` | daemon、API 和运行时事件，CLI 诊断带有 `[client]` 前缀 |
+| GET | `/logs/boot` | 全部容器的启动日志，每条记录以 `[容器名]` 开头 |
+| GET | `/logs/{container}/boot` | 按容器名精确筛选的启动日志，移除容器名前缀 |
 | GET | `/events` | 初始 `snapshot` 以及 `container.started`、`container.stopped`、`container.restarted` |
 
 ## 归档与实时数据
@@ -80,5 +82,26 @@ api -o debian.kurumi "$base/files/导出任务返回的文件UUID"
 
 `stats` 事件按需每秒共享采样。CPU 按累计用时差计算，满载单核为 100%，首次采样及重启后首次值为 `null`。
 内存、Swap、I/O 以字节计，缺失的控制器和无限额字段返回 `null`。生命周期变化由快照对比产生，短暂状态可能被跳过。
-日志只读取共享 `container.log` 中该名称的完整行，历史在最近 4 MiB 内查找。默认历史 200 行，SSE 初始 100 行。
-重连时传 `Last-Event-ID` 恢复 `log` 事件，游标失效后接收 `reset`。日志按名称而非 UUID 区分，重用名称会包含旧记录。
+
+## 内存日志
+
+`/api/v1/logs/` 下的所有接口均需要 Bearer 令牌。历史响应的
+`data` 按时间从早到晚列出 `{"id":"…","message":"…"}`。在任一日志路径后加 `/stream`
+可订阅 SSE。使用上面的 `api` 函数查询或跟踪日志。
+
+```sh
+api "$base/logs/boot"
+api "$base/logs/debian/boot"
+api "$base/logs/daemon?tail=20"
+api -N "$base/logs/boot/stream?tail=0"
+api -N "$base/logs/debian/boot/stream"
+```
+
+`boot` 从容器启动开始持续收集后台控制台输出。默认返回内存中保留的全部记录，单容器查询按名称筛选。
+同名容器的多次启动可能出现在同一次查询中。`daemon` 和原有的 `/containers/{name}/logs` 默认返回最近 200 条。
+两类日志各保留最多 4 MiB 文本和 16,384 条记录，超过任一上限就淘汰最旧记录。所有容器共享 `boot` 额度。
+API 进程退出（包括 daemon 重启）后历史清空。通道拥塞时可能丢弃日志，monitor 会继续读取 PTY。
+
+可选参数 `tail` 取值 0 到 1000。SSE 默认先发送最近 100 条，`tail=0` 仅跟踪新增记录。
+重连时将最后一条记录的 `id` 作为 `Last-Event-ID` 请求头，继续接收 `log` 事件。
+游标过期或进程重启后先发送 `reset`，再按 `tail` 返回当前记录。

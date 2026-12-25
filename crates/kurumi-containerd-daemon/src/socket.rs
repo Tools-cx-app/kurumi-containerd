@@ -9,7 +9,7 @@ use kurumi_containerd_abi::terminal::receive_stream_fds;
 use kurumi_containerd_error::{ErrorContext as _, Result, ensure};
 use uds::UnixStreamExt;
 
-use crate::{SOCKET_PATH, WireRequest, WireRequestRef, read_frame, write_frame};
+use crate::{SOCKET_PATH, WireRequest, WireRequestRef, read_frame};
 
 pub(crate) const ENDPOINT: &str = SOCKET_PATH;
 pub(crate) type Listener = UnixListener;
@@ -45,7 +45,7 @@ pub(crate) fn lookup() -> Result<Option<Connection>> {
 
 impl Connection {
     pub(crate) fn submit(self, wire: &WireRequestRef<'_>) -> Result<UnixStream> {
-        write_frame(&self.stream, wire)?;
+        wire.write(&self.stream)?;
         if wire.attach_stdio {
             let sent = self
                 .stream

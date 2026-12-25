@@ -191,11 +191,11 @@ TUI 选择容器后使用 Backup 输入输出路径；备份不包含 config.jso
 
 CLI 在 daemon 不存在时自动拉起它。Linux 使用 `/var/kurumi/socket.sock`，Android 通过
 `rsbinder` 访问 `kurumi.containerd` Binder 服务，不回退到 Unix socket。
-日志目录在 Linux 上为 `/var/kurumi/`，在 Android 上为 `/dev/kurumi/`。
-`client.log` 记录客户端诊断，`daemon.log` 记录请求，`container.log` 按容器名记录后台控制台输出。
+日志只保存在内存中，重启后清空。`/api/v1/logs/daemon` 返回 daemon 和客户端诊断，
+`/api/v1/logs/boot` 返回所有容器的启动日志，`/api/v1/logs/{container}/boot` 返回指定容器的启动日志。
 
 daemon 同时拉起内置的 [Axum HTTP API](docs/zh/api.md)，默认地址为 `127.0.0.1:8080/api/v1`。
-Bearer 令牌保存在日志目录的 `api.token`，仅限 root 使用。无需单独启动或启用 Cargo feature。
+Bearer 令牌默认保存在 Linux 的 `/var/kurumi/api.token` 或 Android 的 `/dev/kurumi/api.token`，仅限 root 使用。无需单独启动或启用 Cargo feature。
 API 使用 daemon 启动时的 `HOME`。启动前可设置 `KURUMI_API_READ_ONLY=true`，
 也可用 `KURUMI_API_LISTEN` 指定其他回环地址。
 

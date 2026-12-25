@@ -3,8 +3,8 @@
 
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::net::UnixStream;
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -14,9 +14,9 @@ use kurumi_containerd_abi::process::{ForkResult, StandardStream, WaitStatus};
 use kurumi_containerd_abi::process::{duplicate_standard_stream, fork};
 use kurumi_containerd_abi::process::{set_child_subreaper, setsid, waitpid};
 use kurumi_containerd_abi::signal::{Signal, SignalActionFlags, SignalHandler, set_signal_handler};
-use kurumi_containerd_abi::terminal::{PollEvents, poll};
+use kurumi_containerd_abi::terminal::{PollEvents, poll, receive_fds, send_fds};
 use kurumi_containerd_error::{ErrorContext as _, Result, RuntimeError, ensure};
-use kurumi_containerd_host::logs::{LogFile, socket_directory};
+use kurumi_containerd_host::logs::{set_console_channel, socket_directory};
 use tracing::level_filters::LevelFilter;
 
 use crate::service::{Job, Service};
@@ -36,18 +36,24 @@ pub fn serve(verbose: bool) -> Result<()> {
     if !detach()? {
         return Ok(());
     }
-    let (lock, workers, listener) = match bind() {
+    let (diagnostics, daemon) = UnixDatagram::pair()?;
+    diagnostics.set_nonblocking(true)?;
+    let (lock, workers, listener) = match bind(
+        #[cfg(target_os = "android")]
+        &diagnostics,
+    ) {
         Ok(Some(bound)) => bound,
         Ok(None) => {
             let _ = startup_line("ready");
             return Ok(());
         }
         Err(error) => {
+            report_startup_logs(&daemon);
             let _ = startup_line(&format!("{error:#}"));
             return Err(error);
         }
     };
-    let result = run_server(workers, listener, verbose);
+    let result = run_server(workers, listener, verbose, diagnostics, daemon);
     if let Err(error) = &result {
         tracing::error!(error = %format_args!("{error:#}"), "daemon failed");
         let _ = startup_line(&format!("{error:#}"));
@@ -58,8 +64,14 @@ pub fn serve(verbose: bool) -> Result<()> {
     result
 }
 
-fn run_server(mut workers: Workers, listener: transport::Listener, verbose: bool) -> Result<()> {
-    let log = LogFile::Daemon.open()?;
+fn run_server(
+    mut workers: Workers,
+    listener: transport::Listener,
+    verbose: bool,
+    diagnostics: UnixDatagram,
+    daemon: UnixDatagram,
+) -> Result<()> {
+    let log = File::from(OwnedFd::from(diagnostics.try_clone()?));
     tracing_subscriber::fmt()
         .with_max_level(if verbose {
             LevelFilter::DEBUG
@@ -68,6 +80,7 @@ fn run_server(mut workers: Workers, listener: transport::Listener, verbose: bool
         })
         .with_target(false)
         .with_ansi(false)
+        .log_internal_errors(false)
         .with_writer(log)
         .try_init()
         .map_err(|error| {
@@ -82,12 +95,25 @@ fn run_server(mut workers: Workers, listener: transport::Listener, verbose: bool
             SignalActionFlags::empty(),
         )?;
     }
-    match launch_frontend("__api") {
+    let (client_log, client) = UnixDatagram::pair()?;
+    client_log.set_nonblocking(true)?;
+    let (console, container) = UnixDatagram::pair()?;
+    console.set_write_timeout(Some(Duration::from_millis(5)))?;
+    set_console_channel(console)?;
+    let logs = LogReceivers {
+        daemon,
+        client,
+        container,
+    };
+    match launch_frontend("__api", &diagnostics, Some(&logs)) {
         Ok(frontend) => workers.0.push(frontend),
         Err(error) => {
-            tracing::error!(%error, "HTTP API unavailable; continuing with local transport only");
+            let _ = writeln!(io::stderr(), "HTTP API unavailable: {error:#}");
+            report_startup_logs(&logs.daemon);
         }
     }
+    drop(logs);
+    drop(diagnostics);
     tracing::info!(
         pid = std::process::id(),
         endpoint = transport::ENDPOINT,
@@ -98,9 +124,20 @@ fn run_server(mut workers: Workers, listener: transport::Listener, verbose: bool
     duplicate_standard_stream(&null, StandardStream::Output)?;
     duplicate_standard_stream(&null, StandardStream::Error)?;
     drop(null);
-    let result = event_loop(workers, listener);
+    let result = event_loop(workers, listener, &client_log);
     tracing::info!("daemon stopped");
     result
+}
+
+// A failed frontend cannot serve its own startup errors. Forward queued diagnostics
+// to the launching CLI before the daemon detaches its standard streams.
+fn report_startup_logs(channel: &UnixDatagram) {
+    if channel.set_nonblocking(true).is_ok() {
+        let mut buffer = [0; 16 * 1024];
+        while let Ok(size) = channel.recv(&mut buffer) {
+            let _ = io::stderr().write_all(&buffer[..size]);
+        }
+    }
 }
 
 fn startup_line(line: &str) -> io::Result<()> {
@@ -144,7 +181,9 @@ fn detach() -> Result<bool> {
     }
 }
 
-fn bind() -> Result<Option<(File, Workers, transport::Listener)>> {
+fn bind(
+    #[cfg(target_os = "android")] diagnostics: &UnixDatagram,
+) -> Result<Option<(File, Workers, transport::Listener)>> {
     let lock = socket_directory()?;
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
@@ -171,7 +210,7 @@ fn bind() -> Result<Option<(File, Workers, transport::Listener)>> {
     };
     #[cfg(target_os = "android")]
     let (workers, listener) = {
-        let frontend = launch_frontend("__binder")?;
+        let frontend = launch_frontend("__binder", diagnostics, None)?;
         let listener = frontend.1.try_clone()?;
         (Workers(vec![frontend]), listener)
     };
@@ -179,7 +218,11 @@ fn bind() -> Result<Option<(File, Workers, transport::Listener)>> {
 }
 
 #[allow(unsafe_code)]
-fn event_loop(mut workers: Workers, listener: transport::Listener) -> Result<()> {
+fn event_loop(
+    mut workers: Workers,
+    listener: transport::Listener,
+    client_log: &UnixDatagram,
+) -> Result<()> {
     let mut service = Service::default();
     let mut sequence = 0_u64;
     let result = loop {
@@ -202,8 +245,9 @@ fn event_loop(mut workers: Workers, listener: transport::Listener) -> Result<()>
             Err(error) => break Err(error),
         };
         sequence = sequence.wrapping_add(1);
-        let prepared = match prepare(&mut service, &stream, sequence, client_pid) {
-            Ok(prepared) => prepared,
+        let prepared = match prepare(&mut service, &stream, sequence, client_pid, client_log) {
+            Ok(Some(prepared)) => prepared,
+            Ok(None) => continue,
             Err(error) => {
                 tracing::warn!(request_id = sequence, client_pid, error = %format_args!("{error:#}"), "request rejected");
                 reply(&stream, &Response::Error(format!("{error:#}")));
@@ -273,21 +317,62 @@ fn event_loop(mut workers: Workers, listener: transport::Listener) -> Result<()>
 #[derive(Default)]
 struct Workers(Vec<(i32, UnixStream)>);
 
-fn launch_frontend(command: &str) -> Result<(i32, UnixStream)> {
+/// Anonymous channels passed only to the daemon-managed API process.
+pub struct LogReceivers {
+    pub daemon: UnixDatagram,
+    pub client: UnixDatagram,
+    pub container: UnixDatagram,
+}
+
+impl LogReceivers {
+    fn send(&self, control: &UnixStream) -> io::Result<()> {
+        send_fds(
+            control.as_fd(),
+            &[
+                self.daemon.as_raw_fd(),
+                self.client.as_raw_fd(),
+                self.container.as_raw_fd(),
+            ],
+        )
+    }
+
+    /// Accepts the log channels on the frontend's existing control connection.
+    /// # Errors
+    /// Returns an error if the daemon did not send all three descriptors.
+    pub fn receive(control: impl AsFd) -> io::Result<Self> {
+        let [daemon, client, container]: [OwnedFd; 3] = receive_fds(control.as_fd(), 3)?
+            .try_into()
+            .map_err(|_| io::Error::other("missing log channels"))?;
+        Ok(Self {
+            daemon: daemon.into(),
+            client: client.into(),
+            container: container.into(),
+        })
+    }
+}
+
+fn launch_frontend(
+    command: &str,
+    diagnostics: &UnixDatagram,
+    logs: Option<&LogReceivers>,
+) -> Result<(i32, UnixStream)> {
     let (mut control, child) = UnixStream::pair()?;
     control.set_read_timeout(Some(Duration::from_secs(10)))?;
+    if let Some(logs) = logs {
+        logs.send(&control)?;
+    }
     let mut process = Command::new(std::env::current_exe()?)
         .arg(command)
         .stdin(Stdio::from(OwnedFd::from(child.try_clone()?)))
         .stdout(Stdio::from(OwnedFd::from(child)))
-        .stderr(LogFile::Daemon.open()?)
+        .stderr(Stdio::from(OwnedFd::from(diagnostics.try_clone()?)))
         .spawn()?;
     let mut ready = [0];
     if control.read_exact(&mut ready).is_err() || ready != *b"R" {
         let _ = process.kill();
         let _ = process.wait();
         return Err(RuntimeError::Message(format!(
-            "{command} failed its startup handshake; check daemon.log"
+            "{command} failed its startup handshake"
         )));
     }
     tracing::info!(pid = process.id(), command, "daemon frontend started");
@@ -361,11 +446,21 @@ fn prepare(
     stream: &UnixStream,
     id: u64,
     client_pid: Option<u32>,
-) -> Result<Prepared> {
+    client_log: &UnixDatagram,
+) -> Result<Option<Prepared>> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
     let (wire, stdio) = transport::read_request(stream)?;
-    let request = wire.request;
+    if !wire.client_log.is_empty() {
+        let _ = client_log.send(wire.client_log.as_bytes());
+    }
+    let Some(request) = wire.request else {
+        ensure!(
+            !wire.attach_stdio && !wire.client_log.is_empty(),
+            "empty daemon request"
+        );
+        return Ok(None);
+    };
     let log = RequestLog {
         id,
         client_pid,
@@ -387,7 +482,7 @@ fn prepare(
         Ok(job) => job,
         Err(error) => Err(Response::Error(format!("{error:#}"))),
     };
-    Ok(Prepared { job, stdio, log })
+    Ok(Some(Prepared { job, stdio, log }))
 }
 
 fn attach_stdio(descriptors: &[OwnedFd]) -> Result<()> {

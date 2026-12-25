@@ -93,8 +93,8 @@ a selected systemd unit. [Service controls](usage.md#manage-container-services)
   Linux and Android; noninteractive TUI management remains available when built.
 - TUI captured output is limited to the first 1 MiB of combined stdout/stderr.
   `run` takes separate executable/argument fields and does not parse shell syntax.
-- Background monitors append PTY output to `container.log` in the daemon directory.
-  Operators manage log retention. Android's `/dev` is normally cleared at reboot.
+- The API keeps bounded `daemon` and `boot` histories in memory until restart.
+  Use the endpoints under `/api/v1/logs/` for history and SSE.
 - Namespace, mount, cgroup, and image operations require suitable privileges and
   kernel support. Image installation also needs loop devices and `mke2fs` or
   `mkfs.ext4`; image installation requires `--size`, which directory installation

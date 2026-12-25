@@ -13,10 +13,9 @@ sudo -H kurumi-containerd --name debian --verbose info
 ```
 
 Release diagnostics go to stderr; debug diagnostics go to stdout. Ordinary
-results use stdout. For a failed command, check `client.log` and `daemon.log`
-in the daemon directory. For a background container, follow `container.log` in the
-same directory. On Linux use `sudo tail -f /var/kurumi/container.log` and on
-Android use `/dev/kurumi/container.log` as root.
+results use stdout. For a failed command, check `/api/v1/logs/daemon`. Follow background consoles at `/api/v1/logs/boot/stream`.
+Check the in-memory logs before restarting. See the authentication examples in the
+[HTTP API guide](api.md).
 
 ## Configuration and selection
 
@@ -95,6 +94,6 @@ Avoid editing state records or deleting the runtime directory as routine repairs
 inspect process identity and the full error chain first.
 
 Use the Android module wrapper to keep HOME/TMP consistent. Check
-`/data/adb/kurumi-containerd/boot.log`, exact names in `autostart.txt` and
+startup diagnostics at `/api/v1/logs/daemon`, exact names in `autostart.txt` and
 `foreground: false`. Each startup attempt has a 120-second timeout and no
 automatic retry. See [Android deployment](android-module.md).

@@ -253,10 +253,10 @@ without large Binder transactions or a filesystem socket on Android.
 
 An absent endpoint triggers automatic daemon startup and a client log message.
 The daemon double-forks, creates a separate session, and is adopted by PID 1.
-Its standard streams point to `/dev/null`. In the private daemon directory, root CLI
-processes append diagnostics to `client.log`, the daemon writes request and
-runtime events to `daemon.log`, and monitors append background console records
-to `container.log`. Monitors keep draining the PTY if logging fails.
+Its standard streams point to `/dev/null`. The root CLI sends diagnostics through the authenticated
+local transport. The daemon passes three anonymous datagram channels to its API child
+for client, daemon and background console records. The API holds bounded histories
+in memory and serves JSON and SSE. Monitors keep draining the PTY if logging fails.
 
 The daemon retains `RuntimeRegistry` and one private `StateStore` per container.
 Anonymous memfd records share state with single-threaded request workers and

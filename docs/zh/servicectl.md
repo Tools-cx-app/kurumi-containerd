@@ -134,8 +134,8 @@ bundle，因为该入口已负责启动 Dinit；不要再由 s6 service graph �
 
 入口程序依次编译源码 graph、启动 `s6-svscan`、运行 `s6-rc-init`、启动核心 daemon，最后启动
 包含持久化 enabled-unit bundle 的 `default`。只有这些转换都成功后，才会创建
-`/run/kurumi-services/ready`。每次 Kurumi 代际都需要全新的私有 `/run`。日志位于
-`/run/kurumi-services/dinit.log`、`dinit-events.log` 和 `control-plane.log`；所有控制
+`/run/kurumi-services/ready`。每次 Kurumi 代际都需要全新的私有 `/run`。Dinit 和 s6 将日志发送到
+容器控制台，后台运行时可通过 `/api/v1/logs/boot` 查看。所有控制
 socket 和运行时状态都留在私有 `/run` 中。`/s6/rc` 下的启用状态/服务定义以及 rootfs 中的
 property 状态会在停止后保留。示例标记位于 `/var/lib/kurumi-demo`。
 

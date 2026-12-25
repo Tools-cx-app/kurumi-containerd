@@ -185,7 +185,10 @@ fn service_waits_for_boot_and_continues_after_start_failure() -> Result<()> {
         .env("PATH", path)
         .env("CALLS", &calls)
         .env("BOOT_STATE", &state);
-    run(&mut service)?;
+    let output = service.output()?;
+    assert!(output.status.success());
+    assert!(String::from_utf8(output.stdout)?.contains("Startup failed: broken"));
+    assert!(!data.join("boot.log").exists());
     let rows = fs::read_to_string(&calls)?;
     let expected = [
         ("running", "pid"),
@@ -199,11 +202,6 @@ fn service_waits_for_boot_and_continues_after_start_failure() -> Result<()> {
     .map(|(name, command)| format!("{}|--name|{name}|{command}\n", data.display()))
     .concat();
     assert_eq!(rows, expected);
-    assert!(
-        fs::read_to_string(data.join("boot.log"))?
-            .to_lowercase()
-            .contains("failed")
-    );
     fs::write(module.join("disable"), "")?;
     run(&mut service)?;
     assert_eq!(fs::read_to_string(calls)?, rows);

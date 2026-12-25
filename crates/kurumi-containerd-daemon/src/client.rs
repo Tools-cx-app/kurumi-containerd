@@ -6,6 +6,7 @@ use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
@@ -15,6 +16,54 @@ use kurumi_containerd_error::{ErrorContext as _, Result, bail, ensure};
 use kurumi_containerd_host::process::ProcessHandle;
 
 use crate::{Operation, Request, Response, SERVE_COMMAND, WireRequestRef, read_frame, transport};
+
+/// Batches root CLI diagnostics until the command connects, including autostart.
+pub struct ClientLog;
+
+static PENDING: Mutex<String> = Mutex::new(String::new());
+
+impl ClientLog {
+    fn take() -> String {
+        std::mem::take(
+            &mut *PENDING
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
+    /// Forward diagnostics from local commands and failures without starting a daemon.
+    pub fn finish() {
+        let text = Self::take();
+        if !text.is_empty()
+            && let Ok(Some(connection)) = transport::lookup()
+        {
+            let _ = connection.submit(&WireRequestRef {
+                request: None,
+                attach_stdio: false,
+                client_log: &text,
+            });
+        }
+    }
+}
+
+impl Write for ClientLog {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        const LIMIT: usize = 32 * 1024;
+        let mut pending = PENDING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let text = String::from_utf8_lossy(bytes);
+        if pending.len() + text.len() > LIMIT {
+            pending.clear();
+        }
+        pending.push_str(&text[..text.floor_char_boundary(LIMIT)]);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 /// Connects CLI or HTTP frontends to the daemon without sharing runtime process state.
 #[derive(Clone)]
@@ -127,8 +176,9 @@ impl Client {
         let stream = self
             .connect()?
             .submit(&WireRequestRef {
-                request,
+                request: Some(request),
                 attach_stdio,
+                client_log: &ClientLog::take(),
             })
             .context("failed to send daemon request")?;
         if foreground {
@@ -213,10 +263,11 @@ impl Client {
 
 fn probe(connection: transport::Connection) -> Result<()> {
     let stream = connection.submit(&WireRequestRef {
-        request: &Request {
+        request: Some(&Request {
             config: None,
             operation: Operation::List,
-        },
+        }),
+        client_log: "",
         attach_stdio: false,
     })?;
     stream.set_read_timeout(Some(Duration::from_secs(30)))?;
