@@ -148,13 +148,6 @@ GNU Linux targets also generate Debian/RPM packages and need `readelf`,
 executing it. musl and Android generate tar.xz only. Package names, debug/TUI
 suffixes and prerelease version ordering match the release workflow.
 
-Normal `cargo test --workspace` includes archive, Android module and shell-script
-tests. To exercise Debian/RPM packaging with native package tools installed:
-
-```sh
-cargo test -p xtask native_packages -- --ignored
-```
-
 Cross-toolchain setup may set `CARGO_BUILD_TARGET`. Unset it before invoking
 `cargo xtask` so the task binary runs on the host; select the runtime target with
 `--target`. CI does this explicitly.

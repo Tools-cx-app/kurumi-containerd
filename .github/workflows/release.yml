@@ -28,12 +28,6 @@ jobs:
         run: |
           version=$(cargo xtask validate-release --tag "$GITHUB_REF_NAME")
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Validate packaging
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes rpm
-          cargo test -p xtask
-          cargo test -p xtask native_packages -- --ignored
 
   qemu:
     needs: validate

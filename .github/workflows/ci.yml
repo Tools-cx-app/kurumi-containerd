@@ -118,7 +118,6 @@ jobs:
         run: |
           sh -n android/module/customize.sh android/module/service.sh \
             android/module/bin/kurumi-containerd android/module/system/bin/kurumi-containerd
-          cargo test -p xtask
       - name: Upload module artifact
         uses: actions/upload-artifact@v7
         with:

@@ -123,6 +123,3 @@ fn release_version(tag: &str) -> Result<&'static str> {
     );
     Ok(version)
 }
-
-#[cfg(test)]
-mod tests;

@@ -129,13 +129,6 @@ GNU Linux 目标还会生成 Debian/RPM 包，需要 `readelf`、`dpkg-deb`、`r
 `rpm`。依赖从目标 ELF 读取，不执行交叉编译的文件；musl、Android 仅生成 tar.xz。
 文件名、debug/TUI 后缀及预发布版本排序沿用原发布规则。
 
-普通 `cargo test --workspace` 包含归档、Android 模块及 shell 脚本测试。
-安装原生打包工具后，额外验证 Debian/RPM：
-
-```sh
-cargo test -p xtask native_packages -- --ignored
-```
-
 交叉工具链可能设置 `CARGO_BUILD_TARGET`；调用 `cargo xtask` 前先取消该变量，
 让任务程序在宿主机运行，再用 `--target` 选择运行时目标。CI 已显式处理。
 
