@@ -154,6 +154,13 @@ pub async fn download(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Re
     let artifact = app.files.get(id)?;
     let file = File::open(&artifact.path).await.map_err(internal)?;
     let length = file.metadata().await.map_err(internal)?.len();
+    // Storage::reserve chooses this filename from the server's archive formats.
+    let filename = artifact
+        .path
+        .file_name()
+        .ok_or(Error::INTERNAL)?
+        .to_string_lossy();
+    let disposition = format!("attachment; filename=\"{filename}\"");
     let stream = ReaderStream::new(file).map(move |chunk| {
         let _keep_alive = &artifact;
         chunk
@@ -162,7 +169,7 @@ pub async fn download(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Re
         [
             (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
             (header::CONTENT_LENGTH, length.to_string()),
-            (header::CONTENT_DISPOSITION, "attachment".to_owned()),
+            (header::CONTENT_DISPOSITION, disposition),
         ],
         Body::from_stream(stream),
     )

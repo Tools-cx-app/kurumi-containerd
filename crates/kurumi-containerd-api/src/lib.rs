@@ -39,6 +39,8 @@ mod files;
 mod logs;
 mod monitor;
 mod tasks;
+#[cfg(feature = "webui")]
+mod webui;
 
 #[cfg(test)]
 #[path = "../tests/unit/routes.rs"]
@@ -223,7 +225,9 @@ async fn guard(State(app): State<App>, request: Request, next: Next) -> Response
 
 async fn daemon_status(State(app): State<App>) -> Result<Json<Value>> {
     let available = app.blocking(|client| Ok(client.is_available())).await?;
-    Ok(data(json!({"available":available})))
+    Ok(data(
+        json!({"available": available, "read_only": app.read_only}),
+    ))
 }
 
 async fn check(State(app): State<App>) -> Result<Json<Value>> {
@@ -241,7 +245,7 @@ async fn check(State(app): State<App>) -> Result<Json<Value>> {
 }
 
 fn router(app: App) -> Router {
-    let routes = Router::new()
+    let endpoints = Router::new()
         .route("/health", get(async || data(json!({"status":"ok"}))))
         .route(
             "/version",
@@ -273,11 +277,14 @@ fn router(app: App) -> Router {
         .route("/tasks", get(tasks::list))
         .route("/tasks/{id}", get(tasks::detail))
         .route("/tasks/{id}/stream", get(tasks::stream));
-    Router::new()
-        .nest("/api/v1", routes)
+    let router = Router::new()
+        .nest("/api/v1", endpoints)
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
-        .with_state(app)
+        .with_state(app);
+    #[cfg(feature = "webui")]
+    let router = router.merge(webui::routes());
+    router
 }
 
 struct LimitedListener(TcpListener, Arc<Semaphore>);

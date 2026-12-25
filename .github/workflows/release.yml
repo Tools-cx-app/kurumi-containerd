@@ -33,9 +33,13 @@ jobs:
     needs: validate
     uses: ./.github/workflows/qemu.yml
 
+  webui:
+    needs: validate
+    uses: ./.github/workflows/webui.yml
+
   build:
     name: Build (${{ matrix.target }})
-    needs: qemu
+    needs: [qemu, webui]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -111,6 +115,18 @@ jobs:
           name: kurumi-containerd-android-${{ matrix.abi }}
           path: target/${{ matrix.target }}/release/kurumi-containerd
           if-no-files-found: error
+      - &download-webui
+        name: Download WebUI
+        uses: actions/download-artifact@v8
+        with:
+          name: webui-assets
+          path: webui/gen/web/
+      - name: Build and package release with WebUI
+        env:
+          KURUMI_WEBUI_PREBUILT: "1"
+        run: |
+          unset CARGO_BUILD_TARGET
+          cargo xtask dist --target "${{ matrix.target }}" --release --with-webui
       - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
@@ -121,7 +137,7 @@ jobs:
 
   with-tui:
     name: Build with TUI (${{ matrix.target }})
-    needs: qemu
+    needs: [qemu, webui]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -151,6 +167,13 @@ jobs:
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host.
           cargo xtask dist --target "${{ matrix.target }}" --with-tui --release
+      - *download-webui
+      - name: Build and package release with TUI and WebUI
+        env:
+          KURUMI_WEBUI_PREBUILT: "1"
+        run: |
+          unset CARGO_BUILD_TARGET
+          cargo xtask dist --target "${{ matrix.target }}" --with-tui --with-webui --release
       - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:

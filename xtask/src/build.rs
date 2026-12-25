@@ -72,12 +72,21 @@ pub struct BuildFlags {
     /// Use the release profile and enable shared PID/IPC support.
     #[arg(short, long)]
     pub release: bool,
-    /// Include the terminal manager (Linux only).
-    #[arg(long)]
-    pub with_tui: bool,
+    #[command(flatten)]
+    pub interfaces: Interfaces,
     /// Print detailed Cargo output.
     #[arg(short, long)]
     pub verbose: bool,
+}
+
+#[derive(Args, Default)]
+pub struct Interfaces {
+    /// Include the terminal manager (Linux only).
+    #[arg(long)]
+    pub with_tui: bool,
+    /// Embed the Tessera browser interface served by the HTTP API.
+    #[arg(long)]
+    pub with_webui: bool,
 }
 
 impl BuildFlags {
@@ -87,7 +96,7 @@ impl BuildFlags {
 
     pub fn validate(&self, target: Option<Target>) -> Result<()> {
         ensure!(
-            !self.with_tui || target.is_none_or(|target| target.abi.is_none()),
+            !self.interfaces.with_tui || target.is_none_or(|target| target.abi.is_none()),
             "--with-tui is supported only for Linux targets"
         );
         Ok(())
@@ -104,7 +113,11 @@ pub struct BuildArgs {
 }
 
 pub fn build(target: Option<Target>, flags: &BuildFlags) -> Result<()> {
-    run(&mut build_command(target, flags)?)
+    let mut command = build_command(target, flags)?;
+    if flags.interfaces.with_webui {
+        crate::webui::prepare(flags.release)?;
+    }
+    run(&mut command)
 }
 
 pub fn build_command(target: Option<Target>, flags: &BuildFlags) -> Result<Command> {
@@ -114,7 +127,7 @@ pub fn build_command(target: Option<Target>, flags: &BuildFlags) -> Result<Comma
         command.args(["ndk", "--platform", "29", "--target", abi]);
     }
     command.arg("build");
-    if flags.with_tui {
+    if flags.interfaces.with_tui {
         command.args(["--package", "kurumi-containerd"]);
     } else {
         command.args(["--workspace", "--exclude", "xtask"]);
@@ -125,8 +138,11 @@ pub fn build_command(target: Option<Target>, flags: &BuildFlags) -> Result<Comma
     if flags.release {
         command.args(["--release", "--features", "kurumi-containerd/servicectl"]);
     }
-    if flags.with_tui {
+    if flags.interfaces.with_tui {
         command.args(["--features", "kurumi-containerd/tui"]);
+    }
+    if flags.interfaces.with_webui {
+        command.args(["--features", "kurumi-containerd/webui"]);
     }
     if flags.verbose {
         command.arg("--verbose");

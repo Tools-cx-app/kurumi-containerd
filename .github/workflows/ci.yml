@@ -10,6 +10,8 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
+      - "webui/**"
+      - ".github/workflows/webui.yml"
       - ".cargo/**"
       - "android/**"
       - ".github/workflows/ci.yml"
@@ -20,6 +22,8 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
+      - "webui/**"
+      - ".github/workflows/webui.yml"
       - ".cargo/**"
       - "android/**"
       - ".github/workflows/ci.yml"
@@ -33,12 +37,15 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  webui:
+    uses: ./.github/workflows/webui.yml
+
   qemu:
     uses: ./.github/workflows/qemu.yml
 
   android:
     name: Android (${{ matrix.abi }})
-    needs: qemu
+    needs: [qemu, webui]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -97,6 +104,24 @@ jobs:
           name: kurumi-containerd-android-${{ matrix.abi }}
           path: target/${{ matrix.target }}/release/kurumi-containerd
           if-no-files-found: error
+      - &download-webui
+        name: Download WebUI
+        uses: actions/download-artifact@v8
+        with:
+          name: webui-assets
+          path: webui/gen/web/
+      - &build-webui
+        name: Build with WebUI
+        env:
+          KURUMI_WEBUI_PREBUILT: "1"
+        run: |
+          unset CARGO_BUILD_TARGET
+          cargo xtask build --target ${{ matrix.target }} --release --with-webui
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kurumi-containerd-android-${{ matrix.abi }}-with-webui
+          path: target/${{ matrix.target }}/release/kurumi-containerd
+          if-no-files-found: error
 
   android-module:
     name: Android module
@@ -127,7 +152,7 @@ jobs:
 
   linux:
     name: Linux (${{ matrix.target }})
-    needs: qemu
+    needs: [qemu, webui]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -175,10 +200,17 @@ jobs:
           name: kurumi-containerd-linux-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/kurumi-containerd
           if-no-files-found: error
+      - *download-webui
+      - *build-webui
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kurumi-containerd-linux-${{ matrix.target }}-with-webui
+          path: target/${{ matrix.target }}/release/kurumi-containerd
+          if-no-files-found: error
 
   with-tui:
     name: Linux with TUI (${{ matrix.target }})
-    needs: qemu
+    needs: [qemu, webui]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -215,6 +247,18 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: kurumi-containerd-linux-${{ matrix.target }}-with-tui
+          path: target/${{ matrix.target }}/release/kurumi-containerd
+          if-no-files-found: error
+      - *download-webui
+      - name: Build with TUI and WebUI
+        env:
+          KURUMI_WEBUI_PREBUILT: "1"
+        run: |
+          unset CARGO_BUILD_TARGET
+          cargo xtask build --target ${{ matrix.target }} --release --with-tui --with-webui
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kurumi-containerd-linux-${{ matrix.target }}-with-tui-with-webui
           path: target/${{ matrix.target }}/release/kurumi-containerd
           if-no-files-found: error
 

@@ -60,6 +60,7 @@ The CLI package is `kurumi-containerd`. Optional features default to off:
 | --- | --- |
 | No features | CLI with default isolation |
 | `--features tui` | Terminal manager and `tui` subcommand |
+| `--features webui` | Serve the built browser assets from `/ui/` |
 | `--features servicectl` | Shared PID/IPC configuration and runtime support |
 | `--features tui,servicectl` | Both optional capabilities |
 
@@ -74,6 +75,21 @@ feature. xtask and CI release builds enable `servicectl`; debug builds omit it.
 Linux also provides `-with-tui` artifacts. Direct Cargo builds must select features
 explicitly; Cargo profiles do not enable them automatically. Verify the relevant
 combinations when changing gated code.
+
+## WebUI builds
+
+The independent `webui/` workspace uses `wasm32-unknown-unknown`, `cargo-tessera` 1.1.0 and
+Binaryen (`wasm-opt` 110 or newer for release). Linux supports combining both interfaces.
+
+```sh
+cargo xtask webui --release
+cargo xtask build --release --with-webui
+cargo xtask build --release --with-webui --with-tui
+cargo xtask build --release --target arm64-v8a --with-webui
+```
+
+CI builds `webui/gen/web/` once and sets `KURUMI_WEBUI_PREBUILT=1` in jobs that reuse these
+assets from the same revision. `dist` and `package` include `-with-webui` in the artifact name.
 
 ## Embedding QEMU
 

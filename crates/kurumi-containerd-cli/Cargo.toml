@@ -16,6 +16,7 @@ servicectl = [
   "kurumi-containerd-tui?/servicectl",
 ]
 tui = ["dep:kurumi-containerd-tui"]
+webui = ["kurumi-containerd-api/webui"]
 
 [dependencies]
 kurumi-containerd-api = { path = "../kurumi-containerd-api" }

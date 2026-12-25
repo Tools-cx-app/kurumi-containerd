@@ -63,6 +63,51 @@ async fn bearer_required_and_read_only_blocks_mutations() {
 }
 
 #[tokio::test]
+async fn daemon_status_advertises_write_policy() {
+    for read_only in [false, true] {
+        let (_home, app) = fixture(read_only);
+        let response = call(&app, Method::GET, "/daemon/status", "").await;
+        let status: Value = serde_json::from_str(&text(response).await).unwrap();
+        assert_eq!(status["data"]["read_only"], read_only);
+        assert!(status["data"]["available"].is_boolean());
+    }
+}
+
+#[cfg(feature = "webui")]
+#[tokio::test]
+async fn webui_is_public_but_rest_and_streams_require_authentication() {
+    let (_home, app) = fixture(true);
+    let get = |uri: &str| {
+        let request = HttpRequest::builder().uri(uri).body(Body::empty()).unwrap();
+        router(app.clone()).oneshot(request)
+    };
+    let redirect = get("/ui").await.unwrap();
+    assert_eq!(redirect.status(), StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(redirect.headers()[header::LOCATION], "/ui/");
+    let entry = get("/ui/").await.unwrap();
+    assert_eq!(entry.status(), StatusCode::OK);
+    assert_eq!(
+        entry.headers()[header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    assert!(text(entry).await.contains("./boot.js"));
+    for uri in [
+        "/ui/pkg-web/kurumi_webui.d.ts",
+        "/ui/private.js",
+        "/ui/%2e%2e/Cargo.toml",
+    ] {
+        assert_eq!(get(uri).await.unwrap().status(), StatusCode::NOT_FOUND);
+    }
+    for uri in [
+        "/api/v1/health",
+        "/api/v1/stats/stream",
+        "/api/v1/logs/boot/stream",
+    ] {
+        assert_eq!(get(uri).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[tokio::test]
 async fn log_routes_require_the_api_prefix() {
     let (_home, app) = fixture(true);
     for path in ["/v1/logs/boot", "/v1/logs/daemon", "/v1/logs/boot/stream"] {

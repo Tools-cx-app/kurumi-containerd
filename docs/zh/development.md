@@ -52,6 +52,7 @@ CLI 包名为 `kurumi-containerd`，默认不启用可选 feature：
 | --- | --- |
 | 不带 feature | CLI 和默认隔离模式 |
 | `--features tui` | 加入终端管理界面和 `tui` 子命令 |
+| `--features webui` | 在 `/ui/` 提供已构建的浏览器资源 |
 | `--features servicectl` | 加入共享 PID/IPC 配置与运行时支持 |
 | `--features tui,servicectl` | 同时启用两项 |
 
@@ -65,6 +66,21 @@ cargo clippy --workspace --all-targets --features tui,servicectl -- -D warnings
 release 构建启用 `servicectl`，debug 不启用；Linux 另有 `-with-tui` 产物。
 直接使用 Cargo 时仍需显式选择 feature，Cargo profile 不会自动启用它们。
 修改受 feature 控制的代码时，检查对应组合。
+
+## 构建 WebUI
+
+独立工作区 `webui/` 使用 `wasm32-unknown-unknown` 和 `cargo-tessera` 1.1.0。
+release 需要 Binaryen 的 `wasm-opt` 110 或更高版本。Linux 可同时启用两个界面。
+
+```sh
+cargo xtask webui --release
+cargo xtask build --release --with-webui
+cargo xtask build --release --with-webui --with-tui
+cargo xtask build --release --target arm64-v8a --with-webui
+```
+
+CI 每次工作流构建一次 `webui/gen/web/`，复用同一版本产物的任务设置 `KURUMI_WEBUI_PREBUILT=1`。
+`dist` 和 `package` 在包名中添加 `-with-webui`。
 
 ## 内嵌 QEMU
 

@@ -1,0 +1,114 @@
+:root {
+  color-scheme: light;
+  --bg: #edf3f1;
+  --ink: #142e29;
+  --paper: #fff;
+  --accent: #006b58;
+  --on-accent: #fff;
+  --border: #c3d2cd;
+  --muted: #50655e;
+  font: 16px system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0e1715;
+    --ink: #edf6f3;
+    --paper: #192824;
+    --accent: #82debe;
+    --on-accent: #00382f;
+    --border: #40534d;
+    --muted: #b4c9c2;
+  }
+}
+* { box-sizing: border-box; }
+html, body, [data-tessera-scene], canvas { display: block; width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { background: var(--bg); color: var(--ink); }
+canvas { outline: none; touch-action: none; user-select: none; }
+#welcome:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  overflow: auto;
+  background: var(--bg);
+}
+section, dialog {
+  color: var(--ink);
+  background: var(--paper);
+  border-radius: 28px;
+  box-shadow: 0 24px 80px #142f4014;
+}
+section { display: grid; grid-template-columns: 46% 1fr; overflow: hidden; width: min(880px, 100%); }
+.illustration {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 28%, #167668, #004c44 58%, #003632);
+}
+.illustration::before {
+  content: "";
+  position: absolute;
+  inset: -60%;
+  background: linear-gradient(#cafff525 1px, transparent 1px), linear-gradient(90deg, #cafff525 1px, transparent 1px);
+  background-size: 44px 44px;
+  transform: scaleY(.6) rotate(45deg);
+  mask-image: radial-gradient(closest-side, black, transparent);
+}
+.stack { position: absolute; inset: 50% auto auto 50%; transform: translateY(-44px); }
+.stack i {
+  display: block;
+  position: absolute;
+  width: 174px;
+  height: 174px;
+  transform: translate(-50%, -50%) scaleY(.6) rotate(45deg);
+  border: 2px solid #cbffef;
+  border-radius: 28px;
+  background: linear-gradient(135deg, #d0ffeb, #75e6bd);
+  box-shadow: 2px 2px #74cdae, 5px 5px #5ab89a, 9px 9px #44aa90, 22px 22px 50px #002e2c77;
+}
+.stack i:first-child { top: 100px; background: #138675; border-color: #64cbb0; }
+.stack i:nth-child(2) { top: 50px; background: #37b89b; border-color: #86ebce; }
+.stack i:last-child::after {
+  content: "";
+  position: absolute;
+  inset: 28%;
+  background: linear-gradient(90deg, #04715e 44%, transparent 44% 56%, #04715e 56%);
+  mask-image: linear-gradient(black 44%, transparent 44% 56%, black 56%);
+  border-radius: 10px;
+}
+#login { padding: clamp(28px, 5.5vw, 62px); }
+.brand { display: flex; gap: 12px; align-items: center; font-weight: 650; letter-spacing: -.02em; }
+h1 { font-size: 2rem; margin: 44px 0 6px; letter-spacing: -.035em; }
+h2 { margin: 0 0 20px; font-size: 1.25rem; overflow-wrap: anywhere; }
+#endpoint { color: var(--muted); font: 14px monospace; margin-bottom: 34px; }
+label, output, p { display: block; font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
+output:not(:empty) { margin-top: 14px; }
+input, button, select { font: inherit; color: inherit; }
+input:not([type=checkbox]), select {
+  display: block;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 13px;
+  width: 100%;
+  margin: 8px 0 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 1rem;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 40px; padding: 13px 22px; cursor: pointer; font-weight: 600; }
+button:disabled { opacity: .65; cursor: wait; }
+#login button { width: 100%; }
+dialog { width: min(92vw, 480px); max-height: 90dvh; border: 1px solid var(--border); padding: 26px; }
+dialog::backdrop { background: #07141f88; }
+dialog footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+button[type=button] { background: transparent; color: var(--accent); }
+@media (max-width: 700px) {
+  section { display: block; max-width: 420px; }
+  .illustration { height: clamp(100px, 22dvh, 180px); }
+  .stack { transform: translateY(-19px) scale(.45); }
+  h1 { margin-top: 22px; font-size: 1.65rem; }
+  #endpoint { margin-bottom: 22px; }
+}
+@media (max-height: 510px) { .illustration { display: none; } section { display: block; max-width: 420px; } }

@@ -10,6 +10,10 @@ API 使用 daemon 启动时的 `HOME` 查找容器配置，不能通过请求切
 
 ## 访问
 
+使用带 `webui` 的构建时，在支持 WebGPU 的本机浏览器打开 `http://127.0.0.1:8080/ui/`，
+端口与 API 一致。输入 API 令牌即可管理容器、查看资源和日志、执行系统检查、传输归档与跟踪任务。
+页面仅在内存中保存令牌，刷新后需重新登录。`/ui/` 下的静态文件可以直接访问。
+
 所有接口都需要 `Authorization: Bearer <token>`。Linux 默认令牌路径是 `/var/kurumi/api.token`，
 Android 是 `/dev/kurumi/api.token`。首次启动自动创建，文件权限为 `0600`。请将令牌视作 root 管理权限，
 仅在可信设备上使用，不要通过代理公开端口。仅安装或导入可信归档，容器不是安全沙箱。
@@ -47,7 +51,7 @@ api -N "$base/containers/debian/stats/stream"
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/health`、`/version`、`/daemon/status` | HTTP 存活、程序版本、所属 daemon 是否可用 |
+| GET | `/health`、`/version`、`/daemon/status` | HTTP 存活、程序版本、所属 daemon 是否可用（`available`）及 API 只读状态（`read_only`） |
 | GET | `/check` | 与 CLI `check` 相同的主机能力探测，支持只读模式，无需容器配置 |
 | GET | `/containers`、`/containers/{name}`、`/containers/{name}/pid` | 已注册容器、详情、运行中的 PID |
 | POST | `/containers/{name}/start`、`/containers/{name}/stop`、`/containers/{name}/restart` | 后台操作，前台启动配置会被拒绝 |

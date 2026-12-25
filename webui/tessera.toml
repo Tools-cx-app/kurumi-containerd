@@ -1,0 +1,11 @@
+[app]
+name = "Kurumi Containerd"
+identifier = "app.kurumi.containerd"
+icon = "icon.svg"
+
+[assets]
+dir = "assets"
+keep = ["*.LICENSE"]
+
+[i18n]
+fallback = "en"

@@ -10,6 +10,7 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
+      - "webui/**"
       - ".cargo/**"
       - "android/**"
       - "config.example.json"
@@ -22,6 +23,7 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
+      - "webui/**"
       - ".cargo/**"
       - "android/**"
       - "config.example.json"
@@ -49,6 +51,23 @@ jobs:
           components: rustfmt
       - name: Check formatting
         run: cargo fmt --all -- --check
+      - name: Check WebUI formatting
+        run: cargo fmt --manifest-path webui/Cargo.toml --all -- --check
+
+  webui-clippy:
+    name: Clippy (WebUI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: webui
+      - name: Check WebUI
+        run: cargo clippy --manifest-path webui/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
 
   clippy:
     name: Clippy (${{ matrix.features }})

@@ -13,6 +13,11 @@ available. Check the launching CLI for startup diagnostics.
 
 ## Access
 
+With the `webui` feature, open `http://127.0.0.1:8080/ui/` in a local WebGPU browser.
+The UI follows the API port. Sign in with the API token to manage containers, monitor resources,
+read logs, check host capabilities, transfer archives and track tasks. The page keeps the token
+in memory until sign-out or reload. The static files under `/ui/` are public.
+
 Every endpoint requires `Authorization: Bearer <token>`. The daemon's API creates
 `/var/kurumi/api.token` on Linux or `/dev/kurumi/api.token` on Android on first
 use with mode `0600`. Treat the token as root access. Use only trusted hosts,
@@ -56,7 +61,7 @@ background work. Check the current state before retrying.
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| GET | `/health`, `/version`, `/daemon/status` | HTTP liveness, program version and owning daemon availability |
+| GET | `/health`, `/version`, `/daemon/status` | HTTP liveness, program version, daemon availability (`available`) and API write restrictions (`read_only`) |
 | GET | `/check` | Run the CLI `check` host probes. Works in read-only mode without a container configuration. |
 | GET | `/containers`, `/containers/{name}`, `/containers/{name}/pid` | Registered containers, details and running PID |
 | POST | `/containers/{name}/start`, `/containers/{name}/stop`, `/containers/{name}/restart` | Background operations; foreground startup configurations are rejected |
