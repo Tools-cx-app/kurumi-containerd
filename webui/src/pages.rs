@@ -1,6 +1,7 @@
 mod containers;
 mod dashboard;
 mod details;
+mod login;
 mod logs;
 mod migration;
 mod system;
@@ -11,6 +12,7 @@ use tessera_foundation::modifier::ModifierExt as _;
 use tessera_ui::{Modifier, tessera};
 
 use crate::{api::App, state::Page};
+pub use login::login;
 
 #[tessera]
 pub fn content(app: App, page: Page, mobile: bool) {

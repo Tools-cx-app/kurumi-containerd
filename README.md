@@ -51,8 +51,9 @@ sudo cargo run --release -p kurumi-containerd --features servicectl -- check
 
 ## Build
 
-Build and packaging tasks use `cargo xtask`, following the same workflow locally
-and in CI:
+Every binary includes the WebUI at `http://127.0.0.1:8080/ui/`. Install the
+[WebUI build tools](docs/en/development.md#webui-builds) before building from source.
+Local builds and CI both use `cargo xtask`.
 
 ```bash
 cargo xtask build --release

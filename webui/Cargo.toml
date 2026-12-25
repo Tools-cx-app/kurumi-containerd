@@ -32,7 +32,7 @@ wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
 wasm-streams = "0.5"
 web-sys = { version = "0.3", features = [
-  "AbortController", "AbortSignal", "Headers", "MediaQueryList", "Navigator",
+  "AbortController", "AbortSignal", "Headers", "Location", "MediaQueryList", "Navigator",
   "ReadableStream", "RequestInit", "RequestRedirect", "Response", "Window",
 ] }
 

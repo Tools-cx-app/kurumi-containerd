@@ -48,7 +48,8 @@ sudo cargo run --release -p kurumi-containerd --features servicectl -- check
 
 ## 构建
 
-本地与 CI 统一使用 `cargo xtask` 编译、打包：
+所有二进制都内嵌 WebUI，默认访问地址为 `http://127.0.0.1:8080/ui/`。
+从源码构建前先安装 [WebUI 构建工具](docs/zh/development.md#构建-webui)。本地与 CI 统一使用 `cargo xtask` 编译、打包。
 
 ```bash
 cargo xtask build --release

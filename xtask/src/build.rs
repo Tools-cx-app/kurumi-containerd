@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
-use std::{fmt, process::Command, str::FromStr};
+use std::{fmt, str::FromStr};
 
 use anyhow::{Result, ensure};
 use clap::Args;
@@ -72,21 +72,12 @@ pub struct BuildFlags {
     /// Use the release profile and enable shared PID/IPC support.
     #[arg(short, long)]
     pub release: bool,
-    #[command(flatten)]
-    pub interfaces: Interfaces,
-    /// Print detailed Cargo output.
-    #[arg(short, long)]
-    pub verbose: bool,
-}
-
-#[derive(Args, Default)]
-pub struct Interfaces {
     /// Include the terminal manager (Linux only).
     #[arg(long)]
     pub with_tui: bool,
-    /// Embed the Tessera browser interface served by the HTTP API.
-    #[arg(long)]
-    pub with_webui: bool,
+    /// Print detailed Cargo output.
+    #[arg(short, long)]
+    pub verbose: bool,
 }
 
 impl BuildFlags {
@@ -96,7 +87,7 @@ impl BuildFlags {
 
     pub fn validate(&self, target: Option<Target>) -> Result<()> {
         ensure!(
-            !self.interfaces.with_tui || target.is_none_or(|target| target.abi.is_none()),
+            !self.with_tui || target.is_none_or(|target| target.abi.is_none()),
             "--with-tui is supported only for Linux targets"
         );
         Ok(())
@@ -113,21 +104,13 @@ pub struct BuildArgs {
 }
 
 pub fn build(target: Option<Target>, flags: &BuildFlags) -> Result<()> {
-    let mut command = build_command(target, flags)?;
-    if flags.interfaces.with_webui {
-        crate::webui::prepare(flags.release)?;
-    }
-    run(&mut command)
-}
-
-pub fn build_command(target: Option<Target>, flags: &BuildFlags) -> Result<Command> {
     flags.validate(target)?;
     let mut command = cargo();
     if let Some(abi) = target.and_then(|target| target.abi) {
         command.args(["ndk", "--platform", "29", "--target", abi]);
     }
     command.arg("build");
-    if flags.interfaces.with_tui {
+    if flags.with_tui {
         command.args(["--package", "kurumi-containerd"]);
     } else {
         command.args(["--workspace", "--exclude", "xtask"]);
@@ -138,14 +121,11 @@ pub fn build_command(target: Option<Target>, flags: &BuildFlags) -> Result<Comma
     if flags.release {
         command.args(["--release", "--features", "kurumi-containerd/servicectl"]);
     }
-    if flags.interfaces.with_tui {
+    if flags.with_tui {
         command.args(["--features", "kurumi-containerd/tui"]);
-    }
-    if flags.interfaces.with_webui {
-        command.args(["--features", "kurumi-containerd/webui"]);
     }
     if flags.verbose {
         command.arg("--verbose");
     }
-    Ok(command)
+    run(&mut command)
 }

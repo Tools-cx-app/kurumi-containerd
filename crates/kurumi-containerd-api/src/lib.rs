@@ -39,7 +39,6 @@ mod files;
 mod logs;
 mod monitor;
 mod tasks;
-#[cfg(feature = "webui")]
 mod webui;
 
 #[cfg(test)]
@@ -277,14 +276,12 @@ fn router(app: App) -> Router {
         .route("/tasks", get(tasks::list))
         .route("/tasks/{id}", get(tasks::detail))
         .route("/tasks/{id}/stream", get(tasks::stream));
-    let router = Router::new()
+    Router::new()
         .nest("/api/v1", endpoints)
         .layer(DefaultBodyLimit::max(64 * 1024))
         .route_layer(middleware::from_fn_with_state(app.clone(), guard))
-        .with_state(app);
-    #[cfg(feature = "webui")]
-    let router = router.merge(webui::routes());
-    router
+        .with_state(app)
+        .merge(webui::routes())
 }
 
 struct LimitedListener(TcpListener, Arc<Semaphore>);

@@ -1,3 +1,7 @@
+sign-in = Sign in
+api-token = API token
+connect = Connect
+connecting = Connecting…
 overview = Overview
 containers = Containers
 logs = Logs

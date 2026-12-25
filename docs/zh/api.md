@@ -10,10 +10,10 @@ API 使用 daemon 启动时的 `HOME` 查找容器配置，不能通过请求切
 
 ## 访问
 
-使用带 `webui` 的构建时，在支持 WebGPU 的本机浏览器打开 `http://127.0.0.1:8080/ui/`，
+所有构建都内嵌 Tessera WebUI。在支持 WebGPU 的本机浏览器打开 `http://127.0.0.1:8080/ui/`，
 端口与 API 一致。输入 API 令牌即可管理容器、查看资源和日志、执行系统检查、传输归档与跟踪任务。
 页面仅在内存中保存令牌，刷新后需重新登录。访问登录页和静态资源无需携带 `Authorization` 请求头。
-未启用 `webui` 的构建访问 `/ui/` 时返回 `404`。
+登录表单和管理页面由 Tessera 在 WebAssembly 中渲染。
 
 `/api/v1` 下的所有接口（包括事件流）都需要 `Authorization: Bearer <token>`。
 Linux 默认令牌路径是 `/var/kurumi/api.token`，

@@ -85,20 +85,11 @@ pub fn package(args: &PackageArgs) -> Result<()> {
 
 pub fn artifact_name(args: &PackageArgs) -> String {
     format!(
-        "kurumi-containerd-{}-{}-{}{}{}{}",
+        "kurumi-containerd-{}-{}-{}{}{}",
         args.version,
         args.target.platform(),
         args.target,
-        if args.flags.interfaces.with_tui {
-            "-with-tui"
-        } else {
-            ""
-        },
-        if args.flags.interfaces.with_webui {
-            "-with-webui"
-        } else {
-            ""
-        },
+        if args.flags.with_tui { "-with-tui" } else { "" },
         if args.flags.release { "" } else { "-debug" }
     )
 }

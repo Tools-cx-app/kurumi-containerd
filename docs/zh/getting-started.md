@@ -11,7 +11,7 @@ Linux rootfs 归档，其顶层应直接包含 `sbin/init` 等文件。程序仅
 
 ## 1. 构建并检查主机
 
-在仓库根目录使用当前 stable Rust 工具链构建。工作区采用 Rust 2024 edition，
+先安装 [WebUI 构建工具](development.md#构建-webui)，再在仓库根目录使用当前 stable Rust 工具链构建。工作区采用 Rust 2024 edition，
 具体依赖的编译器要求以 Cargo 提示和 CI 工具链为准。
 
 ```sh

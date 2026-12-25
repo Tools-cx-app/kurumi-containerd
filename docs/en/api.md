@@ -13,11 +13,11 @@ available. Check the launching CLI for startup diagnostics.
 
 ## Access
 
-With the `webui` feature, open `http://127.0.0.1:8080/ui/` in a local WebGPU browser.
+All builds include the Tessera WebUI. Open `http://127.0.0.1:8080/ui/` in a local WebGPU browser.
 The UI follows the API port. Sign in with the API token to manage containers, monitor resources,
 read logs, check host capabilities, transfer archives and track tasks. The page keeps the token
 in memory until sign-out or reload. The login page and its static files load without an
-`Authorization` header. Builds without `webui` return `404` for `/ui/`.
+`Authorization` header. Tessera renders the sign-in form and management screens in WebAssembly.
 
 Every `/api/v1` endpoint, including event streams, requires `Authorization: Bearer <token>`.
 The daemon's API creates

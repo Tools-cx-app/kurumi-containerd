@@ -19,7 +19,7 @@ KurumiContainerd is a privileged container runtime, **not a security sandbox**. 
 
 The workspace uses Rust 2024. Install a current Rust toolchain with `rustfmt` and `clippy`; native builds may also require a C toolchain and system libraries used by dependencies. Android cross-builds require the Android NDK and `cargo-ndk`. Use the versions and target matrix in [CI](.github/workflows/ci.yml) for cross-compilation setup. Do not add `--locked` to Cargo commands.
 
-Build and package through `cargo xtask` when you need the project’s release configuration or distribution artifacts:
+Install the [WebUI build tools](docs/en/development.md#webui-builds) before compiling or testing the API and CLI. Build and package through `cargo xtask` when you need the project’s release configuration or distribution artifacts:
 
 ```sh
 cargo xtask build

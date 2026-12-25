@@ -1,0 +1,43 @@
+function language(zh) {
+    document.documentElement.lang = zh ? "zh" : "en";
+}
+
+function displayChanged() {
+    const controller = new AbortController();
+    return new Promise(resolve => {
+        for (const query of ["(max-width: 840px)", "(prefers-color-scheme: dark)"]) {
+            matchMedia(query).addEventListener("change", () => {
+                controller.abort();
+                resolve();
+            }, { signal: controller.signal });
+        }
+    });
+}
+
+const zh = navigator.language.startsWith("zh");
+language(zh);
+const status = document.createElement("output");
+status.textContent = zh ? "正在加载 WebUI…" : "Loading WebUI…";
+document.body.append(status);
+
+function failed(reason) {
+    status.textContent = (zh ? "初始化失败 · " : "Initialization failed · ") + (reason?.message || reason);
+    document.body.replaceChildren(status);
+}
+
+try {
+    if (!isSecureContext || !await navigator.gpu?.requestAdapter()) {
+        throw new Error(zh ? "请使用支持 WebGPU 的浏览器打开本机地址。" :
+            "Open the loopback address in a browser with WebGPU enabled.");
+    }
+    const files = await import("./files.js");
+    window.kurumi = { displayChanged, language, ...files };
+    const { default: init } = await import("./pkg-web/kurumi_webui.js");
+    window.addEventListener("error", event => {
+        if (event.error instanceof WebAssembly.RuntimeError) failed(event.error);
+    });
+    await init();
+    status.remove();
+} catch (error) {
+    failed(error);
+}

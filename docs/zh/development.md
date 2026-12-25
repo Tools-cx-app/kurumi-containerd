@@ -50,9 +50,8 @@ CLI 包名为 `kurumi-containerd`，默认不启用可选 feature：
 
 | 构建选项 | 行为 |
 | --- | --- |
-| 不带 feature | CLI 和默认隔离模式 |
+| 不带 feature | CLI、默认隔离模式和 `/ui/` 下的 WebUI |
 | `--features tui` | 加入终端管理界面和 `tui` 子命令 |
-| `--features webui` | 在 `/ui/` 提供已构建的浏览器资源 |
 | `--features servicectl` | 加入共享 PID/IPC 配置与运行时支持 |
 | `--features tui,servicectl` | 同时启用两项 |
 
@@ -69,18 +68,21 @@ release 构建启用 `servicectl`，debug 不启用；Linux 另有 `-with-tui` �
 
 ## 构建 WebUI
 
-独立工作区 `webui/` 使用 `wasm32-unknown-unknown` 和 `cargo-tessera` 1.1.0。
-release 需要 Binaryen 的 `wasm-opt` 110 或更高版本。Linux 可同时启用两个界面。
+Cargo 编译 API 时会自动构建独立工作区 `webui/`，测试和 Clippy 也会用到它。
+Linux、带 TUI 的 Linux 和 Android 二进制均内嵌 WebUI。首次构建前安装 WebAssembly 工具链，
+release 构建另需 Binaryen 的 `wasm-opt` 110 或更高版本。
 
 ```sh
-cargo xtask webui --release
-cargo xtask build --release --with-webui
-cargo xtask build --release --with-webui --with-tui
-cargo xtask build --release --target arm64-v8a --with-webui
+rustup target add wasm32-unknown-unknown
+rustup component add rust-src
+cargo install cargo-tessera --version 1.1.0
+cargo xtask build
 ```
 
-CI 每次工作流构建一次 `webui/gen/web/`，复用同一版本产物的任务设置 `KURUMI_WEBUI_PREBUILT=1`。
-`dist` 和 `package` 在包名中添加 `-with-webui`。
+使用 `cargo xtask webui --release` 可单独构建前端。Tessera 将产物写入
+`webui/target/browser/<profile>/gen/web/`。设置 `KURUMI_WEBUI_PREBUILT=1` 可复用对应 profile 的产物。
+CI 在每次工作流中构建一次，其余任务设置 `KURUMI_WEBUI_PREBUILT=prebuilt/webui`，
+从相对于工作区根目录的指定路径读取下载的产物。
 
 ## 内嵌 QEMU
 

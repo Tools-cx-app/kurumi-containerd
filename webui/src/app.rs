@@ -17,8 +17,8 @@ use tessera_components::{
 use tessera_foundation::modifier::ModifierExt as _;
 use tessera_i18n::{I18n, langid};
 use tessera_ui::{
-    Asset, Color, Dp, Model, Modifier, key, launch, launch_once, remember, remember_with_key,
-    tessera, use_context,
+    Asset, Color, Dp, Model, Modifier, key, launch_once, remember, remember_with_key, tessera,
+    use_context,
 };
 use wasm_bindgen::prelude::*;
 
@@ -72,14 +72,10 @@ pub fn root() {
 
 #[tessera]
 fn shell(mobile: bool, app: Model<Session>) {
-    let page = app.with(|s| s.page).get();
-    let signed_in = page.is_some();
-    launch(signed_in, async move {
-        if !signed_in {
-            api::sign_in(app).await;
-        }
-    });
-    let Some(page) = page else { return };
+    let Some(page) = app.with(|s| s.page).get() else {
+        pages::login(app, mobile);
+        return;
+    };
     let colors = use_context::<MaterialTheme>().unwrap().get().color_scheme;
     column()
         .modifier(
@@ -152,19 +148,24 @@ fn header(app: App, mobile: bool) {
             };
             indicator(tr(status), available && !reconnecting);
             gap(6.0);
-            icon_button()
-                .icon(filled::LANGUAGE_SVG)
-                .accessibility_label(tr("language"))
-                .on_click(|| {
-                    let i18n = I18n::current();
-                    let zh = i18n.locale() != langid!("zh");
-                    i18n.set_locale(if zh { langid!("zh") } else { langid!("en") });
-                    language(zh);
-                });
+            language_button();
             icon_button()
                 .icon(filled::LOGOUT_SVG)
                 .accessibility_label(tr("logout"))
                 .on_click(move || api::logout(app, None));
+        });
+}
+
+#[tessera]
+pub fn language_button() {
+    icon_button()
+        .icon(filled::LANGUAGE_SVG)
+        .accessibility_label(tr("language"))
+        .on_click(|| {
+            let i18n = I18n::current();
+            let zh = i18n.locale() != langid!("zh");
+            i18n.set_locale(if zh { langid!("zh") } else { langid!("en") });
+            language(zh);
         });
 }
 

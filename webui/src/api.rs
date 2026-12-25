@@ -5,20 +5,10 @@ mod sse;
 use futures_util::try_join;
 use serde::Deserialize;
 use tessera_ui::{Model, ModelInit, State, Task, spawn_local};
-use wasm_bindgen::prelude::*;
 
-use crate::res::I18N;
 use crate::state::{Action, Container, Line, Page, Store, Task as ArchiveTask};
 use client::{Client, Error, Result};
 use sse::{Feed, watch};
-
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = kurumi)]
-    async fn login(message: &str) -> JsValue;
-    #[wasm_bindgen(js_namespace = kurumi)]
-    fn connected();
-}
 
 #[derive(Deserialize)]
 struct Health {
@@ -59,29 +49,23 @@ impl ModelInit for Session {
 
 pub type App = Model<Session>;
 
-pub async fn sign_in(app: App) {
+pub async fn sign_in(app: App, token: &str) {
     let store = app.with(|s| s.store);
-    loop {
-        let message = store.with(|s| s.notice.map(|id| I18N.text(id)).unwrap_or_default());
-        let token = login(&message).await.as_string().unwrap_or_default();
-        let client = Client::new(token.trim());
-        let result = async {
-            if client.get::<Health>("health").await?.status != "ok" {
-                return Err(Error("invalid"));
-            }
-            client.get::<Version>("version").await
+    let client = Client::new(token.trim());
+    let result = async {
+        if client.get::<Health>("health").await?.status != "ok" {
+            return Err(Error("invalid"));
         }
-        .await;
-        match result {
-            Ok(version) => {
-                app.with_mut(|s| s.client = Some(client));
-                store.with_mut(|s| s.version = version.version);
-                open(app, Page::Overview);
-                connected();
-                return;
-            }
-            Err(error) => store.with_mut(|s| s.notice = Some(error.0)),
+        client.get::<Version>("version").await
+    }
+    .await;
+    match result {
+        Ok(version) => {
+            app.with_mut(|s| s.client = Some(client));
+            store.with_mut(|s| s.version = version.version);
+            open(app, Page::Overview);
         }
+        Err(error) => store.with_mut(|s| s.notice = Some(error.0)),
     }
 }
 

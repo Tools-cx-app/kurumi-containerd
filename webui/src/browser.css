@@ -1,0 +1,56 @@
+:root {
+  color-scheme: light;
+  --bg: #edf3f1;
+  --ink: #142e29;
+  --paper: #fff;
+  --accent: #006b58;
+  --on-accent: #fff;
+  --border: #c3d2cd;
+  --muted: #50655e;
+  font: 16px system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0e1715;
+    --ink: #edf6f3;
+    --paper: #192824;
+    --accent: #82debe;
+    --on-accent: #00382f;
+    --border: #40534d;
+    --muted: #b4c9c2;
+  }
+}
+* { box-sizing: border-box; }
+html, body, [data-tessera-scene], canvas { display: block; width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { background: var(--bg); color: var(--ink); }
+canvas { outline: none; touch-action: none; user-select: none; }
+body > output { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: var(--bg); }
+dialog {
+  color: var(--ink);
+  background: var(--paper);
+  border-radius: 28px;
+  box-shadow: 0 24px 80px #142f4014;
+}
+h2 { margin: 0 0 20px; font-size: 1.25rem; overflow-wrap: anywhere; }
+label, output, p { display: block; font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
+output:not(:empty) { margin-top: 14px; }
+input, button, select { font: inherit; color: inherit; }
+input:not([type=checkbox]), select {
+  display: block;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 13px;
+  width: 100%;
+  margin: 8px 0 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 1rem;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 40px; padding: 13px 22px; cursor: pointer; font-weight: 600; }
+button:disabled { opacity: .65; cursor: wait; }
+dialog { width: min(92vw, 480px); max-height: 90dvh; border: 1px solid var(--border); padding: 26px; }
+dialog::backdrop { background: #07141f88; }
+dialog footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+button[type=button] { background: transparent; color: var(--accent); }

@@ -1,3 +1,7 @@
+sign-in = 登录
+api-token = API 令牌
+connect = 连接
+connecting = 正在连接…
 overview = 概览
 containers = 容器
 logs = 日志

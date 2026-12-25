@@ -1,6 +1,7 @@
 // Native pickers and byte streams stay outside the WebAssembly heap.
-const dialog = document.querySelector("#transfer");
-const form = dialog.querySelector("form");
+const dialog = document.createElement("dialog");
+const form = document.createElement("form");
+dialog.append(form);
 const label = (en, zh) => document.documentElement.lang === "zh" ? zh : en;
 
 function element(tag, text) {
@@ -10,6 +11,7 @@ function element(tag, text) {
 }
 
 function panel(title) {
+    if (!dialog.isConnected) document.body.append(dialog);
     dialog.oncancel = null;
     form.onsubmit = event => event.preventDefault();
     const cancel = element("button", label("Cancel", "取消"));
@@ -35,6 +37,7 @@ export function finish() {
     dialog.oncancel = null;
     dialog.onclose = null;
     dialog.close();
+    dialog.remove();
     form.replaceChildren();
 }
 

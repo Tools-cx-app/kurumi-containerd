@@ -12,6 +12,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  KURUMI_WEBUI_PREBUILT: prebuilt/webui
 
 jobs:
   validate:
@@ -104,6 +105,12 @@ jobs:
         with:
           name: qemu-user-${{ matrix.host }}
           path: prebuilt/qemu/${{ matrix.host }}
+      - &download-webui
+        name: Download WebUI
+        uses: actions/download-artifact@v8
+        with:
+          name: webui-assets
+          path: prebuilt/webui/
       - name: Build and package release
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host, even with a cross toolchain.
@@ -115,18 +122,6 @@ jobs:
           name: kurumi-containerd-android-${{ matrix.abi }}
           path: target/${{ matrix.target }}/release/kurumi-containerd
           if-no-files-found: error
-      - &download-webui
-        name: Download WebUI
-        uses: actions/download-artifact@v8
-        with:
-          name: webui-assets
-          path: webui/gen/web/
-      - name: Build and package release with WebUI
-        env:
-          KURUMI_WEBUI_PREBUILT: "1"
-        run: |
-          unset CARGO_BUILD_TARGET
-          cargo xtask dist --target "${{ matrix.target }}" --release --with-webui
       - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
@@ -163,17 +158,11 @@ jobs:
         with:
           key: release-with-tui-${{ matrix.target }}
       - *download-qemu
+      - *download-webui
       - name: Build and package release with TUI
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host.
           cargo xtask dist --target "${{ matrix.target }}" --with-tui --release
-      - *download-webui
-      - name: Build and package release with TUI and WebUI
-        env:
-          KURUMI_WEBUI_PREBUILT: "1"
-        run: |
-          unset CARGO_BUILD_TARGET
-          cargo xtask dist --target "${{ matrix.target }}" --with-tui --with-webui --release
       - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:

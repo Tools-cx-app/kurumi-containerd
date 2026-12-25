@@ -73,24 +73,13 @@ async fn daemon_status_advertises_write_policy() {
     }
 }
 
-#[cfg(not(feature = "webui"))]
-#[tokio::test]
-async fn disabled_webui_returns_not_found_without_authentication() {
-    let (_home, app) = fixture(false);
-    for uri in ["/ui", "/ui/", "/ui/boot.js"] {
-        let request = HttpRequest::builder().uri(uri).body(Body::empty()).unwrap();
-        let response = router(app.clone()).oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");
-    }
-}
-
-#[cfg(feature = "webui")]
 #[tokio::test]
 async fn webui_is_public_but_rest_and_streams_require_authentication() {
     let (_home, app) = fixture(true);
+    let routes = router(app);
     let get = |uri: &str| {
         let request = HttpRequest::builder().uri(uri).body(Body::empty()).unwrap();
-        router(app.clone()).oneshot(request)
+        routes.clone().oneshot(request)
     };
     let redirect = get("/ui").await.unwrap();
     assert_eq!(redirect.status(), StatusCode::PERMANENT_REDIRECT);
@@ -101,15 +90,23 @@ async fn webui_is_public_but_rest_and_streams_require_authentication() {
         entry.headers()[header::CONTENT_TYPE],
         "text/html; charset=utf-8"
     );
-    assert!(text(entry).await.contains("./boot.js"));
+    let entry = text(entry).await;
+    assert!(entry.contains("./boot.js"));
+    assert!(entry.contains(r#"<canvas id="kurumi_webui""#));
+    assert!(!entry.contains("<form"));
     for uri in [
         "/ui/index.html",
         "/ui/boot.js",
         "/ui/files.js",
-        "/ui/host.css",
+        "/ui/browser.css",
+        "/ui/app/manifest.webmanifest",
+        "/ui/pkg-web/kurumi_webui.js",
     ] {
         assert_eq!(get(uri).await.unwrap().status(), StatusCode::OK, "{uri}");
     }
+    let wasm = get("/ui/pkg-web/kurumi_webui_bg.wasm").await.unwrap();
+    assert_eq!(wasm.status(), StatusCode::OK);
+    assert_eq!(wasm.headers()[header::CONTENT_TYPE], "application/wasm");
     for uri in [
         "/ui/pkg-web/kurumi_webui.d.ts",
         "/ui/private.js",
