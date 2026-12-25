@@ -94,7 +94,7 @@ to the bind mount list. Open a running container's details for Services and Term
 | POST | `/configs/{name}/validate` | `source` is a JSON string containing one `runtime` and `container` object. Returns `valid` and any `error`. |
 | POST / PUT | `/configs/{name}` | Create with `source`. Update with `source` and the original GET `data` object as `previous`. |
 | DELETE | `/configs/{name}` | Supply `previous`. Removes only the registry entry and retains the rootfs. |
-| POST | `/containers/{name}/services` | `{"action":"list"}` or `{"action":"status","unit":"kurumi-demo.service"}`. Returns `status` (exit code) and `output`. |
+| POST | `/containers/{name}/services` | `{"manager":"openrc","action":"list"}` or `{"manager":"systemd","action":"status","unit":"sshd.service"}`. Returns `status` (exit code) and `output`. |
 | POST | `/containers/{name}/terminal` | `{"rows":24,"columns":80}` opens an interactive container root login and streams SSE. |
 | POST / DELETE | `/terminals/{id}` | Send `{"write":[108,115,13]}` or `{"resize":{"rows":40,"columns":120}}`. DELETE closes the session. |
 
@@ -103,10 +103,19 @@ rootfs awaiting installation. Check `data.valid` before treating a write as succ
 container before editing or deleting its configuration. Stale entries, duplicate names and
 conflicting operations return HTTP 409.
 
-Service actions run [servicectl](servicectl.md) inside the container. The list and status commands
-use `--json`. Other actions are `start`, `stop`, `restart`, `enable` and `disable` with one unit name.
-The command timeout is 45 seconds and the output limit is 256 KiB. Read-only mode blocks all
-service commands, terminal sessions and configuration POST, PUT and DELETE requests.
+The Services page selects a tab from the container's init and isolation settings. BusyBox defaults
+to OpenRC and shared PID/IPC containers default to servicectl. Switch tabs to override the choice.
+The optional `manager` field accepts `servicectl` (default), `openrc` and `systemd`. Use `list` without a
+unit. Supply one `unit` for `status`, `start`, `stop`, `restart`, `enable` or `disable`.
+
+Successful OpenRC and systemd lists return `data.units` with `unit`, `runtime_state`, `enabled_state`
+and an optional `description`. OpenRC uses `rc-status` with INI output, `rc-service` for runtime
+actions and `rc-update` for the `default` runlevel. systemd requires JSON output from `systemctl`
+and full `.service` names in API requests. Both return native status text in `data.output`.
+[servicectl](servicectl.md) returns its original `--json` list and status output in `data.output`.
+
+Each command runs inside the container with a timeout of 45 seconds and a 256 KiB output limit.
+Read-only mode blocks all service commands, terminal sessions and configuration POST, PUT and DELETE requests.
 
 The terminal's `open` event carries the session UUID. `output` carries byte arrays and `exit`
 carries the exit code or `null` on closure. Use authenticated Fetch for both the stream and

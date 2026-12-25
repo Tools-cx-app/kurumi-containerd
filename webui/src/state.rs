@@ -3,7 +3,7 @@ use std::{
     rc::Rc,
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub enum Page {
@@ -12,12 +12,20 @@ pub enum Page {
     Containers,
     Detail(String),
     Config(Option<String>),
-    Services(String),
+    Services(String, ServiceManager),
     Logs(LogSource),
     Migration,
     Tasks,
     Task(String),
     System,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ServiceManager {
+    Servicectl,
+    OpenRc,
+    Systemd,
 }
 
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
@@ -280,6 +288,15 @@ pub fn matches_search(name: &str, query: &str) -> bool {
 }
 
 impl Container {
+    pub fn service_manager(&self) -> ServiceManager {
+        match (self.isolation.as_deref(), self.init_system.as_deref()) {
+            (Some("shared-pid-ipc"), _) => ServiceManager::Servicectl,
+            (_, Some("openrc" | "busybox")) => ServiceManager::OpenRc,
+            (_, Some("systemd")) => ServiceManager::Systemd,
+            _ => ServiceManager::Servicectl,
+        }
+    }
+
     fn set_running(&mut self, state: Option<&Running>) {
         self.active = state.is_some();
         self.pid = state.map(|state| state.pid);

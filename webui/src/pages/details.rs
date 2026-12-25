@@ -26,6 +26,7 @@ pub fn details(app: App, name: String, mobile: bool) {
     };
     let stats = app.with(|s| s.stats);
     let active = info.active;
+    let manager = info.service_manager();
     let list = lazy_column()
         .modifier(Modifier::new().fill_max_size())
         .item_spacing(Dp(12.0));
@@ -59,7 +60,7 @@ pub fn details(app: App, name: String, mobile: bool) {
                 button()
                     .text()
                     .enabled(enabled)
-                    .on_click(move || open(app, Page::Services(services.clone())))
+                    .on_click(move || open(app, Page::Services(services.clone(), manager)))
                     .child(|| tessera_components::md3::text::text(tr("services")));
                 let target = name.clone();
                 button()

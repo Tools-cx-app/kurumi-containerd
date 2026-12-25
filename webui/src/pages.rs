@@ -33,8 +33,8 @@ pub fn content(app: App, page: Page, mobile: bool) {
             Page::Config(_) => {
                 config::editor(app);
             }
-            Page::Services(name) => {
-                services::services(app, name.clone());
+            Page::Services(name, manager) => {
+                services::services(app, name.clone(), *manager);
             }
             Page::Logs(source) => {
                 logs::logs(app, source.clone());

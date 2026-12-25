@@ -217,7 +217,7 @@ const DESTINATIONS: [(Page, &str, Asset); 4] = [
 
 fn current(page: &Page) -> Page {
     match page {
-        Page::Detail(_) | Page::Config(_) | Page::Services(_) => Page::Containers,
+        Page::Detail(_) | Page::Config(_) | Page::Services(..) => Page::Containers,
         Page::Task(_) => Page::Tasks,
         Page::Logs(_) => Page::Logs(LogSource::Daemon),
         _ => page.clone(),
@@ -291,7 +291,7 @@ fn title(app: App, page: Page) {
         Page::Detail(name) => name.clone(),
         Page::Config(None) => tr("create-config"),
         Page::Config(Some(name)) => format!("{} · {name}", tr("config")),
-        Page::Services(name) => format!("{} · {name}", tr("services")),
+        Page::Services(name, _) => format!("{} · {name}", tr("services")),
         Page::Logs(_) => tr("logs"),
         Page::System => tr("system"),
         Page::Migration => tr("migration"),
@@ -306,10 +306,10 @@ fn title(app: App, page: Page) {
         .children(move || {
             if matches!(
                 page,
-                Page::Detail(_) | Page::Task(_) | Page::Config(_) | Page::Services(_)
+                Page::Detail(_) | Page::Task(_) | Page::Config(_) | Page::Services(..)
             ) {
                 let parent = match &page {
-                    Page::Services(name) => Page::Detail(name.clone()),
+                    Page::Services(name, _) => Page::Detail(name.clone()),
                     _ => current(&page),
                 };
                 icon_button()

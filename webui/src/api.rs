@@ -173,9 +173,9 @@ async fn load(client: &Client, app: App, page: Page) -> Result<()> {
             status.await?;
             config::load(client, app, name).await?;
         }
-        Page::Services(name) => {
+        Page::Services(name, manager) => {
             status.await?;
-            services::load(client, store, &name).await?;
+            services::load(client, store, &name, manager).await?;
         }
         Page::Overview | Page::Containers | Page::Migration => {
             let (_, list) = try_join!(status, client.get("containers"))?;

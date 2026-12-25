@@ -7,17 +7,12 @@ use std::{
     time::Duration,
 };
 
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
-};
+use axum::http::StatusCode;
 use kurumi_containerd_daemon::{Client, CommandHandle, Operation, Request};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::Serialize;
 use tokio::io::{AsyncReadExt as _, unix::AsyncFd};
 
-use crate::{App, Error, Result, containers, data, internal};
+use crate::{App, Error, Result, containers, internal};
 
 pub fn start(
     client: &Client,
@@ -52,45 +47,17 @@ pub async fn finish(command: CommandHandle) -> Result<i32> {
         .map_err(internal)
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Service {
-    action: String,
-    unit: Option<String>,
+#[derive(Serialize)]
+pub struct Output {
+    pub status: i32,
+    pub output: String,
 }
 
-impl Service {
-    fn command(self) -> Result<Operation> {
-        let mut command = vec!["servicectl".to_owned(), self.action.clone()];
-        match (self.action.as_str(), self.unit) {
-            ("list", None) => (),
-            ("status" | "start" | "stop" | "restart" | "enable" | "disable", Some(unit))
-                if unit.len() <= 255
-                    && unit
-                        .as_bytes()
-                        .first()
-                        .is_some_and(u8::is_ascii_alphanumeric)
-                    && unit
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"._@:-".contains(&b)) =>
-            {
-                command.push(unit);
-            }
-            _ => return Err(Error::BAD),
-        }
-        if matches!(self.action.as_str(), "list" | "status") {
-            command.push("--json".to_owned());
-        }
-        Ok(Operation::Run { command })
-    }
-}
-
-pub async fn services(
-    State(app): State<App>,
-    Path(name): Path<String>,
-    Json(service): Json<Service>,
-) -> Result<Json<Value>> {
-    let operation = service.command()?;
+pub async fn capture(app: &App, name: &str, args: &[&str]) -> Result<Output> {
+    let name = name.to_owned();
+    let operation = Operation::Run {
+        command: args.iter().map(|arg| (*arg).to_owned()).collect(),
+    };
     let permit = app
         .workers
         .clone()
@@ -135,5 +102,5 @@ pub async fn services(
     .await;
     drop(permit);
     let (status, output) = result.map_err(|_| Error::TIMEOUT)??;
-    Ok(data(json!({"status":status, "output":output})))
+    Ok(Output { status, output })
 }

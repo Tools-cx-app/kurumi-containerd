@@ -2,33 +2,60 @@ use tessera_components::{
     alignment::CrossAxisAlignment,
     column::column,
     md3::{
-        button::button, lazy_list::lazy_column, text::text, text_field::text_field,
+        button::button,
+        lazy_list::{LazyListController, lazy_column},
+        tabs::{tab, tabs},
+        text::text,
+        text_field::text_field,
         theme::MaterialTheme,
     },
     row::row,
 };
 use tessera_foundation::modifier::ModifierExt as _;
-use tessera_ui::{Dp, Modifier, remember, tessera, use_context};
+use tessera_ui::{Dp, Modifier, launch, remember, tessera, use_context};
 
 use crate::{
-    api::{App, services::run},
+    api::{App, open, services::run},
     components::{card, gap, indicator, label, pair, style, tr},
-    state::matches_search,
+    state::{Page, ServiceManager, matches_search},
 };
 
+const MANAGERS: [(ServiceManager, &str); 3] = [
+    (ServiceManager::Servicectl, "servicectl"),
+    (ServiceManager::OpenRc, "OpenRC"),
+    (ServiceManager::Systemd, "systemd"),
+];
+
 #[tessera]
-pub fn services(app: App, name: String) {
+pub fn services(app: App, name: String, manager: ServiceManager) {
     let store = app.with(|s| s.store);
-    let query = remember(String::new);
-    let Some((units, selected, message, busy)) = store.with(|s| {
-        s.services.as_ref().map(|state| {
-            (
-                state.units.clone(),
-                state.selected.clone(),
-                state.message.clone(),
-                state.busy,
-            )
+    let busy = store.with(|s| s.services.as_ref().is_some_and(|state| state.busy));
+    let selected = MANAGERS.iter().position(|(m, _)| *m == manager).unwrap();
+    let target = name.clone();
+    tabs(selected)
+        .modifier(Modifier::new().fill_max_width())
+        .enabled(!busy)
+        .scrollable(true)
+        .edge_padding(Dp(0.0))
+        .tab_padding(Dp(10.0))
+        .on_select(move |index| {
+            if index != selected {
+                open(app, Page::Services(target.clone(), MANAGERS[index].0));
+            }
         })
+        .content(|row| {
+            for (_, name) in MANAGERS {
+                tab(row).label(name);
+            }
+        });
+    gap(12.0);
+    let Some((units, selected, message)) = store.with(|s| {
+        let state = s.services.as_ref()?;
+        Some((
+            state.units.clone(),
+            state.selected.clone(),
+            state.message.clone(),
+        ))
     }) else {
         if store.with(|s| s.notice.is_none()) {
             label(tr("loading"));
@@ -36,7 +63,7 @@ pub fn services(app: App, name: String) {
         return;
     };
     let enabled = !busy && store.with(|s| s.writable(&name));
-    let target = name.clone();
+    let query = remember(String::new);
     row()
         .modifier(Modifier::new().fill_max_width())
         .cross_axis_alignment(CrossAxisAlignment::Center)
@@ -50,28 +77,32 @@ pub fn services(app: App, name: String) {
                     query.set_if_changed(value.trim().to_owned());
                     value
                 });
-            let name = target.clone();
             button()
                 .text()
                 .enabled(enabled && !query.get().is_empty())
-                .on_click(move || run(app, name.clone(), query.get(), "status"))
+                .on_click(move || run(app, query.get(), "status"))
                 .child(|| text(tr("status")));
         });
     gap(10.0);
     if busy {
         label(tr("working"));
     }
-    if let Some(unit) = selected {
-        panel(app, name.clone(), unit, enabled);
-        gap(10.0);
-    }
+    let controller = remember(LazyListController::new);
+    launch(busy, async move {
+        if busy {
+            controller.with_mut(|list| list.scroll_to_item(0, Dp(0.0)));
+        }
+    });
     let list = lazy_column()
+        .controller(controller)
         .modifier(Modifier::new().fill_max_width().weight(1.0))
         .item_spacing(Dp(10.0));
+    if let Some(unit) = selected {
+        list.item(move || panel(app, manager, unit.clone(), enabled));
+    }
     if !message.is_empty() {
         list.item(move || label(message.clone()));
-    }
-    if units.is_empty() {
+    } else if units.is_empty() {
         list.item(|| label(tr("no-services")));
     }
     let filter = query.get();
@@ -85,7 +116,6 @@ pub fn services(app: App, name: String) {
         rows,
         move |_, &i| keys[i].unit.clone(),
         move |_, &i| {
-            let name = name.clone();
             let units = units.clone();
             column()
                 .modifier(card(
@@ -93,7 +123,6 @@ pub fn services(app: App, name: String) {
                 ))
                 .children(move || {
                     let units = units.clone();
-                    let name = name.clone();
                     if let Some(description) = &units[i].description {
                         label(description.clone());
                     }
@@ -104,16 +133,15 @@ pub fn services(app: App, name: String) {
                             let unit = &units[i];
                             let title = unit.unit.clone();
                             let target = title.clone();
-                            let name = name.clone();
                             button()
                                 .text()
                                 .modifier(Modifier::new().weight(1.0))
                                 .enabled(enabled)
-                                .on_click(move || run(app, name.clone(), target.clone(), "status"))
+                                .on_click(move || run(app, target.clone(), "status"))
                                 .child(move || text(title.clone()).single_line(true));
                             indicator(
                                 format!("{} · {}", unit.runtime_state, unit.enabled_state),
-                                unit.runtime_state == "active",
+                                matches!(unit.runtime_state.as_str(), "active" | "started"),
                             );
                         });
                 });
@@ -122,7 +150,7 @@ pub fn services(app: App, name: String) {
 }
 
 #[tessera]
-fn panel(app: App, name: String, unit: String, enabled: bool) {
+fn panel(app: App, manager: ServiceManager, unit: String, enabled: bool) {
     let store = app.with(|s| s.store);
     let summary = store.with(|s| s.services.as_ref()?.summary.clone());
     column()
@@ -131,6 +159,9 @@ fn panel(app: App, name: String, unit: String, enabled: bool) {
         ))
         .children(move || {
             text(unit.clone()).style(style(17.0, 600)).single_line(true);
+            if manager == ServiceManager::OpenRc {
+                label(tr("openrc-runlevel"));
+            }
             if let Some(summary) = &summary {
                 let state = summary.runtime_state.as_deref().unwrap_or("—");
                 let health = summary.aggregate_health.as_deref().unwrap_or("—");
@@ -144,16 +175,14 @@ fn panel(app: App, name: String, unit: String, enabled: bool) {
                 &["start", "stop", "restart"][..],
                 &["enable", "disable"][..],
             ] {
-                let target = name.clone();
                 let unit = unit.clone();
                 row().children(move || {
                     for &action in actions {
-                        let name = target.clone();
                         let unit = unit.clone();
                         button()
                             .text()
                             .enabled(enabled)
-                            .on_click(move || run(app, name.clone(), unit.clone(), action))
+                            .on_click(move || run(app, unit.clone(), action))
                             .child(move || text(tr(action)));
                     }
                 });

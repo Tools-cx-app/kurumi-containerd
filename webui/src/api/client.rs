@@ -56,6 +56,7 @@ impl Code {
             "CANCELLED" => "cancelled",
             "NETWORK" => "network",
             "BAD_REQUEST" => "bad-request",
+            "INVALID_SERVICE_LIST" => "invalid-service-list",
             "FILE_TOO_LARGE" => "too-large",
             _ => "failed",
         })

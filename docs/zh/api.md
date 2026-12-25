@@ -83,16 +83,23 @@ api -N "$base/containers/debian/stats/stream"
 | POST | `/configs/{name}/validate` | `source` 是包含 `runtime` 和 `container` 的单项 JSON 字符串，返回 `valid` 及错误信息 `error`。 |
 | POST / PUT | `/configs/{name}` | 创建时传 `source`。更新时另传 `previous`，值为 GET 返回的原始 `data` 对象。 |
 | DELETE | `/configs/{name}` | 传入 `previous`，只删除注册项，保留 rootfs。 |
-| POST | `/containers/{name}/services` | `{"action":"list"}` 或 `{"action":"status","unit":"kurumi-demo.service"}`，返回退出码 `status` 和命令输出 `output`。 |
+| POST | `/containers/{name}/services` | `{"manager":"openrc","action":"list"}` 或 `{"manager":"systemd","action":"status","unit":"sshd.service"}`，返回退出码 `status` 和命令输出 `output`。 |
 | POST | `/containers/{name}/terminal` | `{"rows":24,"columns":80}` 以 root 登录容器，返回 SSE 事件流。 |
 | POST / DELETE | `/terminals/{id}` | 发送 `{"write":[108,115,13]}` 或 `{"resize":{"rows":40,"columns":120}}`。DELETE 关闭会话。 |
 
 配置请求上限为 1 MiB，容器名称须与 URL 一致。校验允许尚待安装的 rootfs。保存时请检查 `data.valid`。
 更新或删除前需停止容器。原配置已变化、名称重复或操作冲突时返回 HTTP 409。
 
-服务管理在容器内运行 [servicectl](servicectl.md)。列表和状态查询使用 `--json`，其余操作支持
-`start`、`stop`、`restart`、`enable`、`disable`，每次传入一个单元名。命令超时为 45 秒，输出上限
-为 256 KiB。只读模式会禁止所有服务命令、终端会话以及配置的 POST、PUT 和 DELETE 请求。
+服务页根据容器的 init 和隔离配置选择标签页。BusyBox 默认选中 OpenRC，共享 PID/IPC 的容器默认选中
+servicectl，也可以手动切换。API 的可选字段 `manager` 支持 `servicectl`（默认）、`openrc` 和 `systemd`。
+`list` 省略单元名，`status`、`start`、`stop`、`restart`、`enable`、`disable` 每次传入一个 `unit`。
+
+OpenRC 和 systemd 查询列表成功后，`data.units` 包含 `unit`、`runtime_state`、`enabled_state` 和可选的
+`description`。OpenRC 使用 `rc-status` 的 INI 输出和 `rc-service` 管理服务，通过 `rc-update` 将服务加入或移出
+`default` 运行级别。systemd 需要 `systemctl` 支持 JSON 输出，API 请求需提供完整的 `.service` 名称。两者均在
+`data.output` 中返回原生状态文本。[servicectl](servicectl.md) 的列表和状态查询在 `data.output` 中返回原始 `--json` 输出。
+
+每条命令在容器内执行，超时为 45 秒，输出上限为 256 KiB。只读模式会禁止所有服务命令、终端会话以及配置的 POST、PUT 和 DELETE 请求。
 
 终端的 `open` 事件返回会话 UUID，`output` 返回字节数组，`exit` 返回退出码或关闭时的 `null`。
 事件流和输入请求均使用携带认证头的 Fetch，按顺序发送输入，每次最多 8192 字节。服务器最多同时开启

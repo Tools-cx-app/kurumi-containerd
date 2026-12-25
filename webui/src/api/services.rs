@@ -10,7 +10,10 @@ use super::{
     client::{Client, Error, Result},
     report,
 };
-use crate::{components::tr, state::Store};
+use crate::{
+    components::tr,
+    state::{Page, ServiceManager, Store},
+};
 
 #[derive(Deserialize)]
 pub struct Unit {
@@ -46,53 +49,73 @@ pub struct Services {
 struct Reply {
     status: i32,
     output: String,
+    units: Option<Vec<Unit>>,
 }
 
 impl Reply {
-    fn message(&self) -> String {
+    fn message(&self, manager: ServiceManager) -> String {
         if matches!(self.status, 126 | 127) {
-            return tr("no-servicectl");
+            return tr(match manager {
+                ServiceManager::Servicectl => "no-servicectl",
+                ServiceManager::OpenRc => "no-openrc",
+                ServiceManager::Systemd => "no-systemd",
+            });
         }
         let output = self.output.trim();
-        format!(
-            "{} {} · {}",
-            tr("exit-code"),
-            self.status,
-            &output[..output.floor_char_boundary(2048)]
-        )
+        let output = &output[..output.floor_char_boundary(2048)];
+        if output.is_empty() {
+            format!("{} {}", tr("exit-code"), self.status)
+        } else if self.status == 0 {
+            output.to_owned()
+        } else {
+            format!("{} {} · {output}", tr("exit-code"), self.status)
+        }
     }
 }
 
-async fn command(client: &Client, name: &str, action: &str, unit: Option<&str>) -> Result<Reply> {
+async fn command(
+    client: &Client,
+    name: &str,
+    manager: ServiceManager,
+    action: &str,
+    unit: Option<&str>,
+) -> Result<Reply> {
     client
         .post(
             &format!("containers/{name}/services"),
-            &json!({"action":action,"unit":unit}),
+            &json!({"manager":manager,"action":action,"unit":unit}),
         )
         .await
 }
 
-async fn list(client: &Client, name: &str) -> Result<Services> {
+async fn list(client: &Client, name: &str, manager: ServiceManager) -> Result<Services> {
     #[derive(Deserialize)]
     struct List {
         units: Option<Vec<Unit>>,
     }
-    let result = command(client, name, "list", None).await?;
+    let result = command(client, name, manager, "list", None).await?;
     let mut services = Services::default();
-    if result.status == 0 {
+    if result.status != 0 {
+        services.message = result.message(manager);
+    } else if manager == ServiceManager::Servicectl {
         let list: List = serde_json::from_str(&result.output)?;
         services.units = Rc::new(list.units.unwrap_or_default());
     } else {
-        services.message = result.message();
+        services.units = Rc::new(result.units.ok_or(Error("invalid-service-list"))?);
     }
     Ok(services)
 }
 
-pub(super) async fn load(client: &Client, store: State<Store>, name: &str) -> Result<()> {
+pub(super) async fn load(
+    client: &Client,
+    store: State<Store>,
+    name: &str,
+    manager: ServiceManager,
+) -> Result<()> {
     if store.with(|s| s.read_only) {
         return Err(Error("read-only"));
     }
-    let services = list(client, name).await?;
+    let services = list(client, name, manager).await?;
     store.with_mut(|s| s.services = Some(services));
     Ok(())
 }
@@ -101,38 +124,54 @@ async fn update(
     client: &Client,
     store: State<Store>,
     name: &str,
+    manager: ServiceManager,
     unit: &str,
     action: &str,
 ) -> Result<()> {
-    let status = command(client, name, "status", Some(unit));
-    let (units, reply) = if action == "status" {
+    let status = command(client, name, manager, "status", Some(unit));
+    let (refresh, reply) = if action == "status" {
         (None, status.await?)
     } else {
-        let reply = command(client, name, action, Some(unit)).await?;
-        store.with_mut(|s| s.services.as_mut().unwrap().message = reply.message());
-        let (refreshed, reply) = try_join!(list(client, name), status)?;
-        (Some(refreshed.units), reply)
+        let reply = command(client, name, manager, action, Some(unit)).await?;
+        store.with_mut(|s| s.services.as_mut().unwrap().message = reply.message(manager));
+        let (refreshed, reply) = try_join!(list(client, name, manager), status)?;
+        (Some(refreshed), reply)
     };
-    let status = serde_json::from_str::<Status>(&reply.output);
     store.with_mut(|s| {
         let services = s.services.as_mut().unwrap();
-        if let Some(units) = units {
-            services.units = units;
+        if let Some(refresh) = refresh {
+            if refresh.message.is_empty() {
+                services.units = refresh.units;
+            } else {
+                services.message.push('\n');
+                services.message.push_str(&refresh.message);
+            }
         }
-        if let Ok(status) = status {
+        if manager == ServiceManager::Servicectl
+            && let Ok(status) = serde_json::from_str::<Status>(&reply.output)
+        {
             services.summary = Some(Rc::new(status.summary));
         } else {
-            services.message = reply.message();
+            if !services.message.is_empty() {
+                services.message.push('\n');
+            }
+            services.message.push_str(&reply.message(manager));
         }
     });
     Ok(())
 }
 
-pub fn run(app: App, name: String, unit: String, action: &'static str) {
+pub fn run(app: App, mut unit: String, action: &'static str) {
     app.with_mut(|session| {
         let Some(client) = session.client.clone() else {
             return;
         };
+        let Some(Page::Services(name, manager)) = session.page.get() else {
+            return;
+        };
+        if manager == ServiceManager::Systemd && !unit.contains('.') {
+            unit.push_str(".service");
+        }
         let store = session.store;
         if !store.with(|s| {
             s.writable(&name) && s.services.as_ref().is_some_and(|services| !services.busy)
@@ -148,7 +187,7 @@ pub fn run(app: App, name: String, unit: String, action: &'static str) {
             services.selected = Some(unit.clone());
         });
         session.subscription = Some(spawn_local(async move {
-            let result = update(&client, store, &name, &unit, action).await;
+            let result = update(&client, store, &name, manager, &unit, action).await;
             store.with_mut(|s| s.services.as_mut().unwrap().busy = false);
             if let Err(error) = result {
                 report(

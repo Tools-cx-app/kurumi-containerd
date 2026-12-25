@@ -40,6 +40,7 @@ mod events;
 mod files;
 mod logs;
 mod monitor;
+mod services;
 mod tasks;
 mod terminals;
 mod webui;
@@ -256,7 +257,7 @@ fn router(app: App) -> Router {
         .route("/daemon/status", get(daemon_status))
         .route("/check", get(check))
         .nest("/configs", configs::routes())
-        .route("/containers/{name}/services", post(commands::services))
+        .route("/containers/{name}/services", post(services::run))
         .route("/containers/{name}/terminal", post(terminals::open))
         .route(
             "/terminals/{id}",
