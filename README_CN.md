@@ -113,7 +113,7 @@ supervisor、共享模式的 supervisor 和共享模式的内置 init：
 ```bash
 cargo xtask build --release
 sudo target/release/kurumi-containerd check
-sudo python3 tests/shared_pid_ipc_bench.py target/release/kurumi-containerd --iterations 20
+sudo target/debug/xtask test shared-pid-ipc-bench target/release/kurumi-containerd --iterations 20
 ```
 
 每种模式先预热一轮，之后轮换执行顺序，输出 `start`、`run`、`restart` 和 `stop` 的

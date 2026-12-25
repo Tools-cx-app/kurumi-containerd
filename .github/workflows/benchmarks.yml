@@ -8,8 +8,6 @@ on:
     branches: ["master"]
     paths:
       - "crates/**"
-      - "tests/shared_isolation.py"
-      - "tests/shared_pid_ipc_bench.py"
       - "README.md"
       - "README_CN.md"
       - "Cargo.*"
@@ -21,8 +19,6 @@ on:
     branches: ["master"]
     paths:
       - "crates/**"
-      - "tests/shared_isolation.py"
-      - "tests/shared_pid_ipc_bench.py"
       - "README.md"
       - "README_CN.md"
       - "Cargo.*"
@@ -146,7 +142,7 @@ jobs:
       - name: Compare lifecycle and command latency
         run: |
           set -euo pipefail
-          sudo python3 tests/shared_pid_ipc_bench.py target/release/kurumi-containerd --iterations 20 \
+          sudo target/debug/xtask test shared-pid-ipc-bench target/release/kurumi-containerd --iterations 20 \
             | tee "$RUNNER_TEMP/shared-pid-ipc.txt"
           {
             echo "## PID/IPC lifecycle comparison"

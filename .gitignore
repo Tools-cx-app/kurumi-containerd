@@ -10,6 +10,7 @@
 *.tmp
 
 .cache/
+__pycache__/
 .idea/
 .vscode/
 compile_commands.json

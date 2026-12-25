@@ -256,7 +256,7 @@ stop 根据检测到的 init 家族选择关机协议，并在 `runtime.stop_tim
 Alpine 使用 BusyBox 作为 PID 1 时，即使服务由 OpenRC 管理，也会收到 BusyBox 关机信号。
 
 生命周期回归覆盖 systemd 和 OpenRC 的就绪、执行、重启、优雅停止及清理。
-运行脚本、环境要求与覆盖范围见[开发与验证](development.md)。
+运行命令、环境要求与覆盖范围见[开发与验证](development.md)。
 
 缺少 PID/IPC namespace 的内核可显式选择 `container.isolation: "shared-pid-ipc"`，
 省略 `init` 即可启动并使用 `run` 或 `enter`，也可指定前台 supervisor。
@@ -312,7 +312,7 @@ CLI 中需引用整个命令；TUI 的 Shell command 字段直接填写 `/bin/bu
 该选项仅作用于当前会话，不修改 `/etc/passwd` 或 config.json。即使 shell 文件存在，
 缺失脚本解释器或动态加载器仍可能导致 `No such file or directory`。
 容器 init 和命令直接调用内核 `execve`，避免宿主预加载库（如 `termux-exec`）改写容器路径。
-Linux 上可运行 `python3 tests/exec_interposition.py`，通过预加载的 `execve` 拦截库验证该行为；
+Linux 上可运行 `cargo xtask test exec-interposition`，通过预加载的 `execve` 拦截库验证该行为；
 需要 Cargo 和宿主 C 编译器，无需 root。
 
 两者都加入运行中容器实际使用的 namespace 和 cgroup，并以内存记录的实际隔离模式为准。

@@ -171,13 +171,14 @@ for the same guest architecture should use a compatible interpreter. If the
 monitor is killed with `SIGKILL`, its destructor cannot run: a rule may remain
 until explicitly unregistered through the host's binfmt_misc filesystem or reboot.
 
-The privileged regression script builds a minimal foreign static init and checks
+The privileged binfmt check builds a minimal foreign static init and checks
 boot, `run`, PTY `enter`, reboot, concurrent registrations, and cleanup after stop
 or failed boot. On an ARM64 host with the corresponding QEMU and cross compiler:
 
 ```sh
-cargo build --release -p kurumi-containerd
-sudo python3 tests/binfmt.py target/release/kurumi-containerd \
+cargo xtask build --release
+sudo target/release/kurumi-containerd check
+sudo target/debug/xtask test binfmt target/release/kurumi-containerd \
   /usr/bin/qemu-x86_64-static x86_64 x86_64-linux-gnu-gcc
 ```
 

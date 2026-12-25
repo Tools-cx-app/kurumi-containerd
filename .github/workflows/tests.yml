@@ -11,7 +11,6 @@ on:
       - "Cargo.*"
       - "xtask/**"
       - ".cargo/**"
-      - "tests/**"
       - "android/**"
       - "config.example.json"
       - "rustfmt.toml"
@@ -24,7 +23,6 @@ on:
       - "Cargo.*"
       - "xtask/**"
       - ".cargo/**"
-      - "tests/**"
       - "android/**"
       - "config.example.json"
       - "rustfmt.toml"
@@ -70,11 +68,6 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: clippy-${{ matrix.features }}
-          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Check all targets
         run: cargo clippy --workspace --all-targets ${{ matrix.args }} -- -D warnings
 
@@ -99,14 +92,6 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: tests-${{ matrix.features }}
-          cache-workspace-crates: "true"
-          cache-all-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Run tests
         run: cargo test --workspace ${{ matrix.args }}
@@ -161,14 +146,6 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: isolated-${{ matrix.package }}-${{ matrix.features }}
-          cache-workspace-crates: "true"
-          cache-all-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
-
       # Workspace feature unification can hide missing optional dependencies.
       - name: Test independent crate
         run: cargo test -p ${{ matrix.package }} ${{ matrix.args }}
@@ -203,15 +180,10 @@ jobs:
         uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: cli-config-${{ matrix.profile }}
-          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Build runtime
         run: cargo xtask build ${{ matrix.args }}
       - name: Test CLI configuration lookup and selection
-        run: python3 tests/config_pointer.py target/${{ matrix.profile }}/kurumi-containerd
+        run: cargo xtask test config-pointer target/${{ matrix.profile }}/kurumi-containerd
 
   exec-interposition:
     name: Descriptor exec interposition
@@ -221,13 +193,8 @@ jobs:
         uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: exec-interposition
-          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Test descriptor exec with an execve interposer
-        run: python3 tests/exec_interposition.py
+        run: cargo xtask test exec-interposition
 
   release-tests:
     name: Rust tests (release, all features)
@@ -237,11 +204,6 @@ jobs:
         uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: release-tests
-          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Test release profile with all features
         run: cargo test --workspace --release --all-features
 
@@ -254,12 +216,6 @@ jobs:
         uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: runtime-regressions
-          cache-workspace-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Install static C toolchain
         run: sudo apt-get update && sudo apt-get install --yes build-essential
       - name: Build runtime
@@ -267,7 +223,7 @@ jobs:
       - name: Check host capabilities
         run: sudo target/release/kurumi-containerd check
       - name: Test credentials, console, background PTY output and cgroup limits
-        run: sudo python3 tests/p1_runtime.py target/release/kurumi-containerd
+        run: sudo target/debug/xtask test p1-runtime target/release/kurumi-containerd
 
   readonly-mounts:
     name: Recursive read-only bind mounts
@@ -278,11 +234,6 @@ jobs:
         uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: readonly-mounts
-          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
@@ -307,11 +258,6 @@ jobs:
         uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: btrfs-images
-          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Install Btrfs tools
         run: sudo apt-get update && sudo apt-get install --yes btrfs-progs
       - name: Build runtime
@@ -338,11 +284,6 @@ jobs:
         uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: cgroup-membership
-          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
@@ -352,7 +293,7 @@ jobs:
       - name: Test membership on a delegated host hierarchy
         run: |
           test_binary=$(jq -rs 'map(select(.reason == "compiler-artifact" and .target.name == "kurumi_containerd_host" and .profile.test and .executable != null)) | if length == 1 then .[0].executable else error("expected one host test binary") end' "$RUNNER_TEMP/cgroup-test-artifacts.jsonl")
-          sudo python3 tests/cgroup_membership.py "$test_binary"
+          sudo target/debug/xtask test cgroup-membership "$test_binary"
 
   binfmt:
     name: Foreign architecture lifecycle
@@ -363,12 +304,6 @@ jobs:
         uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: binfmt-lifecycle
-          cache-workspace-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Install foreign static toolchain and QEMU
         # https://packages.ubuntu.com/resolute/qemu-user ships static binaries.
         run: sudo apt-get update && sudo apt-get install --yes gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
@@ -379,7 +314,7 @@ jobs:
       - name: Check host capabilities
         run: sudo target/release/kurumi-containerd check
       - name: Test foreign boot, exec, enter, reboot and cleanup
-        run: sudo python3 tests/binfmt.py target/release/kurumi-containerd /usr/bin/qemu-aarch64 aarch64 aarch64-linux-gnu-gcc --embedded
+        run: sudo target/debug/xtask test binfmt target/release/kurumi-containerd /usr/bin/qemu-aarch64 aarch64 aarch64-linux-gnu-gcc --embedded
 
   daemon:
     name: Daemon transport and lifecycle
@@ -390,18 +325,12 @@ jobs:
         uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: daemon-lifecycle
-          cache-workspace-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
         run: sudo target/release/kurumi-containerd check
       - name: Test daemon transport and lifecycle
-        run: sudo python3 tests/daemon.py target/release/kurumi-containerd
+        run: sudo target/debug/xtask test daemon target/release/kurumi-containerd
 
   shared:
     name: Shared PID and IPC lifecycle
@@ -412,18 +341,12 @@ jobs:
         uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: shared-lifecycle
-          cache-workspace-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
         run: sudo target/release/kurumi-containerd check
       - name: Test disposable shared rootfs
-        run: sudo python3 tests/shared_isolation.py target/release/kurumi-containerd
+        run: sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
 
   container:
     name: Container lifecycle (${{ matrix.image }}, ${{ matrix.init }})
@@ -451,14 +374,6 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: container-lifecycle
-          cache-workspace-crates: "true"
-          cache-all-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Build runtime
         run: cargo xtask build --release
@@ -490,5 +405,5 @@ jobs:
         env:
           INIT_SYSTEM: ${{ matrix.init }}
         run: |
-          sudo python3 tests/container_lifecycle.py \
+          sudo target/debug/xtask test container-lifecycle \
             target/release/kurumi-containerd "$RUNNER_TEMP/rootfs.tar.xz" "$INIT_SYSTEM"

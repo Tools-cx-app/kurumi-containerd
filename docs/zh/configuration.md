@@ -161,17 +161,18 @@ CI 和 Release 的 64 位主机版本内嵌 `aarch64`、`arm`、`i386`、`loonga
 解释器。若监控进程被 `SIGKILL` 强制结束，析构清理无法执行，规则可能保留到手动通过
 主机 binfmt_misc 文件系统注销，或主机重启。
 
-特权回归脚本会编译最小外来架构静态 init，验证启动、`run`、带 PTY 的 `enter`、
+特权回归命令会编译最小外来架构静态 init，验证启动、`run`、带 PTY 的 `enter`、
 重启、并发注册，以及停止和启动失败时的清理。在已准备相应 QEMU 与交叉编译器的
 ARM64 主机上运行：
 
 ```sh
-cargo build --release -p kurumi-containerd
-sudo python3 tests/binfmt.py target/release/kurumi-containerd \
+cargo xtask build --release
+sudo target/release/kurumi-containerd check
+sudo target/debug/xtask test binfmt target/release/kurumi-containerd \
   /usr/bin/qemu-x86_64-static x86_64 x86_64-linux-gnu-gcc
 ```
 
-脚本使用临时 rootfs 和独立挂载命名空间。额外编译器参数可通过重复的
+该命令使用临时 rootfs 和独立挂载命名空间。额外编译器参数可通过重复的
 `--cflag=OPTION` 传入。
 
 <a id="pid-and-ipc-isolation"></a>

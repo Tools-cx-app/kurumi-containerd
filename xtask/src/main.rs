@@ -4,6 +4,8 @@
 mod android;
 mod build;
 mod package;
+#[cfg(target_os = "linux")]
+mod test;
 
 use std::{env, path::Path, process::Command};
 
@@ -11,7 +13,7 @@ use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(about = "Build and package KurumiContainerd", version)]
+#[command(about = "Build, package and test KurumiContainerd", version)]
 struct Cli {
     #[command(subcommand)]
     command: Task,
@@ -27,6 +29,10 @@ enum Task {
     Dist(package::PackageArgs),
     /// Package all four Android release binaries as a root module.
     AndroidModule(android::ModuleArgs),
+    /// Run a Linux integration check or lifecycle benchmark.
+    #[cfg(target_os = "linux")]
+    #[command(subcommand)]
+    Test(test::Suite),
     /// Validate a release tag and print the workspace version.
     ValidateRelease {
         #[arg(long)]
@@ -45,6 +51,8 @@ fn main() -> Result<()> {
             package::package(&args)
         }
         Task::AndroidModule(args) => android::package(&args),
+        #[cfg(target_os = "linux")]
+        Task::Test(suite) => suite.run(),
         Task::ValidateRelease { tag } => {
             let version = release_version(&tag)?;
             println!("{version}");

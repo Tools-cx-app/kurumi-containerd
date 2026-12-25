@@ -132,25 +132,37 @@ GNU Linux 目标还会生成 Debian/RPM 包，需要 `readelf`、`dpkg-deb`、`r
 交叉工具链可能设置 `CARGO_BUILD_TARGET`；调用 `cargo xtask` 前先取消该变量，
 让任务程序在宿主机运行，再用 `--target` 选择运行时目标。CI 已显式处理。
 
+## Linux 集成测试命令
+
+用 `cargo xtask test --help` 查看所有子命令。普通用户即可运行 CLI 配置和文件描述符执行检查。
+
+```sh
+cargo xtask build
+cargo xtask test config-pointer target/debug/kurumi-containerd
+cargo xtask test exec-interposition
+```
+
 ## 特权集成验证
 
-这些脚本需要可用的 Linux namespace、挂载权限、root 和相应 rootfs 或静态 C 编译器。
-先构建，再检查主机：
+这些命令需要 Linux namespace、挂载权限和相应 rootfs 或静态 C 编译器。
+`cargo xtask build --release` 会将宿主测试工具构建到 `target/debug/`，
+将运行时构建到 `target/release/`。使用 sudo 检查主机能力并运行特权测试。
 
 ```sh
 cargo xtask build --release
 sudo target/release/kurumi-containerd check
-sudo python3 tests/p1_runtime.py target/release/kurumi-containerd
-sudo python3 tests/shared_isolation.py target/release/kurumi-containerd
+sudo target/debug/xtask test daemon target/release/kurumi-containerd
+sudo target/debug/xtask test p1-runtime target/release/kurumi-containerd
+sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
 ```
 
-`p1_runtime.py` 检查 credential 挂载传播、控制台、1 MiB 后台 PTY 输出和 cgroup v2
-限制；需要 Python 3、可静态链接的 `cc`，以及可写 cgroup 层级。缺少 controller 时
-报告 SKIP。生命周期脚本另需匹配主机架构的 LXC rootfs：
+`p1-runtime` 检查 credential 挂载传播、控制台、1 MiB 后台 PTY 输出和 cgroup v2
+限制。需要可静态链接的 `cc`，以及可写 cgroup 层级。缺少 controller 时
+报告 SKIP。生命周期测试另需匹配主机架构的 LXC rootfs。
 
 ```sh
-sudo python3 tests/container_lifecycle.py target/release/kurumi-containerd ./rootfs.tar.xz systemd
-# Alpine 使用 openrc 替换 systemd。
+sudo target/debug/xtask test container-lifecycle target/release/kurumi-containerd ./rootfs.tar.xz systemd
+# Alpine 使用 openrc，共享 PID/IPC 的内置 init 使用 builtin。
 ```
 
 这些验证独立于 `cargo test`。共享模式的真实服务栈、旧内核、禁用 PID/IPC namespace
@@ -169,7 +181,7 @@ cargo bench -p kurumi-containerd-config --bench config --features servicectl
 结果位于 `target/criterion/`，比较前后版本时保持同一主机和工具链。
 归档基准覆盖生产 Rootfs 安装/导出接口；配置基准覆盖解析、加载和路径解析。
 `servicectl` 增加共享模式内置 init 与显式 supervisor 的配置用例。容器生命周期另用
-`tests/shared_pid_ipc_bench.py` 对比独立模式与这两种共享模式的启动、执行、重启和停止耗时，
+`xtask test shared-pid-ipc-bench` 对比独立模式与这两种共享模式的启动、执行、重启和停止耗时，
 详见[基准 workflow](../../.github/workflows/benchmarks.yml)。
 
 纯文档修改应核对中英文主题、相对链接、章节锚点、JSON 语法和示例命令与源码的一致性。

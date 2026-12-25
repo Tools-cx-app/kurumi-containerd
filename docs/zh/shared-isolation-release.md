@@ -55,7 +55,7 @@ SIGKILL、宿主关机或内核故障，用户态程序无法保证自动清理�
 具体命令。Dinit/s6/servicectl 仍是 rootfs 中的外部程序；Kurumi 的 Rust 依赖不包含 Go。
 这里只支持 servicectl 已实现的 unit 解析语义，不等同完整的 systemd 隔离能力。
 
-主机集成工作流会运行 `tests/shared_isolation.py`。脚本只有在实际观察到断言成立时才报告
+主机集成工作流会运行 `xtask test shared-isolation`。该命令只有在实际观察到断言成立时才报告
 PASS；缺少 mount/cgroup 前置条件或未实际覆盖的环境会报告 SKIP。可选 VM 过滤器探测使用
 无效的 reboot magic，不会发出实际重启请求。
 

@@ -319,7 +319,7 @@ receives the BusyBox shutdown signal even when OpenRC manages services.
 
 Lifecycle regression coverage includes systemd and OpenRC readiness, execution,
 restart, graceful shutdown and cleanup. See [Development and verification](development.md)
-for scripts, prerequisites and coverage requirements.
+for commands, prerequisites and coverage requirements.
 
 For kernels without PID/IPC namespaces, explicitly select
 `container.isolation: "shared-pid-ipc"`. Omit `init` for `run` and `enter` or
@@ -329,10 +329,12 @@ but not `cgroup.kill`; it is for trusted workloads and never silently replaces a
 failed isolated start. The deployable [Dinit/s6/servicectl guide](servicectl.md)
 includes prerequisites, graceful rollback and exact service smoke commands.
 
-Run the disposable shared-mode acceptance script separately:
+Run the disposable shared-mode acceptance check separately.
 
 ```sh
-sudo python3 tests/shared_isolation.py target/release/kurumi-containerd
+cargo xtask build --release
+sudo target/release/kurumi-containerd check
+sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
 ```
 
 Missing mount/UTS privileges or writable cgroup v2 produce explicit SKIP output.
@@ -397,7 +399,7 @@ modify `/etc/passwd` or config.json. A missing shell interpreter or dynamic load
 can still cause `No such file or directory` even when the shell file exists.
 Container init and commands use the kernel `execve` syscall directly, preventing
 host preload libraries such as `termux-exec` from rewriting container paths.
-On Linux, `python3 tests/exec_interposition.py` verifies this with a preloaded
+On Linux, `cargo xtask test exec-interposition` verifies this with a preloaded
 `execve` interposer; it requires Cargo and a host C compiler, without root.
 
 ## Inspect and recover

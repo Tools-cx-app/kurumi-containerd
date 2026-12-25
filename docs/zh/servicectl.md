@@ -165,21 +165,22 @@ cgroup helper wrapper 总是传入 `--no-auto-mount`，并将根目录限制在
 ## 特权运行时验收
 
 ```sh
-cargo build --release -p kurumi-containerd --features servicectl
-sudo python3 tests/shared_isolation.py target/release/kurumi-containerd
+cargo xtask build --release
+sudo target/release/kurumi-containerd check
+sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
 ```
 
-脚本会自行构建静态 mini supervisor 和临时 rootfs，测试真实运行时而不是 mock。它会检查
+该命令会构建静态 mini supervisor 和临时 rootfs，并检查
 namespace 共享/缺失接口、run 退出状态、交互式 enter、实际持久化模式、double-fork/setsid
 后代、嵌套 cgroup、重启、停止、monitor 丢失、init 崩溃、启动失败、可信 scan、两个实例和
-不受影响的宿主 sentinel。CI 会在普通主机运行此脚本。缺少 mount 权限或可写 cgroup v2 时会
-明确报告 **SKIP**，不计为已验证覆盖；脚本还会单独测试缺少 v2 时在 init 启动前明确拒绝。
+不受影响的宿主 sentinel。CI 会在普通主机运行此命令。缺少 mount 权限或可写 cgroup v2 时会
+明确报告 **SKIP**，不计为已验证覆盖；该命令还会单独测试缺少 v2 时在 init 启动前明确拒绝。
 
 仅在明确标记为可丢弃的 VM 内，才可额外运行无效 magic 的 reboot syscall 探测来检查 seccomp
 拒绝行为。该探测不会提交有效的重启请求：
 
 ```sh
-sudo env KURUMI_DISPOSABLE_VM=1 python3 tests/shared_isolation.py \
+sudo env KURUMI_DISPOSABLE_VM=1 target/debug/xtask test shared-isolation \
   target/release/kurumi-containerd --vm-reboot-filter-probe
 ```
 

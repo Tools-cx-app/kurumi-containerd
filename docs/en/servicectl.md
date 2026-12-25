@@ -189,12 +189,13 @@ POSIX message queues remain shared, and Kurumi does not remove their objects.
 ## Privileged runtime acceptance
 
 ```sh
-cargo build --release -p kurumi-containerd --features servicectl
-sudo python3 tests/shared_isolation.py target/release/kurumi-containerd
+cargo xtask build --release
+sudo target/release/kurumi-containerd check
+sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
 ```
 
-The script builds its own static mini supervisor and disposable rootfs, not a
-mock runtime. It observes namespace sharing/absent interfaces, run exit statuses,
+The command builds a static mini supervisor and a disposable rootfs. It
+checks namespace sharing/absent interfaces, run exit statuses,
 interactive enter, actual persisted mode, double fork/setsid descendants, nested
 cgroups, restart, stop, monitor loss, init crash, failed boot, trusted scan, two
 instances and an unaffected host sentinel. CI runs it on a normal host. Missing
@@ -205,7 +206,7 @@ Only inside an explicitly disposable VM, an additional invalid-magic reboot
 syscall probe can check seccomp denial. It never submits a valid reboot request:
 
 ```sh
-sudo env KURUMI_DISPOSABLE_VM=1 python3 tests/shared_isolation.py \
+sudo env KURUMI_DISPOSABLE_VM=1 target/debug/xtask test shared-isolation \
   target/release/kurumi-containerd --vm-reboot-filter-probe
 ```
 

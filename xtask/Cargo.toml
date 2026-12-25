@@ -17,5 +17,12 @@ tempfile.workspace = true
 xz2.workspace = true
 zip.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+kurumi-containerd-abi.workspace = true
+procfs.workspace = true
+serde.workspace = true
+uds.workspace = true
+which.workspace = true
+
 [lints]
 workspace = true

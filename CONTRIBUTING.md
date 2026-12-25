@@ -46,7 +46,7 @@ The workspace is organized by responsibility. Keep policy in its owning crate an
 | `crates/kurumi-containerd-abi` | Linux/Android syscall and ABI wrappers |
 | `crates/kurumi-containerd-error` | Shared configuration/runtime errors and context helpers |
 | `xtask` | Development builds and packaging orchestration |
-| `tests/` | Privileged runtime acceptance and performance scripts |
+| `xtask/src/test/` | Linux integration checks and lifecycle benchmarks under `cargo xtask test` |
 
 The repository guide in [AGENTS.md](AGENTS.md) records detailed ownership and runtime invariants. In particular, keep raw OS calls and FFI in `kurumi-containerd-abi`; do not add `nix` or `rustix`. Keep configuration independent of runtime/host state, and keep runtime independent of host-owned resource implementations.
 
@@ -85,12 +85,12 @@ cargo test --workspace --features tui,servicectl
 cargo clippy --workspace --all-targets --features tui,servicectl -- -D warnings
 ```
 
-Do not claim privileged or platform coverage from unit tests. Runtime scripts require a suitable root Linux host and are separate from `cargo test`. Check host capabilities before manual runtime acceptance:
+Do not claim privileged or platform coverage from unit tests. Runtime acceptance commands require a suitable root Linux host and are separate from `cargo test`. Check host capabilities before manual runtime acceptance:
 
 ```sh
 cargo xtask build --release
 sudo target/release/kurumi-containerd check
-sudo python3 tests/p1_runtime.py target/release/kurumi-containerd
+sudo target/debug/xtask test p1-runtime target/release/kurumi-containerd
 ```
 
 The runtime script requires root, namespace/mount support, a static-link-capable C toolchain, and suitable cgroup v2 controllers; missing controllers are reported as `SKIP`, not verified coverage. Follow [Development and verification](docs/en/development.md#privileged-integration) for additional lifecycle, shared-isolation, Android, and daemon API checks. Report commands run and any checks that could not be run in the pull request.

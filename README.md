@@ -126,13 +126,13 @@ isolated supervisor, a shared supervisor and the shared built-in init:
 ```bash
 cargo xtask build --release
 sudo target/release/kurumi-containerd check
-sudo python3 tests/shared_pid_ipc_bench.py target/release/kurumi-containerd --iterations 20
+sudo target/debug/xtask test shared-pid-ipc-bench target/release/kurumi-containerd --iterations 20
 ```
 
-After one warmup per mode, the script rotates the order and reports median and
+After one warmup per mode, the benchmark rotates the order and reports median and
 P95 CLI latency for `start`, `run`, `restart` and `stop`. All modes execute the
 same static probe. Only the two supervisor modes report additional timings to
-the readiness marker. Without PID or IPC namespace interfaces, the script skips
+the readiness marker. Without PID or IPC namespace interfaces, the benchmark skips
 the isolated baseline. CI publishes the report in the Actions Summary and as
 `benchmark-results-shared-pid-ipc`.
 

@@ -152,26 +152,40 @@ Cross-toolchain setup may set `CARGO_BUILD_TARGET`. Unset it before invoking
 `cargo xtask` so the task binary runs on the host; select the runtime target with
 `--target`. CI does this explicitly.
 
+## Linux integration commands
+
+Run `cargo xtask test --help` to list the checks. The CLI configuration and
+descriptor execution checks run as an ordinary user.
+
+```sh
+cargo xtask build
+cargo xtask test config-pointer target/debug/kurumi-containerd
+cargo xtask test exec-interposition
+```
+
 ## Privileged integration
 
-These scripts require a Linux host with namespaces, mount privileges, root and
-suitable rootfs archives or a static C compiler. Build and check the host first:
+These commands require Linux namespaces, mount privileges and a suitable rootfs
+archive or a static C compiler. `cargo xtask build --release` builds the host
+runner in `target/debug/` and the runtime in `target/release/`. Run the host
+check and privileged commands with sudo.
 
 ```sh
 cargo xtask build --release
 sudo target/release/kurumi-containerd check
-sudo python3 tests/p1_runtime.py target/release/kurumi-containerd
-sudo python3 tests/shared_isolation.py target/release/kurumi-containerd
+sudo target/debug/xtask test daemon target/release/kurumi-containerd
+sudo target/debug/xtask test p1-runtime target/release/kurumi-containerd
+sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
 ```
 
-`p1_runtime.py` checks credential mount propagation, consoles, 1 MiB of background
-PTY output and cgroup v2 limits. It needs Python 3, a `cc` toolchain supporting
-static linking and a writable cgroup hierarchy. Missing controllers produce SKIP.
-The lifecycle script additionally needs a matching-architecture LXC rootfs:
+`p1-runtime` checks credential mount propagation, consoles, 1 MiB of background
+PTY output and cgroup v2 limits. It needs a `cc` toolchain supporting static
+linking and a writable cgroup hierarchy. Missing controllers produce SKIP.
+The lifecycle check also needs an LXC rootfs matching the host architecture.
 
 ```sh
-sudo python3 tests/container_lifecycle.py target/release/kurumi-containerd ./rootfs.tar.xz systemd
-# Substitute openrc for systemd when using Alpine.
+sudo target/debug/xtask test container-lifecycle target/release/kurumi-containerd ./rootfs.tar.xz systemd
+# Use openrc for Alpine or builtin for the shared PID/IPC init.
 ```
 
 These checks are separate from `cargo test`. See [Shared-mode services](servicectl.md#privileged-runtime-acceptance)
@@ -191,7 +205,7 @@ Results are under `target/criterion/`. Keep the host and toolchain constant for
 comparisons. Archive benchmarks use production Rootfs install/export APIs;
 configuration benchmarks cover parsing, loading and path resolution. `servicectl`
 adds shared configurations with a built-in init and an explicit supervisor.
-The privileged `tests/shared_pid_ipc_bench.py` compares start, run, restart and
+The privileged `xtask test shared-pid-ipc-bench` compares start, run, restart and
 stop latency for both shared modes and an isolated baseline; see the
 [benchmark workflow](../../.github/workflows/benchmarks.yml).
 

@@ -68,7 +68,7 @@ provides rootfs assets, runtime prerequisites and exact commands. Dinit/s6/
 servicectl remain external rootfs programs; no Go dependency enters Kurumi Rust.
 Only implemented unit parser semantics apply, not full systemd isolation.
 
-`tests/shared_isolation.py` is wired into the host integration workflow. It
+`xtask test shared-isolation` is wired into the host integration workflow. It
 prints PASS only after observing an assertion, and prints SKIP for unavailable
 mount/cgroup prerequisites and environments it did not exercise. Its optional
 VM filter probe uses invalid reboot magic; it never requests an actual reboot.
