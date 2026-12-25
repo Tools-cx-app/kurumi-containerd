@@ -157,15 +157,7 @@ fn data(value: impl serde::Serialize) -> Json<Value> {
     Json(json!({"data":value}))
 }
 
-fn token_digest_value(token: &str) -> kurumi_containerd_error::Result<[u8; 32]> {
-    ensure!(
-        (32..=1024).contains(&token.len()) && token.bytes().all(|byte| byte.is_ascii_graphic()),
-        "expected 32 to 1024 printable non-space ASCII token bytes"
-    );
-    Ok(Sha256::digest(token).into())
-}
-
-fn token_digest(path: &Path) -> kurumi_containerd_error::Result<[u8; 32]> {
+fn token_file_digest(path: &Path) -> kurumi_containerd_error::Result<[u8; 32]> {
     let file = File::options()
         .read(true)
         .custom_flags(OPEN_NOFOLLOW | OPEN_NONBLOCK)
@@ -182,10 +174,12 @@ fn token_digest(path: &Path) -> kurumi_containerd_error::Result<[u8; 32]> {
     file.take(1027).read_to_string(&mut text)?;
     let token = text.trim_end_matches(['\r', '\n']);
     ensure!(
-        text.len() < 1027,
+        text.len() < 1027
+            && (32..=1024).contains(&token.len())
+            && token.bytes().all(|byte| byte.is_ascii_graphic()),
         "expected 32 to 1024 printable non-space ASCII token bytes"
     );
-    token_digest_value(token)
+    Ok(Sha256::digest(token).into())
 }
 
 async fn guard(State(app): State<App>, request: Request, next: Next) -> Response {
@@ -349,9 +343,9 @@ pub fn serve(
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME is required")?);
     ensure!(home.is_absolute(), "HOME must be absolute");
     let token = match (token_file_override, listen_config.token) {
-        (Some(path), _) => token_digest(path)?,
-        (None, Some(token)) => token_digest_value(&token)?,
-        (None, None) => token_digest(&kurumi_containerd_host::logs::api_token_path()?)?,
+        (Some(path), _) => token_file_digest(path)?,
+        (None, Some(token)) if !token.is_empty() => Sha256::digest(token).into(),
+        (None, _) => token_file_digest(&kurumi_containerd_host::logs::api_token_path()?)?,
     };
     let app = Server::new(Client::for_parent(), token, read_only, mappings, home);
     let runtime = tokio::runtime::Builder::new_current_thread()

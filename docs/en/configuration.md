@@ -64,13 +64,12 @@ to preserve the full registry and its original UUIDs.
 ## HTTP API listener settings
 
 The top-level `listen` configures the daemon HTTP API. Omitting it uses the defaults.
-`token` is a Bearer token with 32 to 1024 printable ASCII characters. Keep the
-configuration file private to root.
+Keep the configuration file private to root when setting `listen.token`.
 
 | `listen` field | Default | Meaning and validation |
 | --- | --- | --- |
 | `port` | `8080` | TCP port on the loopback address; must be greater than zero |
-| `token` | Generated `/var/kurumi/api.token` or `/dev/kurumi/api.token` | API Bearer token; when configured, the generated token file is not read |
+| `token` | Generated `/var/kurumi/api.token` or `/dev/kurumi/api.token` | The API uses the configured string verbatim as the Bearer token. Omitting it or setting it to an empty string selects the default file. |
 
 ## Runtime settings
 
