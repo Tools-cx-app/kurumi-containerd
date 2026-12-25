@@ -22,7 +22,7 @@ use kurumi_containerd_abi::{
     process::effective_uid,
 };
 use kurumi_containerd_config::{ConfigEntry, ListenConfig};
-use kurumi_containerd_daemon::{Client, LogReceivers};
+use kurumi_containerd_daemon::{Client, LogReceivers, Operation, Response as Reply};
 use kurumi_containerd_error::{ErrorContext as _, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -226,6 +226,20 @@ async fn daemon_status(State(app): State<App>) -> Result<Json<Value>> {
     Ok(data(json!({"available":available})))
 }
 
+async fn check(State(app): State<App>) -> Result<Json<Value>> {
+    app.blocking(|client| {
+        let Reply::Check(report) = containers::request(&client, None, Operation::Check)? else {
+            return Err(Error::INTERNAL);
+        };
+        Ok(data(json!({
+            "host": std::env::consts::OS,
+            "required_namespaces_available": report.required_namespaces_available(),
+            "capabilities": report.capabilities,
+        })))
+    })
+    .await
+}
+
 fn router(app: App) -> Router {
     let routes = Router::new()
         .route("/health", get(async || data(json!({"status":"ok"}))))
@@ -234,6 +248,7 @@ fn router(app: App) -> Router {
             get(async || data(json!({"version":env!("CARGO_PKG_VERSION")}))),
         )
         .route("/daemon/status", get(daemon_status))
+        .route("/check", get(check))
         .route("/containers", get(containers::list))
         .route("/containers/{name}", get(containers::info))
         .route("/containers/{name}/pid", get(containers::pid))

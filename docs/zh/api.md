@@ -23,6 +23,7 @@ api() {
     curl -sS --noproxy '*' -H @- "$@"
 }
 base=http://127.0.0.1:8080/api/v1
+api "$base/check"
 api "$base/containers"
 api -X POST "$base/containers/debian/start"
 api -N "$base/containers/debian/stats/stream"
@@ -47,6 +48,7 @@ api -N "$base/containers/debian/stats/stream"
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/health`、`/version`、`/daemon/status` | HTTP 存活、程序版本、所属 daemon 是否可用 |
+| GET | `/check` | 与 CLI `check` 相同的主机能力探测，支持只读模式，无需容器配置 |
 | GET | `/containers`、`/containers/{name}`、`/containers/{name}/pid` | 已注册容器、详情、运行中的 PID |
 | POST | `/containers/{name}/start`、`/containers/{name}/stop`、`/containers/{name}/restart` | 后台操作，前台启动配置会被拒绝 |
 | POST | `/files` | 原始文件内容，非 multipart，返回 `201` 和 `data.file_id` |
@@ -63,6 +65,13 @@ api -N "$base/containers/debian/stats/stream"
 | GET | `/logs/boot` | 全部容器的启动日志，每条记录以 `[容器名]` 开头 |
 | GET | `/logs/{container}/boot` | 按容器名精确筛选的启动日志，移除容器名前缀 |
 | GET | `/events` | 初始 `snapshot` 以及 `container.started`、`container.stopped`、`container.restarted` |
+
+## 主机能力检查
+
+`GET /api/v1/check` 返回 `data.host`（`linux` 或 `android`）和 `data.capabilities` 数组。
+每项包含能力名称 `name`、是否可用 `available` 和说明 `detail`。
+当 mount 和 UTS 命名空间都可创建时，`data.required_namespaces_available` 为 `true`。
+缺少任一必需命名空间时，接口仍以 HTTP 200 返回完整报告，该字段为 `false`。收集报告失败时返回 HTTP 500。
 
 ## 归档与实时数据
 

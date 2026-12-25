@@ -190,6 +190,7 @@ fn requests_preserve_operation_fields_and_stdio_policy() {
         (Operation::Pid, "pid", false),
         (Operation::List, "list", false),
         (Operation::Scan, "scan", false),
+        (Operation::Check, "check", false),
     ] {
         assert_eq!(operation.name(), name);
         assert_eq!(operation.uses_stdio(), stdio, "{name}");
@@ -211,8 +212,16 @@ fn requests_preserve_operation_fields_and_stdio_policy() {
 }
 
 #[test]
-fn service_lists_empty_registry_without_config_and_requires_config_for_jobs() {
+fn service_requires_config_only_for_container_jobs() {
     let mut service = Service::default();
+    let check = service
+        .prepare(Request {
+            config: None,
+            operation: Operation::Check,
+        })
+        .unwrap()
+        .unwrap();
+    assert!(!check.cancellable());
     for operation in [Operation::List, Operation::Scan] {
         assert!(
             matches!(service.prepare(Request { config: None, operation }).unwrap(), Err(Response::Containers(states)) if states.is_empty())

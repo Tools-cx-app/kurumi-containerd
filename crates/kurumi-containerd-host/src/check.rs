@@ -12,17 +12,18 @@ use kurumi_containerd_abi::process::{
 use kurumi_containerd_abi::security::{FilterInstruction, SECCOMP_ALLOW, install_seccomp};
 use kurumi_containerd_abi::terminal::socket_pair;
 use procfs::process::MountInfo;
+use serde::{Deserialize, Serialize};
 
 use crate::{Result, error::ErrorContext as _, memory::MemoryFile, process::ProcessHandle};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Capability {
     pub name: String,
     pub available: bool,
     pub detail: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostCheckReport {
     pub capabilities: Vec<Capability>,
 }

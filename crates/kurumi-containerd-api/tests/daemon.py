@@ -50,6 +50,7 @@ def exercise(binary, home):
         token = token_file.read_text().strip()
         assert len(token) >= 32
         check(port, "/health", expected=401)
+        check(port, "/check", expected=401)
         check(port, "/logs/daemon", expected=401)
         assert not list(DIRECTORY.glob("*.log"))
         assert check(port, "/logs/boot", token)["data"] == []
@@ -60,6 +61,15 @@ def exercise(binary, home):
         assert any("API listening" in line["message"] for line in daemon)
         assert check(port, "/health", token)["data"]["status"] == "ok"
         assert check(port, "/daemon/status", token)["data"]["available"]
+        report = check(port, "/check", token)["data"]
+        assert report["host"] == "linux"
+        capabilities = {item["name"]: item for item in report["capabilities"]}
+        for item in capabilities.values():
+            assert isinstance(item["available"], bool) and item["detail"]
+        mount = capabilities["Mount namespace"]["available"]
+        uts = capabilities["UTS namespace"]["available"]
+        assert report["required_namespaces_available"] is (mount and uts)
+        assert "Seccomp filter" in capabilities
         assert check(port, "/containers", token)["data"] == []
         assert check(port, "/stats", token)["data"] == []
         check(port, "/logs/missing/boot", token, expected=404)
@@ -69,6 +79,7 @@ def exercise(binary, home):
             {"runtime": {}, "container": {"name": "app", "rootfs": "/tmp/rootfs"}}
         ]}))
         assert check(port, "/logs/app/boot", token) == check(port, "/containers/app/logs", token)
+        env["KURUMI_API_READ_ONLY"] = "true"
         subprocess.run([binary, "daemon-reload"], env=env, check=True, timeout=45)
         previous, pid = pid, daemon_pid()
         assert previous != pid
@@ -76,6 +87,7 @@ def exercise(binary, home):
         assert not any('command="show"' in line["message"]
                        for line in check(port, "/logs/daemon", token)["data"])
         assert check(port, "/daemon/status", token)["data"]["available"]
+        assert check(port, "/check", token)["data"]["capabilities"]
     finally:
         os.kill(pid, signal.SIGTERM)
     for _ in range(100):

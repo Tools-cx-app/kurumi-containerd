@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use kurumi_containerd_config::Config;
 use kurumi_containerd_error::{ErrorContext as _, Result, ensure};
+use kurumi_containerd_host::check::{HostCapabilities, HostCheck, HostCheckReport};
 use kurumi_containerd_runtime::{ContainerInfo, ContainerState, Runtime, RuntimeRegistry};
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +49,7 @@ pub enum Operation {
     Pid,
     List,
     Scan,
+    Check,
 }
 
 impl Operation {
@@ -66,6 +68,7 @@ impl Operation {
             Self::Pid => "pid",
             Self::List => "list",
             Self::Scan => "scan",
+            Self::Check => "check",
         }
     }
 
@@ -90,6 +93,7 @@ pub enum Response {
     Stats(kurumi_containerd_host::cgroup::ResourceUsage),
     Pid(i32),
     Containers(Vec<ContainerState>),
+    Check(HostCheckReport),
     Error(String),
 }
 
@@ -99,7 +103,7 @@ pub struct Service {
 }
 
 pub struct Job {
-    runtime: Runtime,
+    runtime: Option<Runtime>,
     operation: Operation,
     configured_foreground: bool,
 }
@@ -115,6 +119,14 @@ impl Service {
     pub fn prepare(&mut self, request: Request) -> Result<Result<Job, Response>> {
         if matches!(request.operation, Operation::List | Operation::Scan) {
             return Ok(Err(Response::Containers(self.registry.list()?)));
+        }
+        // Host probes fork, so run them in a single-threaded worker without opening a container.
+        if matches!(request.operation, Operation::Check) {
+            return Ok(Ok(Job {
+                runtime: None,
+                operation: Operation::Check,
+                configured_foreground: false,
+            }));
         }
         let config = request
             .config
@@ -132,7 +144,7 @@ impl Service {
         );
         let configured_foreground = config.container.foreground;
         Ok(Ok(Job {
-            runtime: self.registry.open(config)?,
+            runtime: Some(self.registry.open(config)?),
             operation: request.operation,
             configured_foreground,
         }))
@@ -149,7 +161,10 @@ impl Job {
     /// # Errors
     /// Returns container operation failures.
     pub fn execute(self) -> Result<Response> {
-        let runtime = self.runtime;
+        if matches!(self.operation, Operation::Check) {
+            return HostCapabilities.check().map(Response::Check);
+        }
+        let runtime = self.runtime.context("container runtime is required")?;
         Ok(match self.operation {
             Operation::Install {
                 archive,
@@ -187,6 +202,7 @@ impl Job {
             Operation::Stats => Response::Stats(runtime.usage()?),
             Operation::Pid => Response::Pid(runtime.pid()?),
             Operation::List | Operation::Scan => unreachable!("handled by the registry"),
+            Operation::Check => unreachable!("handled before container operations"),
         })
     }
 }

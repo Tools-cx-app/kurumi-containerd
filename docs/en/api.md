@@ -29,6 +29,7 @@ api() {
     curl -sS --noproxy '*' -H @- "$@"
 }
 base=http://127.0.0.1:8080/api/v1
+api "$base/check"
 api "$base/containers"
 api -X POST "$base/containers/debian/start"
 api -N "$base/containers/debian/stats/stream"
@@ -56,6 +57,7 @@ background work. Check the current state before retrying.
 | Method | Path | Behavior |
 | --- | --- | --- |
 | GET | `/health`, `/version`, `/daemon/status` | HTTP liveness, program version and owning daemon availability |
+| GET | `/check` | Run the CLI `check` host probes. Works in read-only mode without a container configuration. |
 | GET | `/containers`, `/containers/{name}`, `/containers/{name}/pid` | Registered containers, details and running PID |
 | POST | `/containers/{name}/start`, `/containers/{name}/stop`, `/containers/{name}/restart` | Background operations; foreground startup configurations are rejected |
 | POST | `/files` | Raw file body, not multipart. Returns `201` and `data.file_id` |
@@ -72,6 +74,14 @@ background work. Check the current state before retrying.
 | GET | `/logs/boot` | Boot logs from all containers, prefixed with `[container-name]` |
 | GET | `/logs/{container}/boot` | Boot logs for the exact container name, with the name prefix removed |
 | GET | `/events` | Initial `snapshot`, then `container.started`, `container.stopped`, `container.restarted` |
+
+## Host capabilities
+
+`GET /api/v1/check` returns `data.host` (`linux` or `android`) and a `data.capabilities` array.
+Each entry contains `name`, a boolean `available` and a `detail` string.
+`data.required_namespaces_available` is `true` when the host can create both mount and UTS namespaces.
+If either is unavailable, the API returns HTTP 200 with the full report and this field set to `false`.
+Failure to collect the report returns HTTP 500.
 
 ## Archives and live data
 
