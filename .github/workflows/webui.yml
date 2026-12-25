@@ -2,6 +2,10 @@ name: WebUI
 
 on:
   workflow_call:
+    inputs:
+      use-cache:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -16,6 +20,7 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rust-src
       - uses: Swatinem/rust-cache@v2
+        if: inputs.use-cache
         with:
           workspaces: |
             .
