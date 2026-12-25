@@ -1,9 +1,10 @@
 use tessera_components::{
+    alignment::CrossAxisAlignment,
     md3::{
-        button::button,
+        icon_button::icon_button,
         lazy_list::{LazyListController, lazy_column},
-        modifier::ModifierExt as _,
-        scrollable::ScrollableController,
+        material_icons::filled,
+        tabs::{tab, tabs},
         text::text,
         theme::{MaterialTheme, TextStyle},
     },
@@ -20,45 +21,65 @@ use crate::{
 };
 
 #[tessera]
+fn source_tabs(app: App, source: LogSource) {
+    let mut sources = vec![LogSource::Daemon, LogSource::Boot];
+    app.with(|s| s.store).with(|s| {
+        sources.extend(
+            s.containers
+                .iter()
+                .flatten()
+                .map(|item| LogSource::Container(item.name.clone())),
+        )
+    });
+    let selected = sources
+        .iter()
+        .position(|item| *item == source)
+        .unwrap_or_else(|| {
+            sources.push(source);
+            sources.len() - 1
+        });
+    tabs(selected)
+        .modifier(Modifier::new().weight(1.0))
+        .scrollable(true)
+        .edge_padding(Dp(0.0))
+        .tab_padding(Dp(8.0))
+        .content(move |row| {
+            for (index, target) in sources.iter().enumerate() {
+                key(target, || {
+                    let name = match target {
+                        LogSource::Daemon => tr("daemon"),
+                        LogSource::Boot => tr("boot"),
+                        LogSource::Container(name) => name.clone(),
+                    };
+                    let item = tab(row).label(name);
+                    if index != selected {
+                        let target = target.clone();
+                        item.on_click(move || open(app, Page::Logs(target.clone())));
+                    }
+                });
+            }
+        });
+}
+
+#[tessera]
 pub fn logs(app: App, source: LogSource) {
     let store = app.with(|s| s.store);
     let controller = remember(LazyListController::new);
     let follow = remember(|| true);
-    let scroll = remember(ScrollableController::new);
-    let mut options = vec![
-        (LogSource::Daemon, tr("daemon")),
-        (LogSource::Boot, tr("boot")),
-    ];
-    store.with(|s| {
-        options.extend(
-            s.containers
-                .iter()
-                .flatten()
-                .map(|item| (LogSource::Container(item.name.clone()), item.name.clone())),
-        )
-    });
     row()
-        .modifier(Modifier::new().fill_max_width().horizontal_scroll(scroll))
+        .modifier(Modifier::new().fill_max_width())
+        .cross_axis_alignment(CrossAxisAlignment::Center)
         .children(move || {
-            button()
-                .outlined()
-                .on_click(move || follow.set(!follow.get()))
-                .child(move || {
-                    text(tr(if follow.get() { "pause" } else { "follow" }));
-                });
-            for (target, name) in &options {
-                key(target, || {
-                    let selected = source == *target;
-                    let target = target.clone();
-                    let name = name.clone();
-                    gap(6.0);
-                    button()
-                        .tonal()
-                        .selected(selected)
-                        .on_click(move || open(app, Page::Logs(target.clone())))
-                        .child(move || text(name.clone()));
-                });
-            }
+            source_tabs(app, source.clone());
+            let (asset, action) = if follow.get() {
+                (filled::PAUSE_SVG, "pause")
+            } else {
+                (filled::PLAY_ARROW_SVG, "follow")
+            };
+            icon_button()
+                .icon(asset)
+                .accessibility_label(tr(action))
+                .on_click(move || follow.set(!follow.get()));
         });
     gap(10.0);
     let (count, last) = store.with(|s| (s.logs.len(), s.logs.back().map(|line| line.id.clone())));

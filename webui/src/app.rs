@@ -6,6 +6,7 @@ use tessera_components::{
         icon::icon,
         icon_button::icon_button,
         material_icons::filled,
+        menus::{MenuController, MenuPlacement, menu_anchor, menu_item},
         navigation_bar::{navigation_bar, navigation_bar_item},
         text::text,
         theme::{MaterialTheme, material_theme},
@@ -148,12 +149,15 @@ fn header(app: App, mobile: bool) {
             };
             indicator(tr(status), available && !reconnecting);
             gap(6.0);
-            language_button();
-            icon_button()
-                .icon(filled::LOGOUT_SVG)
-                .accessibility_label(tr("logout"))
-                .on_click(move || api::logout(app, None));
+            more_menu(app);
         });
+}
+
+fn switch_language() {
+    let i18n = I18n::current();
+    let zh = i18n.locale() != langid!("zh");
+    i18n.set_locale(if zh { langid!("zh") } else { langid!("en") });
+    language(zh);
 }
 
 #[tessera]
@@ -161,24 +165,55 @@ pub fn language_button() {
     icon_button()
         .icon(filled::LANGUAGE_SVG)
         .accessibility_label(tr("language"))
-        .on_click(|| {
-            let i18n = I18n::current();
-            let zh = i18n.locale() != langid!("zh");
-            i18n.set_locale(if zh { langid!("zh") } else { langid!("en") });
-            language(zh);
+        .on_click(switch_language);
+}
+
+#[tessera]
+fn more_menu(app: App) {
+    let controller = remember(MenuController::new);
+    let page = app.with(|s| s.page);
+    menu_anchor()
+        .controller(controller)
+        .placement(MenuPlacement::BelowEnd)
+        .anchor_content(move || {
+            let active = page.with(|page| matches!(page, Some(Page::Migration | Page::System)));
+            icon_button()
+                .icon(filled::MORE_VERT_SVG)
+                .accessibility_label(tr("more"))
+                .selected(active || controller.with(MenuController::is_open))
+                .on_click(move || controller.with_mut(MenuController::toggle));
+        })
+        .menu_content(move |menu| {
+            for (target, id, asset) in [
+                (Page::Migration, "migration", filled::STORAGE_SVG),
+                (Page::System, "system", filled::COMPUTER_SVG),
+            ] {
+                menu_item()
+                    .menu(menu)
+                    .label(tr(id))
+                    .leading_icon(asset)
+                    .selected(page.with(|page| page.as_ref() == Some(&target)))
+                    .on_click(move || open(app, target.clone()));
+            }
+            menu_item()
+                .menu(menu)
+                .label(tr("language"))
+                .leading_icon(filled::LANGUAGE_SVG)
+                .on_click(switch_language);
+            menu_item()
+                .menu(menu)
+                .label(tr("logout"))
+                .leading_icon(filled::LOGOUT_SVG)
+                .on_click(move || api::logout(app, None));
         });
 }
 
-fn destinations() -> [(Page, &'static str, Asset); 6] {
-    [
-        (Page::Overview, "overview", filled::DASHBOARD_SVG),
-        (Page::Containers, "containers", filled::INVENTORY_2_SVG),
-        (Page::Logs(LogSource::Daemon), "logs", filled::TERMINAL_SVG),
-        (Page::Migration, "archives", filled::STORAGE_SVG),
-        (Page::Tasks, "tasks", filled::LIST_ALT_SVG),
-        (Page::System, "system", filled::COMPUTER_SVG),
-    ]
-}
+const DESTINATIONS: [(Page, &str, Asset); 4] = [
+    (Page::Overview, "overview", filled::DASHBOARD_SVG),
+    (Page::Containers, "containers", filled::INVENTORY_2_SVG),
+    (Page::Logs(LogSource::Daemon), "logs", filled::TERMINAL_SVG),
+    (Page::Tasks, "tasks", filled::LIST_ALT_SVG),
+];
 
 fn current(page: &Page) -> Page {
     match page {
@@ -201,8 +236,9 @@ fn sidebar(app: App, page: Page) {
                 .padding_all(Dp(14.0)),
         )
         .children(move || {
-            for (target, id, asset) in destinations() {
-                let selected = current(&page) == target;
+            let current = current(&page);
+            for (target, id, asset) in DESTINATIONS {
+                let selected = current == target;
                 let color = if selected {
                     colors.on_primary_container
                 } else {
@@ -236,11 +272,12 @@ fn sidebar(app: App, page: Page) {
 #[tessera]
 fn bottom(app: App, page: Page) {
     navigation_bar().content(move |_| {
-        for (target, id, asset) in destinations() {
+        let current = current(&page);
+        for (target, id, asset) in DESTINATIONS {
             navigation_bar_item()
                 .label(tr(id))
                 .icon(move || icon().painter(asset))
-                .selected(current(&page) == target)
+                .selected(current == target)
                 .on_click(move || open(app, target.clone()));
         }
     });

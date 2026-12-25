@@ -4,11 +4,11 @@ use tessera_components::{
     column::column,
     md3::{
         button::button,
-        chip::chip,
         dialog::{basic_dialog, dialog},
         icon::icon,
         lazy_list::lazy_column,
         material_icons::filled,
+        tabs::{tab, tabs},
         text::text,
         text_field::text_field,
     },
@@ -27,8 +27,13 @@ use super::dashboard;
 
 #[tessera]
 pub fn list(app: App, mobile: bool, overview: bool) {
+    const FILTERS: [(&str, Option<bool>); 3] = [
+        ("all", None),
+        ("running", Some(true)),
+        ("stopped", Some(false)),
+    ];
     let query = remember(String::new);
-    let filter = remember(|| None::<bool>);
+    let filter = remember(|| 0usize);
     if !overview {
         text_field()
             .outlined()
@@ -40,21 +45,17 @@ pub fn list(app: App, mobile: bool, overview: bool) {
                 query.set(value.to_ascii_lowercase());
                 value
             });
-        row()
-            .modifier(Modifier::new().padding_symmetric(Dp(0.0), Dp(8.0)))
-            .children(move || {
-                for (id, active) in [
-                    ("all", None),
-                    ("running", Some(true)),
-                    ("stopped", Some(false)),
-                ] {
-                    chip()
-                        .filter(tr(id))
-                        .selected(filter.get() == active)
-                        .on_click(move || filter.set(active));
-                    gap(6.0);
+        gap(8.0);
+        tabs(filter.get())
+            .modifier(Modifier::new().fill_max_width())
+            .tab_padding(Dp(8.0))
+            .on_select(move |index| filter.set(index))
+            .content(|row| {
+                for (id, _) in FILTERS {
+                    tab(row).label(tr(id));
                 }
             });
+        gap(10.0);
     }
     let store = app.with(|s| s.store);
     let Some(items) = store.with(|s| s.containers.clone()) else {
@@ -66,7 +67,7 @@ pub fn list(app: App, mobile: bool, overview: bool) {
     let count = items.len();
     let active = items.iter().filter(|item| item.active).count();
     let search = query.get();
-    let status = filter.get();
+    let status = FILTERS[filter.get()].1;
     let list = lazy_column()
         .modifier(Modifier::new().fill_max_width().weight(1.0))
         .item_spacing(Dp(12.0));
