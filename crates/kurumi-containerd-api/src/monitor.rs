@@ -69,7 +69,7 @@ impl Snapshot {
                 let (before, time) = baseline?;
                 let elapsed = sampled.duration_since(time).as_secs_f64();
                 let used = Duration::from_micros(current.checked_sub(before)?);
-                (elapsed > 0.0).then(|| 100.0 * used.as_secs_f64() / elapsed)
+                usage_percent(used.as_secs_f64(), elapsed)
             });
             metrics.insert(
                 name.clone(),
@@ -97,13 +97,21 @@ impl Snapshot {
     }
 }
 
+fn usage_percent(used: f64, total: f64) -> Option<f64> {
+    if total > 0.0 {
+        Some(100.0 * used / total)
+    } else {
+        None
+    }
+}
+
 fn metric(name: &str, usage: &ResourceUsage, cpu: Option<f64>, uptime: Option<u64>) -> Value {
     let percent = usage
         .memory_bytes
         .zip(usage.memory_limit)
         .and_then(|(used, limit)| {
             #[allow(clippy::cast_precision_loss)]
-            (limit > 0).then(|| 100.0 * used as f64 / limit as f64)
+            usage_percent(used as f64, limit as f64)
         });
     json!({
         "name":name, "active":uptime.is_some(), "uptime_seconds":uptime,
