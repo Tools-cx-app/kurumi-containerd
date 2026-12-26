@@ -75,7 +75,7 @@ impl Service {
 }
 
 #[derive(Deserialize, Serialize)]
-struct Unit {
+struct ServiceUnit {
     unit: String,
     #[serde(alias = "active")]
     runtime_state: String,
@@ -90,14 +90,14 @@ const INVALID_LIST: Error = Error(
     "Unexpected service manager output",
 );
 
-fn systemd_units(runtime: &str, startup: &str) -> Result<Vec<Unit>> {
+fn systemd_units(runtime: &str, startup: &str) -> Result<Vec<ServiceUnit>> {
     #[derive(Deserialize)]
     struct UnitFile {
         unit_file: String,
         state: String,
     }
 
-    let mut units: Vec<Unit> = serde_json::from_str(runtime).map_err(|_| INVALID_LIST)?;
+    let mut units: Vec<ServiceUnit> = serde_json::from_str(runtime).map_err(|_| INVALID_LIST)?;
     let files: Vec<UnitFile> = serde_json::from_str(startup).map_err(|_| INVALID_LIST)?;
     let mut states: HashMap<_, _> = files
         .into_iter()
@@ -109,7 +109,7 @@ fn systemd_units(runtime: &str, startup: &str) -> Result<Vec<Unit>> {
             .unwrap_or_else(|| "unknown".into());
     }
     // Unloaded unit files are still available for startup and manual activation.
-    units.extend(states.into_iter().map(|(unit, enabled_state)| Unit {
+    units.extend(states.into_iter().map(|(unit, enabled_state)| ServiceUnit {
         unit,
         runtime_state: "inactive".into(),
         enabled_state,
@@ -119,7 +119,7 @@ fn systemd_units(runtime: &str, startup: &str) -> Result<Vec<Unit>> {
     Ok(units)
 }
 
-fn openrc_units(runtime: &str, startup: &str) -> Result<Vec<Unit>> {
+fn openrc_units(runtime: &str, startup: &str) -> Result<Vec<ServiceUnit>> {
     // Stacked runlevels have their own sections and are not direct default members.
     let (_, default) = startup.split_once("[default]").ok_or(INVALID_LIST)?;
     let enabled: HashSet<_> = default
@@ -134,7 +134,7 @@ fn openrc_units(runtime: &str, startup: &str) -> Result<Vec<Unit>> {
         // rc-status can append supervision statistics after the state.
         let state = value.split_whitespace().next().ok_or(INVALID_LIST)?;
         if valid_unit(name) {
-            units.push(Unit {
+            units.push(ServiceUnit {
                 unit: name.into(),
                 runtime_state: state.into(),
                 enabled_state: if enabled.contains(name) {
