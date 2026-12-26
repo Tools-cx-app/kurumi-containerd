@@ -16,7 +16,10 @@ use kurumi_containerd_abi::terminal::{PollEvents, poll};
 use kurumi_containerd_error::{ErrorContext as _, Result, bail, ensure};
 use kurumi_containerd_host::process::ProcessHandle;
 
-use crate::{Operation, Request, Response, SERVE_COMMAND, WireRequestRef, read_frame, transport};
+use crate::{
+    DaemonStatus, Operation, Request, Response, SERVE_COMMAND, WireRequestRef, read_frame,
+    transport,
+};
 
 /// Batches root CLI diagnostics until the command connects, including autostart.
 pub struct ClientLog;
@@ -191,6 +194,92 @@ impl Client {
         probe(self.connect()?)
     }
 
+    fn control(&self, operation: Operation) -> Result<(i32, Response)> {
+        ensure!(
+            self.owner.is_none(),
+            "a managed frontend cannot control its daemon"
+        );
+        let connection = self
+            .existing()?
+            .context("live reload requires a running daemon")?;
+        let pid = connection.pid;
+        let stream = connection.submit(&WireRequestRef {
+            request: Some(&Request {
+                config: None,
+                operation,
+            }),
+            attach_stdio: false,
+            client_log: &ClientLog::take(),
+        })?;
+        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+        Ok((pid, read_frame(stream)?))
+    }
+
+    /// Queries only the current instance. This never starts a missing daemon.
+    /// # Errors
+    /// Returns an error for legacy daemons, peer changes or transport failures.
+    pub fn daemon_status(&self) -> Result<DaemonStatus> {
+        match self.control(Operation::DaemonStatus)? {
+            (pid, Response::DaemonStatus(status)) if status.pid == pid => Ok(status),
+            (_, Response::Error(reason)) => {
+                bail!("daemon status unavailable (live reload unsupported?): {reason}")
+            }
+            _ => bail!("unexpected daemon status or peer identity"),
+        }
+    }
+
+    /// Checks or replaces the running daemon, never falling back to cold reload.
+    /// # Errors
+    /// Returns an error if preflight fails or takeover cannot be confirmed.
+    pub fn live_reload(&self, check: bool) -> Result<(DaemonStatus, String)> {
+        let before = self.daemon_status()?;
+        let target = crate::server::running_build()?;
+        let result = self.control(Operation::LiveReload {
+            check,
+            expected: before.clone(),
+            target: target.clone(),
+        });
+        let failure = match result {
+            Ok((
+                pid,
+                Response::LiveReload {
+                    status,
+                    target: actual,
+                },
+            )) if pid == before.pid
+                && status.pid == pid
+                && status.start_time == before.start_time
+                && actual == target
+                && if check {
+                    status == before
+                } else {
+                    status.build == target
+                        && before.upgrades.checked_add(1) == Some(status.upgrades)
+                } =>
+            {
+                return Ok((status, target));
+            }
+            Ok((_, Response::Error(reason))) => bail!("{reason}"),
+            Ok(_) => "invalid takeover acknowledgement".to_owned(),
+            Err(error) => format!("{error:#}"),
+        };
+        if check {
+            bail!("preflight failed: {failure}");
+        }
+        // Do not resend the operation: it may already have committed.
+        match self.daemon_status() {
+            Ok(status) => bail!(
+                "live reload outcome unknown ({failure}); current PID={}, build={}, upgrades={}",
+                status.pid,
+                status.build,
+                status.upgrades
+            ),
+            Err(error) => {
+                bail!("live reload outcome unknown ({failure}); status unavailable: {error:#}")
+            }
+        }
+    }
+
     /// Sends one request, starting the daemon automatically when needed.
     ///
     /// # Errors
@@ -223,6 +312,13 @@ impl Client {
     }
 
     fn send(&self, request: &Request, attach_stdio: bool) -> Result<Response> {
+        ensure!(
+            !matches!(
+                request.operation,
+                Operation::DaemonStatus | Operation::LiveReload { .. }
+            ),
+            "daemon control must not autostart"
+        );
         let foreground = attach_stdio
             && matches!(
                 request.operation,

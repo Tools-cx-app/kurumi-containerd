@@ -34,8 +34,22 @@ enum Commands {
     #[cfg(target_os = "android")]
     #[command(name = "__binder", hide = true)]
     Binder,
-    /// Restart the daemon, stopping all containers it manages. Start it if absent.
-    DaemonReload,
+    /// Replace the daemon. By default stop managed containers and start it if absent.
+    DaemonReload {
+        /// Upgrade an existing daemon in place without stopping managed containers.
+        #[arg(long)]
+        live: bool,
+        /// Check live upgrade compatibility without switching images.
+        #[arg(long, requires = "live")]
+        check: bool,
+    },
+    /// Validate or resume an inherited daemon image.
+    #[command(name = "__handoff", hide = true)]
+    Handoff {
+        mode: String,
+        manifest: i32,
+        report: Option<i32>,
+    },
     #[command(name = "__api", hide = true, about = "Run the daemon-managed HTTP API")]
     Api {
         #[arg(long, env = "KURUMI_API_LISTEN")]
@@ -135,6 +149,23 @@ fn main() -> std::process::ExitCode {
     let mut matches = Cli::command().get_matches();
     let command = matches.subcommand_name().unwrap_or_default().to_owned();
     let cli = Cli::from_arg_matches_mut(&mut matches).unwrap_or_else(|error| error.exit());
+    if let Commands::Handoff {
+        mode,
+        manifest,
+        report,
+    } = cli.command
+    {
+        // SAFETY: this is the first dispatch after exec, before logging, Binder,
+        // threads, or any Rust owner of inherited non-standard descriptors.
+        #[allow(unsafe_code)]
+        return match unsafe { kurumi_containerd_daemon::handoff_entry(&mode, manifest, report) } {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("daemon handoff failed: {error:#}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
     #[cfg(target_os = "android")]
     if matches!(cli.command, Commands::Binder) {
         return match kurumi_containerd_daemon::serve_binder() {
@@ -221,9 +252,25 @@ fn run(cli: Cli) -> Result<()> {
         }
         return migration::export(&client, &container_id, &output);
     }
-    if matches!(cli.command, Commands::DaemonReload) {
-        client.reload_daemon()?;
-        output::write(|out| writeln!(out, "Daemon ready"))?;
+    if let Commands::DaemonReload { live, check } = cli.command {
+        if live {
+            let (status, target) = client.live_reload(check)?;
+            let action = if check {
+                "Live reload compatible"
+            } else {
+                "Daemon upgraded"
+            };
+            output::write(|out| {
+                writeln!(
+                    out,
+                    "{action}: pid={} start={} build={} target={target} upgrades={}",
+                    status.pid, status.start_time, status.build, status.upgrades
+                )
+            })?;
+        } else {
+            client.reload_daemon()?;
+            output::write(|out| writeln!(out, "Daemon ready"))?;
+        }
         return Ok(());
     }
     if matches!(cli.command, Commands::Show | Commands::Scan) {

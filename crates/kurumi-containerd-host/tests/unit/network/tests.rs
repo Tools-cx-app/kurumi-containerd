@@ -16,6 +16,30 @@ fn network_cleanup_does_not_create_state_files() {
 }
 
 #[test]
+fn inherited_network_state_shares_the_operation_lock_and_lease() {
+    use std::os::unix::fs::MetadataExt as _;
+    let state = NetworkState::new().unwrap();
+    let lock = state.lock().unwrap();
+    let clone = |state: &NetworkState| {
+        state
+            .descriptors()
+            .map(|fd| fd.try_clone_to_owned().unwrap())
+    };
+    let restored = NetworkState::inherit(clone(&state)).unwrap();
+    let [record, operations] = clone(&restored);
+    let [original, _] = clone(&state);
+    assert_eq!(
+        fs::File::from(original).metadata().unwrap().ino(),
+        fs::File::from(record).metadata().unwrap().ino()
+    );
+    let operations =
+        crate::memory::MemoryFile::inherit(operations, "kurumi-network-operations").unwrap();
+    assert!(operations.try_lock().unwrap().is_none());
+    drop(lock);
+    assert!(operations.try_lock().unwrap().is_some());
+}
+
+#[test]
 fn no_network_mode_does_not_require_iproute2() {
     Network::setup_child_with(
         "test",

@@ -14,6 +14,47 @@ use crate::syscall::cvt;
 
 pub const OPEN_NOCTTY: i32 = libc::O_NOCTTY;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnixSocketKind {
+    Stream,
+    Listener,
+    Datagram,
+}
+
+pub fn unix_socket_kind(fd: BorrowedFd<'_>) -> io::Result<UnixSocketKind> {
+    let option = |key: libc::c_int| -> io::Result<libc::c_int> {
+        let mut value: libc::c_int = 0;
+        let mut len = size_of_val(&value) as libc::socklen_t;
+        // SAFETY: all keys below return a single int; length and storage are writable.
+        let rc = unsafe {
+            libc::getsockopt(
+                fd.as_raw_fd(),
+                libc::SOL_SOCKET,
+                key,
+                std::ptr::from_mut(&mut value).cast(),
+                &mut len,
+            )
+        };
+        if rc == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        if len as usize != size_of_val(&value) {
+            return Err(io::Error::other("invalid socket option length"));
+        }
+        Ok(value)
+    };
+    match (
+        option(libc::SO_DOMAIN)?,
+        option(libc::SO_TYPE)?,
+        option(libc::SO_ACCEPTCONN)?,
+    ) {
+        (libc::AF_UNIX, libc::SOCK_STREAM, 0) => Ok(UnixSocketKind::Stream),
+        (libc::AF_UNIX, libc::SOCK_STREAM, 1) => Ok(UnixSocketKind::Listener),
+        (libc::AF_UNIX, libc::SOCK_DGRAM, 0) => Ok(UnixSocketKind::Datagram),
+        _ => Err(io::Error::other("unexpected socket type")),
+    }
+}
+
 bitflags::bitflags! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct PollEvents: libc::c_short {

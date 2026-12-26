@@ -25,6 +25,7 @@ pub use crate::{
 };
 
 mod container;
+pub mod handoff;
 mod runtime;
 
 /// Public operations supported by a configured container runtime.

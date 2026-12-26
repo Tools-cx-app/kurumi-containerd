@@ -39,6 +39,23 @@ pub fn socket_directory() -> Result<File> {
             return Err(error).with_context(|| format!("cannot create {}", directory.display()));
         }
     }
+    open_directory(directory)
+}
+
+/// Validates the existing directory without creating it or taking another lock.
+/// # Errors
+/// Rejects a replaced directory or insufficiently private permissions.
+pub fn validate_socket_directory(lock: &File) -> Result<()> {
+    let current = open_directory(Path::new(DIRECTORY))?.metadata()?;
+    let inherited = lock.metadata()?;
+    ensure!(
+        current.dev() == inherited.dev() && current.ino() == inherited.ino(),
+        "daemon directory changed"
+    );
+    Ok(())
+}
+
+fn open_directory(directory: &Path) -> Result<File> {
     let file = File::options()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | OPEN_NOFOLLOW | OPEN_CLOEXEC)

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-v3-only
 
 use std::fs;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::Arc;
 
 use arc_swap::ArcSwapOption;
@@ -32,6 +33,21 @@ impl NetworkFiles {
 }
 
 impl NetworkState {
+    #[must_use]
+    pub fn descriptors(&self) -> [BorrowedFd<'_>; 2] {
+        [self.0.records.as_fd(), self.0.operations.as_fd()]
+    }
+
+    /// Restores the existing NAT lease and operations lock.
+    /// # Errors
+    /// Returns an error for invalid shared files.
+    pub fn inherit([records, operations]: [OwnedFd; 2]) -> Result<Self> {
+        Ok(Self(Arc::new(NetworkFiles {
+            records: MemoryFile::inherit(records, "kurumi-network")?,
+            operations: MemoryFile::inherit(operations, "kurumi-network-operations")?,
+        })))
+    }
+
     /// Creates empty, anonymous network ownership state.
     /// # Errors
     /// Returns an error when anonymous memory cannot be allocated.

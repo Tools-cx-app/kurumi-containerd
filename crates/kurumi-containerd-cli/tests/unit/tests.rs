@@ -191,3 +191,36 @@ fn import_mapping_requires_a_key_and_absolute_host_path() {
         if mappings == [("mount.0".into(), PathBuf::from("/new data")), ("environment_file".into(), PathBuf::from("/etc/guest.env"))] && size == 1024_u64.pow(3))
     );
 }
+
+#[test]
+fn reload_is_cold_by_default_and_check_requires_live() {
+    let parse = |args: &[&str]| {
+        Cli::try_parse_from(
+            ["kurumi", "daemon-reload"]
+                .into_iter()
+                .chain(args.iter().copied()),
+        )
+    };
+    assert!(matches!(
+        parse(&[]).unwrap().command,
+        Commands::DaemonReload {
+            live: false,
+            check: false
+        }
+    ));
+    assert!(matches!(
+        parse(&["--live"]).unwrap().command,
+        Commands::DaemonReload {
+            live: true,
+            check: false
+        }
+    ));
+    assert!(matches!(
+        parse(&["--live", "--check"]).unwrap().command,
+        Commands::DaemonReload {
+            live: true,
+            check: true
+        }
+    ));
+    assert!(parse(&["--check"]).is_err());
+}

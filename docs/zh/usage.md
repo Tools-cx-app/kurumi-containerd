@@ -40,7 +40,7 @@ info
 pid
 show
 scan
-daemon-reload
+daemon-reload [--live [--check]]
 check
 tui
 ```
@@ -77,7 +77,7 @@ daemon 自动启动 [HTTP API](api.md)，默认监听 `127.0.0.1:8080`，使用�
 长行或分次写出的行可能拆成多条记录。
 
 升级正在运行的 daemon 时，`sudo kurumi-containerd daemon-reload` 会加载新二进制并停止它管理的容器。
-重新在后台启动容器后，即可查看控制台日志。
+重新在后台启动容器后，即可查看控制台日志。仅升级兼容的主进程时，可使用[热升级](#live-reload)。
 
 <a id="terminal-manager"></a>
 ## 终端管理界面
@@ -340,6 +340,27 @@ Linux 使用 `/var/kurumi/socket.sock`，Android 使用 `kurumi.containerd` Bind
 旧 daemon 最多等待 25 秒让 monitor 完成清理，随后退出。此时仍在运行的容器会被强制终止。
 新 daemon 使用空注册表。若 daemon 尚未运行，此命令会直接启动它。命令在新 daemon 响应后返回。
 配置 JSON 和 rootfs 内容继续保存在磁盘。
+
+<a id="live-reload"></a>
+### 热升级
+
+在 daemon 冷启动时的原安装位置用 rename 原子替换可执行文件，再通过新安装的 CLI 执行：
+
+```bash
+sudo kurumi-containerd daemon-reload --live --check
+sudo kurumi-containerd daemon-reload --live
+```
+
+两条命令都要求正在运行的 daemon 已支持交接，不会自动启动或降级到冷重启。旧版需要先在维护窗口
+冷重启一次。可执行文件及安装目录应由 root 所有，禁止组和其他用户写入。加载器环境覆盖、符号链接、
+构建标识不匹配、协议或特性（包括 `servicectl`）不兼容、缺少内核支持都会导致预检失败。
+预检输出当前和目标构建的 SHA-256、PID、内核时钟节拍表示的启动时间及升级计数。
+正式切换会重新预检，并等待新版通过原连接确认接管。若结果未知，先查看返回的状态或只重复预检，
+不要盲目重试升级。
+
+切换时新请求可能短暂排队。daemon 保留 PID、启动环境、注册表和已有会话，原 monitor、API/WebUI、
+API 令牌和 Android Binder 前端保持不变。更新前端或修改启动设置需要冷重启。daemon 真正退出时，
+仍按原策略清理容器。
 
 <a id="host-checks"></a>
 ## 主机能力检查

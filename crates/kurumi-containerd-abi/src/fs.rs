@@ -24,6 +24,7 @@ const LOOP_ATTACH_ATTEMPTS: usize = 8;
 pub enum OpenAt {
     Directory,
     Read,
+    ReadNonblocking,
     Truncate,
     CreateOrTruncate,
 }
@@ -34,6 +35,7 @@ pub fn open_at(directory: BorrowedFd<'_>, path: &Path, access: OpenAt) -> io::Re
     let flags = match access {
         OpenAt::Directory => libc::O_RDONLY | libc::O_DIRECTORY,
         OpenAt::Read => libc::O_RDONLY,
+        OpenAt::ReadNonblocking => libc::O_RDONLY | libc::O_NONBLOCK,
         OpenAt::Truncate => libc::O_WRONLY | libc::O_TRUNC,
         OpenAt::CreateOrTruncate => libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC,
     } | libc::O_NOFOLLOW
@@ -524,10 +526,49 @@ mod tests;
 
 /// Creates a close-on-exec anonymous memory file with no directory entry.
 pub fn anonymous_memory_file(name: &str) -> io::Result<File> {
+    memory_file(name, libc::MFD_CLOEXEC)
+}
+
+const IMMUTABLE: libc::c_int =
+    libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
+
+/// Publishes an immutable memory file, readable at offset zero.
+pub fn sealed_memory_file(name: &str, bytes: &[u8]) -> io::Result<File> {
+    use std::io::{Seek, Write};
+    let mut file = memory_file(name, libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING)?;
+    file.write_all(bytes)?;
+    file.rewind()?;
+    // SAFETY: the live memfd supports sealing and the mask contains only seal bits.
+    cvt(unsafe { libc::fcntl(file.as_raw_fd(), libc::F_ADD_SEALS, IMMUTABLE) })?;
+    Ok(file)
+}
+
+/// Checks for a named anonymous memory file with the requested sealing policy.
+pub fn check_memory_file(file: &File, name: &str, immutable: bool) -> io::Result<()> {
+    let fd = file.as_raw_fd();
+    // SAFETY: F_GET_SEALS only queries the live descriptor.
+    let seals = cvt(unsafe { libc::fcntl(fd, libc::F_GET_SEALS) })?;
+    let target = std::fs::read_link(format!("/proc/self/fd/{fd}"))?;
+    if file.metadata()?.is_file()
+        && target == Path::new(&format!("/memfd:{name} (deleted)"))
+        && seals & IMMUTABLE
+            == if immutable {
+                IMMUTABLE
+            } else {
+                libc::F_SEAL_SEAL
+            }
+    {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("invalid memory file: {name}")))
+    }
+}
+
+fn memory_file(name: &str, flags: libc::c_uint) -> io::Result<File> {
     let name = CString::new(name)?;
     // SAFETY: name is a live NUL-terminated string and the flags match the kernel ABI.
     // Calling the syscall also supports Android API levels without the libc symbol.
-    let fd = unsafe { libc::syscall(libc::SYS_memfd_create, name.as_ptr(), libc::MFD_CLOEXEC) };
+    let fd = unsafe { libc::syscall(libc::SYS_memfd_create, name.as_ptr(), flags) };
     if fd == -1 {
         return Err(io::Error::last_os_error());
     }

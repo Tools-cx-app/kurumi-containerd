@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/reboot.h>
 #include <unistd.h>
 static void stop(int sig) {
     (void)sig;
@@ -30,6 +31,14 @@ static void command_stop(int sig) {
     _exit(128 + sig);
 }
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "reboot")) {
+        return reboot(RB_AUTOBOOT) < 0 ? 21 : 22;
+    }
+    if (argc > 1 && (!strcmp(argv[1], "-l") || !strcmp(argv[1], "login"))) {
+        close(open(argv[1][0] == '-' ? "/web-ready" : "/login-ready", O_WRONLY | O_CREAT, 0600));
+        char line[32];
+        return fgets(line, sizeof(line), stdin) && !strcmp(line, "done\n") ? 17 : 18;
+    }
     if (argc > 1 && !strcmp(argv[1], "exit")) {
         puts("command stdout"); fputs("command stderr\n", stderr); return 23;
     }
@@ -61,5 +70,8 @@ int main(int argc, char **argv) {
     puts("\nbackground stdout marker"); fflush(stdout);
     fputs("\033[0;1;31mbackground stderr marker\033[0m\n", stderr);
     close(open("/ready", O_WRONLY | O_CREAT, 0600));
+    while (!access("/emit", F_OK)) {
+        puts("live console"); fflush(stdout); usleep(100000);
+    }
     for (;;) pause();
 }

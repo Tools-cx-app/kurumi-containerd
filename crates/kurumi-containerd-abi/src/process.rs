@@ -15,6 +15,8 @@ use crate::{
 
 const CLOSE_RANGE_CLOEXEC: libc::c_uint = 1 << 2;
 
+pub mod inherit;
+
 bitflags::bitflags! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NamespaceFlags: i32 {
