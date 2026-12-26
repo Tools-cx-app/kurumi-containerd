@@ -3,10 +3,10 @@ use std::{
     fs::File,
     io::{Read, Write},
     os::fd::AsFd,
-    sync::Mutex,
     time::Duration,
 };
 
+use arc_swap::ArcSwap;
 use axum::{
     Json,
     extract::{Path, State},
@@ -26,18 +26,25 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::{App, Error, Result, commands, data, events, internal};
+use crate::{App, Error, Result, commands, data, events, internal, try_rcu};
 
 #[derive(Default)]
-pub struct Terminals(Mutex<HashMap<Uuid, mpsc::Sender<Input>>>);
+pub struct Terminals(ArcSwap<HashMap<Uuid, mpsc::Sender<Input>>>);
+
+impl Terminals {
+    fn remove(&self, id: Uuid) -> Result<()> {
+        try_rcu(&self.0, |sessions| {
+            sessions.remove(&id).ok_or(Error::MISSING)?;
+            Ok(())
+        })
+    }
+}
 
 struct Session(App, Uuid);
 
 impl Drop for Session {
     fn drop(&mut self) {
-        if let Ok(mut sessions) = self.0.terminals.0.lock() {
-            sessions.remove(&self.1);
-        }
+        let _ = self.0.terminals.remove(self.1);
     }
 }
 
@@ -76,13 +83,13 @@ pub async fn open(
     let window = size.window()?;
     let id = Uuid::new_v4();
     let (sender, receiver) = mpsc::channel(16);
-    {
-        let mut sessions = app.terminals.0.lock().map_err(internal)?;
-        if sessions.len() >= 4 {
+    try_rcu(&app.terminals.0, move |sessions| {
+        if sessions.len() >= 4 || sessions.contains_key(&id) {
             return Err(Error::BUSY);
         }
-        sessions.insert(id, sender);
-    }
+        sessions.insert(id, sender.clone());
+        Ok(())
+    })?;
     let session = Session(app.clone(), id);
     let (master, command) = app
         .blocking(move |client| {
@@ -171,8 +178,7 @@ pub async fn input(
     let sender = app
         .terminals
         .0
-        .lock()
-        .map_err(internal)?
+        .load()
         .get(&id)
         .cloned()
         .ok_or(Error::MISSING)?;
@@ -184,11 +190,6 @@ pub async fn input(
 }
 
 pub async fn close(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Json<Value>> {
-    app.terminals
-        .0
-        .lock()
-        .map_err(internal)?
-        .remove(&id)
-        .ok_or(Error::MISSING)?;
+    app.terminals.remove(id)?;
     Ok(data(true))
 }

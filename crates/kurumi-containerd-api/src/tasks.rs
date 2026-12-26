@@ -1,8 +1,6 @@
-use std::{
-    collections::{BTreeMap, VecDeque},
-    sync::Mutex,
-};
+use std::collections::{BTreeMap, VecDeque};
 
+use arc_swap::ArcSwap;
 use axum::{
     Json,
     extract::{Path, State},
@@ -22,7 +20,7 @@ use crate::{
     containers::{entry, request},
     data, events,
     files::Artifact,
-    internal,
+    internal, try_rcu,
 };
 
 #[derive(Clone, Serialize)]
@@ -38,13 +36,35 @@ struct Task {
 }
 
 #[derive(Default)]
-pub struct Tasks(Mutex<VecDeque<watch::Receiver<Task>>>);
+pub struct Tasks(ArcSwap<VecDeque<watch::Receiver<Task>>>);
 
 impl Tasks {
+    fn insert(&self, receiver: &watch::Receiver<Task>) -> Result<()> {
+        try_rcu(&self.0, |tasks| {
+            let running = tasks
+                .iter()
+                .rev()
+                .filter(|task| task.borrow().status == "running")
+                .take(2)
+                .count();
+            if running >= 2 {
+                return Err(Error::BUSY);
+            }
+            if tasks.len() >= 128 {
+                let index = tasks
+                    .iter()
+                    .position(|task| task.borrow().status != "running")
+                    .ok_or(Error::BUSY)?;
+                tasks.remove(index);
+            }
+            tasks.push_back(receiver.clone());
+            Ok(())
+        })
+    }
+
     fn get(&self, id: Uuid) -> Result<watch::Receiver<Task>> {
         self.0
-            .lock()
-            .map_err(internal)?
+            .load()
             .iter()
             .find(|task| task.borrow().id == id)
             .cloned()
@@ -61,24 +81,6 @@ fn submit(
     work: impl FnOnce(&App, &str, &watch::Sender<Task>) -> Result<Option<Uuid>> + Send + 'static,
 ) -> Accepted {
     let lease = app.mutations.reserve(&container)?;
-    let mut tasks = app.tasks.0.lock().map_err(internal)?;
-    let mut running = 0;
-    for receiver in &*tasks {
-        let task = receiver.borrow();
-        if task.status == "running" {
-            running += 1;
-        }
-    }
-    if running >= 2 {
-        return Err(Error::BUSY);
-    }
-    if tasks.len() >= 128 {
-        let index = tasks
-            .iter()
-            .position(|task| task.borrow().status != "running")
-            .ok_or(Error::BUSY)?;
-        tasks.remove(index);
-    }
     let task = Task {
         id: Uuid::new_v4(),
         container: container.clone(),
@@ -90,8 +92,7 @@ fn submit(
         error: None,
     };
     let (sender, receiver) = watch::channel(task.clone());
-    tasks.push_back(receiver);
-    drop(tasks);
+    app.tasks.insert(&receiver)?;
     let source = app.clone();
     let updates = sender.clone();
     let job = tokio::task::spawn_blocking(move || work(&source, &container, &updates));
@@ -306,7 +307,7 @@ fn import_package(
 }
 
 pub async fn list(State(app): State<App>) -> Result<Json<Value>> {
-    let tasks = app.tasks.0.lock().map_err(internal)?;
+    let tasks = app.tasks.0.load();
     Ok(data(
         tasks
             .iter()

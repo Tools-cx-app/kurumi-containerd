@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 
+use arc_swap::ArcSwap;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
@@ -51,6 +52,22 @@ mod tests;
 
 type App = Arc<Server>;
 type Result<T> = std::result::Result<T, Error>;
+
+// RCU may retry the edit. Publish only successful edits and return the outcome
+// of the attempt that won the swap. Keep external work outside the callback.
+fn try_rcu<T: Clone>(state: &ArcSwap<T>, edit: impl Fn(&mut T) -> Result<()>) -> Result<()> {
+    let mut result = Ok(());
+    state.rcu(|current| {
+        let mut next = current.as_ref().clone();
+        result = edit(&mut next);
+        if result.is_ok() {
+            Arc::new(next)
+        } else {
+            Arc::clone(current)
+        }
+    });
+    result
+}
 
 struct Server {
     home: PathBuf,

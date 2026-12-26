@@ -4,6 +4,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use arc_swap::ArcSwap;
 use axum::{
     Json,
     extract::{Path, State},
@@ -13,7 +14,7 @@ use kurumi_containerd_config::ConfigEntry;
 use kurumi_containerd_daemon::{Client, Operation, Response as Reply};
 use kurumi_containerd_host::cgroup::ResourceUsage;
 use serde_json::{Value, json};
-use tokio::sync::Mutex;
+use tokio::sync::watch;
 
 use crate::{
     App, Error, Result,
@@ -28,7 +29,17 @@ const INTERVAL: Duration = Duration::from_secs(1);
 mod tests;
 
 #[derive(Default)]
-pub struct Monitor(Mutex<Option<Arc<Snapshot>>>);
+pub struct Monitor(ArcSwap<Cache>);
+
+type Sample = Result<Arc<Snapshot>>;
+
+#[derive(Default)]
+enum Cache {
+    #[default]
+    Empty,
+    Ready(Arc<Snapshot>),
+    Sampling(watch::Receiver<Option<Sample>>),
+}
 
 struct Snapshot {
     sampled: Instant,
@@ -123,21 +134,53 @@ fn metric(name: &str, usage: &ResourceUsage, cpu: Option<f64>, uptime: Option<u6
     })
 }
 
-async fn snapshot(app: &App) -> Result<Arc<Snapshot>> {
-    let mut cache = app.monitor.0.lock().await;
-    if let Some(current) = cache
-        .as_ref()
-        .filter(|snapshot| snapshot.sampled.elapsed() < INTERVAL)
-    {
-        return Ok(current.clone());
+async fn snapshot(app: &App) -> Sample {
+    let mut cache = app.monitor.0.load_full();
+    loop {
+        let previous = match cache.as_ref() {
+            Cache::Ready(current) if current.sampled.elapsed() < INTERVAL => {
+                return Ok(current.clone());
+            }
+            Cache::Sampling(receiver) => {
+                let mut receiver = receiver.clone();
+                let result = receiver.wait_for(Option::is_some).await.map_err(internal)?;
+                return result.clone().unwrap_or(Err(Error::INTERNAL));
+            }
+            Cache::Ready(current) => Some(current.clone()),
+            Cache::Empty => None,
+        };
+
+        // Only the caller that replaces this stale snapshot starts a sample.
+        let (sender, receiver) = watch::channel(None);
+        let sampling = Arc::new(Cache::Sampling(receiver));
+        let prior = app.monitor.0.rcu(|current| {
+            if Arc::ptr_eq(current, &cache) {
+                sampling.clone()
+            } else {
+                current.clone()
+            }
+        });
+        if !Arc::ptr_eq(&prior, &cache) {
+            cache = prior;
+            continue;
+        }
+
+        // Finish publishing even if the request that triggered collection disconnects.
+        let source = app.clone();
+        tokio::spawn(async move {
+            let result = source
+                .blocking(move |client| Snapshot::collect(&client, previous.as_deref()))
+                .await
+                .map(Arc::new);
+            let next = match &result {
+                Ok(snapshot) => Arc::new(Cache::Ready(snapshot.clone())),
+                Err(_) => prior,
+            };
+            source.monitor.0.store(next);
+            let _ = sender.send(Some(result));
+        });
+        cache = sampling;
     }
-    let previous = cache.clone();
-    let next = Arc::new(
-        app.blocking(move |client| Snapshot::collect(&client, previous.as_deref()))
-            .await?,
-    );
-    *cache = Some(next.clone());
-    Ok(next)
 }
 
 type Params = Path<BTreeMap<String, String>>;
