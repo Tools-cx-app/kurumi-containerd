@@ -1,6 +1,3 @@
-use std::{collections::HashSet, sync::Arc};
-
-use arc_swap::ArcSwap;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, State},
@@ -10,30 +7,27 @@ use kurumi_containerd_config::{ConfigEntry, ConfigError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{App, Error, Result, containers, data, internal, try_rcu};
+use crate::{App, Error, Result, Server, containers, data, internal, try_rcu};
 
 // Keep a name reserved through the blocking work, even if the HTTP client leaves.
-#[derive(Default)]
-pub struct Mutations(Arc<ArcSwap<HashSet<String>>>);
+pub struct Lease(App, String);
 
-pub struct Lease(Arc<ArcSwap<HashSet<String>>>, String);
-
-impl Mutations {
-    pub fn reserve(&self, name: &str) -> Result<Lease> {
+impl Server {
+    pub fn reserve_mutation(self: &App, name: &str) -> Result<Lease> {
         containers::validate(name)?;
-        try_rcu(&self.0, |names| {
+        try_rcu(&self.mutations, |names| {
             if !names.insert(name.to_owned()) {
                 return Err(Error::CONFLICT);
             }
             Ok(())
         })?;
-        Ok(Lease(self.0.clone(), name.to_owned()))
+        Ok(Lease(self.clone(), name.to_owned()))
     }
 }
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        self.0.rcu(|current| {
+        self.0.mutations.rcu(|current| {
             let mut names = current.as_ref().clone();
             names.remove(&self.1);
             names
@@ -128,7 +122,7 @@ async fn edit(
     previous: Option<Value>,
     source: Option<String>,
 ) -> Result<Json<Value>> {
-    let lease = app.mutations.reserve(&name)?;
+    let lease = app.reserve_mutation(&name)?;
     let selected = entry(&app, name)?;
     app.blocking(move |client| {
         let _lease = lease;

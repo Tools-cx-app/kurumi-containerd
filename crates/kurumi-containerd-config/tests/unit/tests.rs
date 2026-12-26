@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, sync::Arc};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
 use tempfile::tempdir;
 
@@ -213,22 +213,17 @@ fn concurrent_persistent_loads_share_uuid() {
     let dir = tempdir().unwrap();
     fs::create_dir_all(dir.path().join("rootfs/sbin")).unwrap();
     fs::write(dir.path().join("rootfs/sbin/init"), "").unwrap();
-    let path = Arc::new(dir.path().join("config.json"));
+    let path = dir.path().join("config.json");
     fs::write(
-        path.as_ref(),
+        &path,
         r#"[{"runtime": {}, "container": {"name": "test", "rootfs": "rootfs"}}]"#,
     )
     .unwrap();
-    let loads = (0..2)
-        .map(|_| {
-            let path = Arc::clone(&path);
-            std::thread::spawn(move || Config::load_persistent(&path).unwrap().container.uuid)
-        })
-        .collect::<Vec<_>>();
-    let uuids = loads
-        .into_iter()
-        .map(|load| load.join().unwrap())
-        .collect::<Vec<_>>();
+    let uuids = std::thread::scope(|scope| {
+        let loads = [(); 2]
+            .map(|()| scope.spawn(|| Config::load_persistent(&path).unwrap().container.uuid));
+        loads.map(|load| load.join().unwrap())
+    });
 
     assert_eq!(uuids[0], uuids[1]);
     assert!(uuids[0].is_some());

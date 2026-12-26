@@ -90,7 +90,7 @@ async fn operate(app: App, name: String, operation: Operation) -> Result<Json<Va
         operation,
         Operation::Start { .. } | Operation::Restart { .. } | Operation::Stop
     )
-    .then(|| app.mutations.reserve(&name))
+    .then(|| app.reserve_mutation(&name))
     .transpose()?;
     app.blocking(move |client| {
         let _lease = lease;

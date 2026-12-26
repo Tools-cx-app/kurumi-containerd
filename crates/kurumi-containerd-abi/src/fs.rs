@@ -124,13 +124,27 @@ pub fn child_directories(directory: BorrowedFd<'_>) -> io::Result<Vec<(OsString,
     }
 }
 
+fn filesystem_magic(stat: &libc::statfs) -> i64 {
+    // Bionic and musl use an unsigned word. Widen it before reinterpreting
+    // the bits so a 32-bit magic with its high bit set stays positive.
+    #[cfg(any(target_os = "android", target_env = "musl"))]
+    {
+        u64::from(stat.f_type).cast_signed()
+    }
+    #[cfg(not(any(target_os = "android", target_env = "musl")))]
+    {
+        i64::from(stat.f_type)
+    }
+}
+
 /// Returns the filesystem magic for an open file or directory.
 pub fn filesystem_type_fd(fd: BorrowedFd<'_>) -> io::Result<i64> {
     let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
     // SAFETY: fd is live and stat provides writable storage for the target's struct statfs.
     cvt(unsafe { libc::fstatfs(fd.as_raw_fd(), stat.as_mut_ptr()) })?;
     // SAFETY: successful fstatfs initialized the structure.
-    Ok(unsafe { stat.assume_init() }.f_type as i64)
+    let stat = unsafe { stat.assume_init() };
+    Ok(filesystem_magic(&stat))
 }
 
 /// Returns the mount ID from mountinfo for an open file or directory.
@@ -296,7 +310,7 @@ pub fn filesystem_type(path: &Path) -> io::Result<i64> {
     cvt(unsafe { libc::statfs(path.as_ptr(), stat.as_mut_ptr()) })?;
     // SAFETY: statfs succeeded and initialized stat.
     let stat = unsafe { stat.assume_init() };
-    Ok(stat.f_type as i64)
+    Ok(filesystem_magic(&stat))
 }
 
 pub const TMPFS_MAGIC: i64 = 0x0102_1994;

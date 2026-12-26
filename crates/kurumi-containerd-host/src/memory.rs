@@ -4,10 +4,26 @@
 use std::fs::File;
 use std::io::{self, Seek, Write};
 use std::os::fd::AsRawFd;
+use std::sync::Arc;
 
+use arc_swap::{ArcSwapOption, Guard};
 use fs2::FileExt;
 use kurumi_containerd_abi::fs::anonymous_memory_file;
 use serde::{Serialize, de::DeserializeOwned};
+
+/// Publishes one descriptor set per process. Concurrent initializers all use the
+/// winner's descriptors; the files themselves remain locked across processes.
+pub(crate) fn shared_files<T>(
+    slot: &ArcSwapOption<T>,
+    create: impl FnOnce() -> io::Result<T>,
+) -> io::Result<Arc<T>> {
+    if let Some(files) = slot.load_full() {
+        return Ok(files);
+    }
+    let files = Arc::new(create()?);
+    let prior = slot.compare_and_swap(&None::<Arc<_>>, Some(files.clone()));
+    Ok(Guard::into_inner(prior).unwrap_or(files))
+}
 
 /// An anonymous, fork-shared file used to coordinate host and runtime processes.
 /// Reopening it creates an independent file description for advisory locking.

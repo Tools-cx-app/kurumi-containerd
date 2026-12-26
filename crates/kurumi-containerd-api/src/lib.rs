@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     fs::File,
     io::{self, Read, Write},
     net::SocketAddr,
@@ -53,25 +54,27 @@ mod tests;
 type App = Arc<Server>;
 type Result<T> = std::result::Result<T, Error>;
 
-// RCU may retry the edit. Publish only successful edits and return the outcome
-// of the attempt that won the swap. Keep external work outside the callback.
-fn try_rcu<T: Clone>(state: &ArcSwap<T>, edit: impl Fn(&mut T) -> Result<()>) -> Result<()> {
-    let mut result = Ok(());
-    state.rcu(|current| {
+// Retry successful edits on contention, but never publish a rejected edit.
+// Keep external work outside the callback.
+fn try_rcu<T>(state: &ArcSwap<T>, edit: impl Fn(&mut T) -> Result<()>) -> Result<()>
+where
+    T: Clone,
+{
+    let mut current = state.load();
+    loop {
         let mut next = current.as_ref().clone();
-        result = edit(&mut next);
-        if result.is_ok() {
-            Arc::new(next)
-        } else {
-            Arc::clone(current)
+        edit(&mut next)?;
+        let previous = state.compare_and_swap(&current, Arc::new(next));
+        if Arc::ptr_eq(&previous, &current) {
+            return Ok(());
         }
-    });
-    result
+        current = previous;
+    }
 }
 
 struct Server {
     home: PathBuf,
-    mutations: configs::Mutations,
+    mutations: ArcSwap<HashSet<String>>,
     terminals: terminals::Terminals,
     client: Client,
     token: [u8; 32],
@@ -95,7 +98,7 @@ impl Server {
     ) -> App {
         Arc::new(Self {
             home: home.clone(),
-            mutations: configs::Mutations::default(),
+            mutations: ArcSwap::default(),
             terminals: terminals::Terminals::default(),
             client,
             token,

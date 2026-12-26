@@ -2,20 +2,33 @@
 // SPDX-License-Identifier: GPL-v3-only
 
 use std::fs;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
+use arc_swap::ArcSwapOption;
 use kurumi_containerd_abi::process::current_pid;
 use procfs::process::Process;
 use serde::{Deserialize, Serialize};
 
 use super::super::process::{host_boot_id, process_start_time};
-use crate::{Result, memory::MemoryFile};
+use crate::Result;
+use crate::memory::{MemoryFile, shared_files};
 
 /// Shared NAT ownership for all monitors belonging to one daemon.
 #[derive(Clone)]
-pub struct NetworkState {
-    records: Arc<MemoryFile>,
-    operations: Arc<MemoryFile>,
+pub struct NetworkState(Arc<NetworkFiles>);
+
+struct NetworkFiles {
+    records: MemoryFile,
+    operations: MemoryFile,
+}
+
+impl NetworkFiles {
+    fn new() -> std::io::Result<Self> {
+        Ok(Self {
+            records: MemoryFile::new("kurumi-network")?,
+            operations: MemoryFile::new("kurumi-network-operations")?,
+        })
+    }
 }
 
 impl NetworkState {
@@ -23,23 +36,16 @@ impl NetworkState {
     /// # Errors
     /// Returns an error when anonymous memory cannot be allocated.
     pub fn new() -> Result<Self> {
-        Ok(Self {
-            records: Arc::new(MemoryFile::new("kurumi-network")?),
-            operations: Arc::new(MemoryFile::new("kurumi-network-operations")?),
-        })
+        Ok(Self(Arc::new(NetworkFiles::new()?)))
     }
 
     pub(super) fn lock(&self) -> Result<std::fs::File> {
-        Ok(self.operations.lock()?)
+        Ok(self.0.operations.lock()?)
     }
 
     pub(super) fn global() -> Result<Self> {
-        static STATE: OnceLock<NetworkState> = OnceLock::new();
-        if let Some(state) = STATE.get() {
-            return Ok(state.clone());
-        }
-        let state = Self::new()?;
-        Ok(STATE.get_or_init(|| state).clone())
+        static STATE: ArcSwapOption<NetworkFiles> = ArcSwapOption::const_empty();
+        Ok(Self(shared_files(&STATE, NetworkFiles::new)?))
     }
 }
 
@@ -78,7 +84,7 @@ impl NatLeaseOwner {
 }
 
 pub(super) fn acquire_nat_lease(state: &NetworkState) -> Result<()> {
-    state.records.update(|lease: &mut NatLease| {
+    state.0.records.update(|lease: &mut NatLease| {
         let owner = NatLeaseOwner::current()?;
         lease
             .owners
@@ -96,7 +102,7 @@ pub(super) fn acquire_nat_lease(state: &NetworkState) -> Result<()> {
 }
 
 pub(super) fn release_nat_lease(state: &NetworkState) -> Result<()> {
-    state.records.update(|lease: &mut NatLease| {
+    state.0.records.update(|lease: &mut NatLease| {
         let owner = NatLeaseOwner::current()?;
         lease
             .owners

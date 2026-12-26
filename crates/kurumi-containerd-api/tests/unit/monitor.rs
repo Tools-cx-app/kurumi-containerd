@@ -1,5 +1,17 @@
 use super::*;
 
+#[tokio::test]
+async fn failed_sample_restores_the_previous_cache_for_all_waiters() {
+    let app = crate::Server::new(Client::for_parent(), [0; 32], true, vec![], "/".into());
+    let before = app.monitor.0.load_full();
+    app.workers.close();
+    let (first, second) = tokio::join!(snapshot(&app), snapshot(&app));
+    for result in [first, second] {
+        assert!(matches!(result, Err(error) if error.0 == Error::BUSY.0));
+    }
+    assert!(Arc::ptr_eq(&before, &app.monitor.0.load()));
+}
+
 #[test]
 fn metrics_distinguish_unavailable_from_zero() {
     let mut usage = ResourceUsage::default();

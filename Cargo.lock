@@ -1401,6 +1401,7 @@ dependencies = [
 name = "kurumi-containerd-daemon"
 version = "1.1.1"
 dependencies = [
+ "arc-swap",
  "fs2",
  "kurumi-containerd-abi",
  "kurumi-containerd-config",
@@ -1442,6 +1443,7 @@ name = "kurumi-containerd-host"
 version = "1.1.1"
 dependencies = [
  "anstyle-parse",
+ "arc-swap",
  "criterion",
  "flate2",
  "fs2",

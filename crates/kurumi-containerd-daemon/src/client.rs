@@ -6,10 +6,11 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
+use arc_swap::ArcSwapOption;
 use kurumi_containerd_abi::signal::{Signal, SignalActionFlags, SignalHandler, set_signal_handler};
 use kurumi_containerd_abi::terminal::{PollEvents, poll};
 use kurumi_containerd_error::{ErrorContext as _, Result, bail, ensure};
@@ -20,15 +21,19 @@ use crate::{Operation, Request, Response, SERVE_COMMAND, WireRequestRef, read_fr
 /// Batches root CLI diagnostics until the command connects, including autostart.
 pub struct ClientLog;
 
-static PENDING: Mutex<String> = Mutex::new(String::new());
+static PENDING: ArcSwapOption<String> = ArcSwapOption::const_empty();
 
 impl ClientLog {
+    fn append(pending: &str, text: &str) -> String {
+        const LIMIT: usize = 32 * 1024;
+        if pending.len() + text.len() > LIMIT {
+            return text[..text.floor_char_boundary(LIMIT)].to_owned();
+        }
+        [pending, text].concat()
+    }
+
     fn take() -> String {
-        std::mem::take(
-            &mut *PENDING
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
+        PENDING.swap(None).map_or_default(Arc::unwrap_or_clone)
     }
 
     /// Forward diagnostics from local commands and failures without starting a daemon.
@@ -48,15 +53,15 @@ impl ClientLog {
 
 impl Write for ClientLog {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        const LIMIT: usize = 32 * 1024;
-        let mut pending = PENDING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let text = String::from_utf8_lossy(bytes);
-        if pending.len() + text.len() > LIMIT {
-            pending.clear();
+        if bytes.is_empty() {
+            return Ok(0);
         }
-        pending.push_str(&text[..text.floor_char_boundary(LIMIT)]);
+        let text = String::from_utf8_lossy(bytes);
+        // Retry against the new batch if a request drains the log during this append.
+        PENDING.rcu(|current| {
+            let pending = current.as_deref().map_or("", String::as_str);
+            Some(Arc::new(Self::append(pending, &text)))
+        });
         Ok(bytes.len())
     }
 
@@ -385,3 +390,7 @@ impl Drop for ForegroundSignals {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "client/tests.rs"]
+mod tests;

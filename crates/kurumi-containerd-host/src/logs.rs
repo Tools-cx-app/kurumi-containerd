@@ -3,9 +3,10 @@ use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::UnixDatagram;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::Arc;
 
 use anstyle_parse::state::{Action, State, state_change};
+use arc_swap::ArcSwapOption;
 use kurumi_containerd_abi::fs::{OPEN_CLOEXEC, OPEN_NOFOLLOW};
 use kurumi_containerd_abi::process::effective_uid;
 
@@ -75,34 +76,32 @@ pub fn api_token_path() -> Result<std::path::PathBuf> {
     Ok(path)
 }
 
-static CONSOLE: OnceLock<UnixDatagram> = OnceLock::new();
+static CONSOLE: ArcSwapOption<UnixDatagram> = ArcSwapOption::const_empty();
 
 /// Installs the console channel before the daemon forks any monitors.
 ///
 /// # Errors
 /// Returns an error if the channel is already installed.
 pub fn set_console_channel(channel: UnixDatagram) -> Result<()> {
-    ensure!(
-        CONSOLE.set(channel).is_ok(),
-        "console channel already installed"
-    );
+    let previous = CONSOLE.compare_and_swap(&None::<Arc<_>>, Some(Arc::new(channel)));
+    ensure!(previous.is_none(), "console channel already installed");
     Ok(())
 }
 
-pub(crate) struct ConsoleLog<'a> {
-    channel: &'a UnixDatagram,
+pub(crate) struct ConsoleLog {
+    channel: Arc<UnixDatagram>,
     record: Vec<u8>,
     prefix_len: usize,
     escape_state: State,
     congested: bool,
 }
 
-impl<'a> ConsoleLog<'a> {
+impl ConsoleLog {
     pub(crate) fn for_container(name: &str) -> Option<Self> {
-        CONSOLE.get().map(|channel| Self::new(channel, name))
+        CONSOLE.load_full().map(|channel| Self::new(channel, name))
     }
 
-    fn new(channel: &'a UnixDatagram, name: &str) -> Self {
+    fn new(channel: Arc<UnixDatagram>, name: &str) -> Self {
         let record = format!("[{name}] ").into_bytes();
         let prefix_len = record.len();
         Self {

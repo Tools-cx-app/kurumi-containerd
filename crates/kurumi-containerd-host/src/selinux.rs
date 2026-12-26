@@ -5,9 +5,9 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-#[cfg(target_os = "android")]
-use std::sync::OnceLock;
 
+#[cfg(target_os = "android")]
+use arc_swap::ArcSwapOption;
 use kurumi_containerd_config::AndroidConfig;
 use serde::{Deserialize, Serialize};
 
@@ -19,21 +19,21 @@ use crate::{Result, memory::MemoryFile};
 pub struct SelinuxState(Arc<MemoryFile>);
 
 impl SelinuxState {
+    const NAME: &str = "kurumi-selinux";
+
     /// Creates anonymous `SELinux` ownership state.
     /// # Errors
     /// Returns an error when anonymous memory cannot be allocated.
     pub fn new() -> Result<Self> {
-        Ok(Self(Arc::new(MemoryFile::new("kurumi-selinux")?)))
+        Ok(Self(Arc::new(MemoryFile::new(Self::NAME)?)))
     }
 
     #[cfg(target_os = "android")]
     fn global() -> Result<Self> {
-        static STATE: OnceLock<SelinuxState> = OnceLock::new();
-        if let Some(state) = STATE.get() {
-            return Ok(state.clone());
-        }
-        let state = Self::new()?;
-        Ok(STATE.get_or_init(|| state).clone())
+        static STATE: ArcSwapOption<MemoryFile> = ArcSwapOption::const_empty();
+        Ok(Self(crate::memory::shared_files(&STATE, || {
+            MemoryFile::new(Self::NAME)
+        })?))
     }
 }
 

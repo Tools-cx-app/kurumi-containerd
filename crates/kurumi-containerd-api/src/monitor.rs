@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use arc_swap::ArcSwap;
+use arc_swap::{ArcSwap, Guard};
 use axum::{
     Json,
     extract::{Path, State},
@@ -153,15 +153,9 @@ async fn snapshot(app: &App) -> Sample {
         // Only the caller that replaces this stale snapshot starts a sample.
         let (sender, receiver) = watch::channel(None);
         let sampling = Arc::new(Cache::Sampling(receiver));
-        let prior = app.monitor.0.rcu(|current| {
-            if Arc::ptr_eq(current, &cache) {
-                sampling.clone()
-            } else {
-                current.clone()
-            }
-        });
+        let prior = app.monitor.0.compare_and_swap(&cache, sampling.clone());
         if !Arc::ptr_eq(&prior, &cache) {
-            cache = prior;
+            cache = Guard::into_inner(prior);
             continue;
         }
 
@@ -174,7 +168,7 @@ async fn snapshot(app: &App) -> Sample {
                 .map(Arc::new);
             let next = match &result {
                 Ok(snapshot) => Arc::new(Cache::Ready(snapshot.clone())),
-                Err(_) => prior,
+                Err(_) => cache,
             };
             source.monitor.0.store(next);
             let _ = sender.send(Some(result));

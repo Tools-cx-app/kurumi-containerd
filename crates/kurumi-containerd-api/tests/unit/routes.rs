@@ -40,6 +40,29 @@ async fn text(response: Response) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
+#[test]
+fn concurrent_mutations_reserve_each_name_until_the_lease_drops() {
+    let (_home, app) = fixture(false);
+    let start = std::sync::Barrier::new(4);
+    let attempts = std::thread::scope(|scope| {
+        let workers = [(); 4].map(|()| {
+            scope.spawn(|| {
+                start.wait();
+                app.reserve_mutation("demo")
+            })
+        });
+        workers.map(|worker| worker.join().unwrap())
+    });
+    assert_eq!(attempts.iter().filter(|result| result.is_ok()).count(), 1);
+    for error in attempts.iter().filter_map(|result| result.as_ref().err()) {
+        assert_eq!(error.0, StatusCode::CONFLICT);
+    }
+    let _other = app.reserve_mutation("other").unwrap();
+    drop(attempts);
+    assert!(app.reserve_mutation("demo").is_ok());
+    assert!(app.reserve_mutation("other").is_err());
+}
+
 #[tokio::test]
 async fn bearer_required_and_read_only_blocks_mutations() {
     let (_home, app) = fixture(true);

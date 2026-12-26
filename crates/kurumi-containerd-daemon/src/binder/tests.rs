@@ -17,6 +17,23 @@ fn accepts_only_identified_kernel_root_callers() {
     assert!(root_caller(None).is_err());
 }
 
+#[test]
+fn identity_accepts_only_the_first_valid_root_confirmation() {
+    let identity = Identity::default();
+    let callback = identity.clone();
+    let root = Caller::Kernel {
+        uid: 0,
+        pid: 42,
+        sid: None,
+    };
+    assert!(callback.confirm_from(None, 10).is_err());
+    assert!(callback.confirm_from(Some(&root), 1).is_err());
+    assert!(identity.0.load().is_none());
+    callback.confirm_from(Some(&root), 10).unwrap();
+    assert!(callback.confirm_from(Some(&root), 11).is_err());
+    assert_eq!(identity.0.load().as_deref(), Some(&10));
+}
+
 fn payload(attach_stdio: bool) -> ParcelFileDescriptor {
     let mut file = anonymous_memory_file("request").unwrap();
     let request = Request {

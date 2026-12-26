@@ -80,7 +80,7 @@ fn submit(
     operation: &'static str,
     work: impl FnOnce(&App, &str, &watch::Sender<Task>) -> Result<Option<Uuid>> + Send + 'static,
 ) -> Accepted {
-    let lease = app.mutations.reserve(&container)?;
+    let lease = app.reserve_mutation(&container)?;
     let task = Task {
         id: Uuid::new_v4(),
         container: container.clone(),

@@ -2,8 +2,9 @@ use std::fs::File;
 use std::io::{self, Read, Seek, Write};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
+use arc_swap::ArcSwapOption;
 use kurumi_containerd_abi::fs::anonymous_memory_file;
 use kurumi_containerd_abi::process::{effective_uid, parent_pid};
 use kurumi_containerd_abi::terminal::{receive_fds, send_fds};
@@ -40,14 +41,26 @@ fn root_caller(caller: Option<&Caller>) -> BinderResult<i32> {
     }
 }
 
-struct Identity(Arc<OnceLock<i32>>);
+#[derive(Clone, Default)]
+struct Identity(Arc<ArcSwapOption<i32>>);
 
 impl Interface for Identity {}
 
 impl IIdentity for Identity {
     fn confirm(&self, owner: i32) -> BinderResult<()> {
-        root_caller(calling_caller().as_ref())?;
-        if owner <= 1 || self.0.set(owner).is_err() {
+        self.confirm_from(calling_caller().as_ref(), owner)
+    }
+}
+
+impl Identity {
+    fn confirm_from(&self, caller: Option<&Caller>, owner: i32) -> BinderResult<()> {
+        root_caller(caller)?;
+        if owner <= 1
+            || self
+                .0
+                .compare_and_swap(&None::<Arc<_>>, Some(Arc::new(owner)))
+                .is_some()
+        {
             return Err(StatusCode::BadValue.into());
         }
         Ok(())
@@ -66,11 +79,14 @@ pub(crate) fn lookup() -> Result<Option<Connection>> {
     else {
         return Ok(None);
     };
-    let identity = Arc::new(OnceLock::new());
+    let identity = Identity::default();
     service
-        .identify(&BnIdentity::new_binder(Identity(identity.clone())))
+        .identify(&BnIdentity::new_binder(identity.clone()))
         .context("daemon Binder identity check failed")?;
-    let pid = *identity.get().context("missing root Binder callback")?;
+    let pid = *identity
+        .0
+        .load_full()
+        .context("missing root Binder callback")?;
     Ok(Some(Connection { pid, service }))
 }
 

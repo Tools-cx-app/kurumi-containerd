@@ -215,7 +215,7 @@ fn drain_background(
     master: &OwnedFd,
     child: i32,
     check: &dyn Fn() -> Result<()>,
-    mut log: Option<ConsoleLog<'_>>,
+    mut log: Option<ConsoleLog>,
 ) -> Result<WaitStatus> {
     set_nonblocking(master.as_fd()).context("failed to set PTY nonblocking")?;
     let mut buffer = [0_u8; 16 * 1024];
