@@ -104,33 +104,42 @@ impl RuntimeRegistry {
     /// # Errors
     /// Returns an error when runtime memory or the working directory is unavailable.
     pub fn open(&mut self, config: Config) -> Result<Runtime> {
-        let store = match self.stores.entry(config.container.name.clone()) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.get().clone(),
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(StateStore::new()?).clone()
-            }
-        };
-        if self.network.is_none() {
-            self.network = Some(host::network::NetworkState::new()?);
-        }
-        let mut runtime = Runtime::with_store(config, store)?;
-        if let Some(network) = &self.network {
-            runtime.network = network.clone();
-        }
-        #[cfg(target_os = "android")]
-        {
-            if self.selinux.is_none() {
-                self.selinux = Some(host::android::SelinuxState::new()?);
-            }
-            if let Some(selinux) = &self.selinux {
-                runtime.selinux = selinux.clone();
-            }
-        }
+        self.open_with_owner(config, || {
+            host::process::ProcessHandle::open(kurumi_containerd_abi::process::current_pid())
+        })
+    }
+
+    fn open_with_owner<F>(&mut self, config: Config, open_owner: F) -> Result<Runtime>
+    where
+        F: FnOnce() -> Result<host::process::ProcessHandle>,
+    {
+        let existing = self.stores.get(&config.container.name);
+        let mut runtime = Runtime::with_store(
+            config,
+            existing.cloned().map_or_else(StateStore::new, Ok)?,
+            self.network
+                .clone()
+                .map_or_else(host::network::NetworkState::new, Ok)?,
+            #[cfg(target_os = "android")]
+            self.selinux
+                .clone()
+                .map_or_else(host::android::SelinuxState::new, Ok)?,
+        )?;
+        // Handoff requires the first store and all shared resources together.
+        // Keep them local until the last fallible operation has succeeded.
         if self.owner.is_none() {
             let (shutdown, writer) = kurumi_containerd_abi::process::pipe()?;
-            let process =
-                host::process::ProcessHandle::open(kurumi_containerd_abi::process::current_pid())?;
+            let process = open_owner()?;
             self.owner = Some((Arc::new(RuntimeOwner { process, shutdown }), writer));
+            self.network = Some(runtime.network.clone());
+            #[cfg(target_os = "android")]
+            {
+                self.selinux = Some(runtime.selinux.clone());
+            }
+        }
+        if existing.is_none() {
+            self.stores
+                .insert(runtime.config.container.name.clone(), runtime.store.clone());
         }
         runtime.owner = self.owner.as_ref().map(|(owner, _)| Arc::clone(owner));
         Ok(runtime)
@@ -173,10 +182,21 @@ impl Runtime {
     ///
     /// Returns an error when anonymous memory is unavailable or Android `TMPDIR` is not set.
     pub fn new(config: Config) -> Result<Self> {
-        Self::with_store(config, StateStore::new()?)
+        Self::with_store(
+            config,
+            StateStore::new()?,
+            host::network::NetworkState::new()?,
+            #[cfg(target_os = "android")]
+            host::android::SelinuxState::new()?,
+        )
     }
 
-    fn with_store(config: Config, store: StateStore) -> Result<Self> {
+    fn with_store(
+        config: Config,
+        store: StateStore,
+        network: host::network::NetworkState,
+        #[cfg(target_os = "android")] selinux: host::android::SelinuxState,
+    ) -> Result<Self> {
         let workdir = runtime_workdir()?;
         let mount_dir = workdir.join("mounts");
         let volatile_dir = workdir.join("volatile");
@@ -193,9 +213,9 @@ impl Runtime {
             workdir,
             store,
             volatile_dir,
-            network: host::network::NetworkState::new()?,
+            network,
             #[cfg(target_os = "android")]
-            selinux: host::android::SelinuxState::new()?,
+            selinux,
             owner: None,
         })
     }

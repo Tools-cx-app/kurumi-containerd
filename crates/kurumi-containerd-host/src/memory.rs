@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use arc_swap::{ArcSwapOption, Guard};
 use fs2::FileExt;
-use kurumi_containerd_abi::fs::{anonymous_memory_file, check_memory_file};
+use kurumi_containerd_abi::fs::{check_memory_file, writable_memory_file};
 use kurumi_containerd_abi::process::inherit::{Access, access};
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -54,7 +54,7 @@ impl MemoryFile {
     /// # Errors
     /// Returns an error if the kernel cannot create the descriptor.
     pub fn new(name: &str) -> io::Result<Self> {
-        Ok(Self(anonymous_memory_file(name)?))
+        Ok(Self(writable_memory_file(name)?))
     }
 
     /// Opens and exclusively locks the file until the returned descriptor closes.

@@ -532,15 +532,34 @@ pub fn anonymous_memory_file(name: &str) -> io::Result<File> {
 const IMMUTABLE: libc::c_int =
     libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
 
+fn seal_memory_file(file: File, seals: libc::c_int) -> io::Result<File> {
+    // SAFETY: the live memfd supports sealing and the mask contains only seal bits.
+    cvt(unsafe { libc::fcntl(file.as_raw_fd(), libc::F_ADD_SEALS, seals) })?;
+    Ok(file)
+}
+
+/// Keeps the file writable and resizable while preventing further seals.
+pub fn writable_memory_file(name: &str) -> io::Result<File> {
+    let file = memory_file(name, libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING)?;
+    seal_memory_file(file, libc::F_SEAL_SEAL)
+}
+
 /// Publishes an immutable memory file, readable at offset zero.
 pub fn sealed_memory_file(name: &str, bytes: &[u8]) -> io::Result<File> {
     use std::io::{Seek, Write};
     let mut file = memory_file(name, libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING)?;
     file.write_all(bytes)?;
     file.rewind()?;
-    // SAFETY: the live memfd supports sealing and the mask contains only seal bits.
-    cvt(unsafe { libc::fcntl(file.as_raw_fd(), libc::F_ADD_SEALS, IMMUTABLE) })?;
-    Ok(file)
+    seal_memory_file(file, IMMUTABLE)
+}
+
+fn valid_memory_seals(seals: libc::c_int, immutable: bool) -> bool {
+    if immutable {
+        return seals & IMMUTABLE == IMMUTABLE;
+    }
+    // With vm.memfd_noexec=1 older daemons got F_SEAL_EXEC instead of
+    // F_SEAL_SEAL. Neither seal restricts writes or resizing.
+    seals != 0 && seals & !(libc::F_SEAL_SEAL | libc::F_SEAL_EXEC) == 0
 }
 
 /// Checks for a named anonymous memory file with the requested sealing policy.
@@ -551,12 +570,7 @@ pub fn check_memory_file(file: &File, name: &str, immutable: bool) -> io::Result
     let target = std::fs::read_link(format!("/proc/self/fd/{fd}"))?;
     if file.metadata()?.is_file()
         && target == Path::new(&format!("/memfd:{name} (deleted)"))
-        && seals & IMMUTABLE
-            == if immutable {
-                IMMUTABLE
-            } else {
-                libc::F_SEAL_SEAL
-            }
+        && valid_memory_seals(seals, immutable)
     {
         Ok(())
     } else {

@@ -4,6 +4,34 @@
 use super::*;
 
 #[test]
+fn failed_first_open_leaves_an_empty_registry_ready_for_handoff_and_retry() {
+    let config: kurumi_containerd_config::Config = serde_json::from_value(serde_json::json!({
+        "runtime": {}, "container": {"name": "demo", "rootfs": "/rootfs"}
+    }))
+    .unwrap();
+    let mut registry = RuntimeRegistry::default();
+    let failed =
+        registry.open_with_owner(config.clone(), || host::process::ProcessHandle::open(-1));
+    assert!(failed.is_err());
+
+    let layout = registry.handoff(|_| panic!("failed open published a descriptor"));
+    let pid = kurumi_containerd_abi::process::current_pid();
+    let mut restored =
+        RuntimeRegistry::inherit(&layout, pid, |_| panic!("unexpected slot")).unwrap();
+    let runtime = restored.open(config.clone()).unwrap();
+    let _lock = runtime.store.lock().unwrap();
+    assert!(
+        restored
+            .open(config)
+            .unwrap()
+            .store
+            .try_lock()
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
 fn registry_rewraps_even_idle_stores_without_requesting_shutdown() {
     use kurumi_containerd_abi::process::{current_pid, pipe, write};
     use kurumi_containerd_abi::terminal::{PollEvents, poll};
