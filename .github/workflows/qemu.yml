@@ -17,16 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
-      - name: Cache QEMU BuildKit layers
-        uses: actions/cache@v6
         with:
-          path: /tmp/qemu-user-buildx-${{ matrix.host }}
-          key: qemu-user-${{ matrix.host }}-${{ hashFiles('xtask/qemu-user.sh', 'xtask/qemu-user.patch') }}
-          restore-keys: |
-            qemu-user-${{ matrix.host }}-
+          cache-binary: false
       - name: Rebuild QEMU linux-user from source
-        env:
-          QEMU_BUILDX_CACHE_DIR: /tmp/qemu-user-buildx-${{ matrix.host }}
         run: bash xtask/qemu-user.sh "${{ matrix.host }}"
       - uses: actions/upload-artifact@v7
         with:

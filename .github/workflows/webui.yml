@@ -13,23 +13,46 @@ permissions:
 jobs:
   webui:
     runs-on: ubuntu-latest
+    env:
+      TESSERA_VERSION: "1.1.0"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
           components: rust-src
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache WebUI and native Rust build artifacts
         if: inputs.use-cache
+        uses: Swatinem/rust-cache@v2
         with:
+          shared-key: webui-release
           workspaces: |
             .
             webui
-      - name: Install web build tools
+          cache-workspace-crates: "true"
+          cache-all-crates: "true"
+          cache-bin: "false"
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - name: Restore cargo-tessera
+        if: inputs.use-cache
+        id: tessera
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cargo/bin/cargo-tessera
+          key: webui-cargo-tessera-${{ runner.os }}-${{ runner.arch }}-${{ env.TESSERA_VERSION }}
+      - name: Install cargo-tessera
+        if: steps.tessera.outputs.cache-hit != 'true'
+        run: cargo install cargo-tessera --version "$TESSERA_VERSION"
+      - name: Save cargo-tessera
+        if: inputs.use-cache && github.event_name != 'pull_request' && steps.tessera.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cargo/bin/cargo-tessera
+          key: ${{ steps.tessera.outputs.cache-primary-key }}
+      - name: Install Binaryen
         run: |
           sudo apt-get update
           sudo apt-get install -y binaryen
-          cargo install cargo-tessera --version 1.1.0
       - name: Build WebUI
         run: cargo xtask webui --release
       - name: Test embedded assets

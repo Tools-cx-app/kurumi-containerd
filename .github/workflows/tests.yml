@@ -44,8 +44,6 @@ env:
 jobs:
   webui:
     uses: ./.github/workflows/webui.yml
-    with:
-      use-cache: false
 
   format:
     name: Formatting
@@ -71,6 +69,14 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
           components: clippy
+      - name: Cache WebUI Clippy artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: webui-clippy
+          workspaces: webui
+          cache-workspace-crates: "true"
+          cache-all-crates: "true"
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Check WebUI
         run: cargo clippy --manifest-path webui/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
 
