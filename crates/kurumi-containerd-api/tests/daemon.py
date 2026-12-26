@@ -75,14 +75,18 @@ def exercise(binary, home):
         check(port, "/logs/missing/boot", token, expected=404)
         registry = Path(home) / ".kurumi-containerd"
         registry.mkdir(exist_ok=True)
-        (registry / "config.json").write_text(json.dumps({"containers": [
-            {"runtime": {}, "container": {"name": "app", "rootfs": "/tmp/rootfs"}}
-        ]}))
+        configured_token = "short token"
+        (registry / "config.json").write_text(json.dumps({
+            "listen": {"token": configured_token},
+            "containers": [{"runtime": {}, "container": {"name": "app", "rootfs": "/tmp/rootfs"}}],
+        }))
         assert check(port, "/logs/app/boot", token) == check(port, "/containers/app/logs", token)
         env["KURUMI_API_READ_ONLY"] = "true"
         subprocess.run([binary, "daemon-reload"], env=env, check=True, timeout=45)
         previous, pid = pid, daemon_pid()
         assert previous != pid
+        check(port, "/health", token, expected=401)
+        token = configured_token
         assert not list(DIRECTORY.glob("*.log"))
         assert not any('command="show"' in line["message"]
                        for line in check(port, "/logs/daemon", token)["data"])

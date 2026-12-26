@@ -12,7 +12,8 @@ and startup are covered in [Android deployment](android-module.md).
 
 ## 1. Build and check the host
 
-Build from the repository root with a current stable Rust toolchain. The workspace
+Install the [WebUI build tools](development.md#webui-builds) and build from the
+repository root with a current stable Rust toolchain. The workspace
 uses the Rust 2024 edition; consult Cargo diagnostics and the CI toolchain for
 the compiler requirements of the selected dependencies.
 

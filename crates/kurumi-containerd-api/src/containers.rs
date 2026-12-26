@@ -86,7 +86,14 @@ pub async fn list(State(app): State<App>) -> Result<Json<Value>> {
 }
 
 async fn operate(app: App, name: String, operation: Operation) -> Result<Json<Value>> {
+    let lease = matches!(
+        operation,
+        Operation::Start { .. } | Operation::Restart { .. } | Operation::Stop
+    )
+    .then(|| app.mutations.reserve(&name))
+    .transpose()?;
     app.blocking(move |client| {
+        let _lease = lease;
         let selected = entry(&name)?;
         let config = if matches!(operation, Operation::Start { .. } | Operation::Restart { .. }) {
             if selected.load_config().map_err(internal)?.container.foreground {

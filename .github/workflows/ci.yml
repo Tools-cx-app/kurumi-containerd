@@ -10,6 +10,8 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
+      - "webui/**"
+      - ".github/workflows/webui.yml"
       - ".cargo/**"
       - "android/**"
       - ".github/workflows/ci.yml"
@@ -20,6 +22,8 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
+      - "webui/**"
+      - ".github/workflows/webui.yml"
       - ".cargo/**"
       - "android/**"
       - ".github/workflows/ci.yml"
@@ -31,14 +35,18 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  KURUMI_WEBUI_PREBUILT: prebuilt/webui
 
 jobs:
+  webui:
+    uses: ./.github/workflows/webui.yml
+
   qemu:
     uses: ./.github/workflows/qemu.yml
 
   android:
     name: Android (${{ matrix.abi }})
-    needs: qemu
+    needs: [qemu, webui]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -85,6 +93,12 @@ jobs:
         with:
           name: qemu-user-${{ matrix.host }}
           path: prebuilt/qemu/${{ matrix.host }}
+      - &download-webui
+        name: Download WebUI
+        uses: actions/download-artifact@v8
+        with:
+          name: webui-assets
+          path: prebuilt/webui/
 
       - name: Build release
         run: |
@@ -127,7 +141,7 @@ jobs:
 
   linux:
     name: Linux (${{ matrix.target }})
-    needs: qemu
+    needs: [qemu, webui]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -164,6 +178,7 @@ jobs:
           save-if: ${{ github.event_name != 'pull_request' }}
 
       - *download-qemu
+      - *download-webui
       - name: Build release
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host, even with a cross toolchain.
@@ -178,7 +193,7 @@ jobs:
 
   with-tui:
     name: Linux with TUI (${{ matrix.target }})
-    needs: qemu
+    needs: [qemu, webui]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -206,6 +221,7 @@ jobs:
           save-if: ${{ github.event_name != 'pull_request' }}
 
       - *download-qemu
+      - *download-webui
       - name: Build release with TUI
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host.

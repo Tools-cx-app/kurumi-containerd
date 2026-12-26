@@ -1,0 +1,47 @@
+name: WebUI
+
+on:
+  workflow_call:
+    inputs:
+      use-cache:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  webui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rust-src
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.use-cache
+        with:
+          workspaces: |
+            .
+            webui
+      - name: Install web build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binaryen
+          cargo install cargo-tessera --version 1.1.0
+      - name: Build WebUI
+        run: cargo xtask webui --release
+      - name: Test embedded assets
+        env:
+          KURUMI_WEBUI_PREBUILT: webui/target/browser/release/gen/web
+        run: cargo test -p kurumi-containerd-api
+      - uses: actions/upload-artifact@v7
+        with:
+          name: webui-assets
+          path: |
+            webui/target/browser/release/gen/web/app/
+            webui/target/browser/release/gen/web/tessera/
+            webui/target/browser/release/gen/web/pkg-web/kurumi_webui.js
+            webui/target/browser/release/gen/web/pkg-web/kurumi_webui_bg.wasm
+          if-no-files-found: error

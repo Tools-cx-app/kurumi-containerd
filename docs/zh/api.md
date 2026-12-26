@@ -10,7 +10,13 @@ API 使用 daemon 启动时的 `HOME` 查找容器配置，不能通过请求切
 
 ## 访问
 
-所有接口都需要 `Authorization: Bearer <token>`。Linux 默认令牌路径是 `/var/kurumi/api.token`，
+所有构建都内嵌 Tessera WebUI。在支持 WebGPU 的本机浏览器打开 `http://127.0.0.1:8080/ui/`，
+端口与 API 一致。输入 API 令牌即可管理容器、查看资源和日志、执行系统检查、传输归档与跟踪任务。
+页面仅在内存中保存令牌，刷新后需重新登录。访问登录页和静态资源无需携带 `Authorization` 请求头。
+登录表单和管理页面由 Tessera 在 WebAssembly 中渲染。
+
+`/api/v1` 下的所有接口（包括事件流）都需要 `Authorization: Bearer <token>`。
+Linux 默认令牌路径是 `/var/kurumi/api.token`，
 Android 是 `/dev/kurumi/api.token`。首次启动自动创建，文件权限为 `0600`。请将令牌视作 root 管理权限，
 仅在可信设备上使用，不要通过代理公开端口。仅安装或导入可信归档，容器不是安全沙箱。
 
@@ -47,7 +53,7 @@ api -N "$base/containers/debian/stats/stream"
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/health`、`/version`、`/daemon/status` | HTTP 存活、程序版本、所属 daemon 是否可用 |
+| GET | `/health`、`/version`、`/daemon/status` | HTTP 存活、程序版本、所属 daemon 是否可用（`available`）及 API 只读状态（`read_only`） |
 | GET | `/check` | 与 CLI `check` 相同的主机能力探测，支持只读模式，无需容器配置 |
 | GET | `/containers`、`/containers/{name}`、`/containers/{name}/pid` | 已注册容器、详情、运行中的 PID |
 | POST | `/containers/{name}/start`、`/containers/{name}/stop`、`/containers/{name}/restart` | 后台操作，前台启动配置会被拒绝 |
@@ -65,6 +71,39 @@ api -N "$base/containers/debian/stats/stream"
 | GET | `/logs/boot` | 全部容器的启动日志，每条记录以 `[容器名]` 开头 |
 | GET | `/logs/{container}/boot` | 按容器名精确筛选的启动日志，移除容器名前缀 |
 | GET | `/events` | 初始 `snapshot` 以及 `container.started`、`container.stopped`、`container.restarted` |
+
+## 配置、服务与终端
+
+在**容器**页新建配置，或点击容器的设置按钮。表单和 JSON 编辑器共享草稿。设备页可配置 Android 选项，
+也可向绑定挂载列表添加设备路径。运行中容器的详情页提供服务和终端入口。
+
+| 方法 | 路径 | 请求或结果 |
+| --- | --- | --- |
+| GET | `/configs/{name}` | 单个容器的原始配置，包含内联环境变量。监听设置和环境文件内容保留在服务端。 |
+| POST | `/configs/{name}/validate` | `source` 是包含 `runtime` 和 `container` 的单项 JSON 字符串，返回 `valid` 及错误信息 `error`。 |
+| POST / PUT | `/configs/{name}` | 创建时传 `source`。更新时另传 `previous`，值为 GET 返回的原始 `data` 对象。 |
+| DELETE | `/configs/{name}` | 传入 `previous`，只删除注册项，保留 rootfs。 |
+| POST | `/containers/{name}/services` | `{"manager":"openrc","action":"list"}` 或 `{"manager":"systemd","action":"status","unit":"sshd.service"}`，返回退出码 `status` 和命令输出 `output`。 |
+| POST | `/containers/{name}/terminal` | `{"rows":24,"columns":80}` 以 root 登录容器，返回 SSE 事件流。 |
+| POST / DELETE | `/terminals/{id}` | 发送 `{"write":[108,115,13]}` 或 `{"resize":{"rows":40,"columns":120}}`。DELETE 关闭会话。 |
+
+配置请求上限为 1 MiB，容器名称须与 URL 一致。校验允许尚待安装的 rootfs。保存时请检查 `data.valid`。
+更新或删除前需停止容器。原配置已变化、名称重复或操作冲突时返回 HTTP 409。
+
+服务页根据容器的 init 和隔离配置选择标签页。BusyBox 默认选中 OpenRC，共享 PID/IPC 的容器默认选中
+servicectl，也可以手动切换。API 的可选字段 `manager` 支持 `servicectl`（默认）、`openrc` 和 `systemd`。
+`list` 省略单元名，`status`、`start`、`stop`、`restart`、`enable`、`disable` 每次传入一个 `unit`。
+
+OpenRC 和 systemd 查询列表成功后，`data.units` 包含 `unit`、`runtime_state`、`enabled_state` 和可选的
+`description`。OpenRC 使用 `rc-status` 的 INI 输出和 `rc-service` 管理服务，通过 `rc-update` 将服务加入或移出
+`default` 运行级别。systemd 需要 `systemctl` 支持 JSON 输出，API 请求需提供完整的 `.service` 名称。两者均在
+`data.output` 中返回原生状态文本。[servicectl](servicectl.md) 的列表和状态查询在 `data.output` 中返回原始 `--json` 输出。
+
+每条命令在容器内执行，超时为 45 秒，输出上限为 256 KiB。只读模式会禁止所有服务命令、终端会话以及配置的 POST、PUT 和 DELETE 请求。
+
+终端的 `open` 事件返回会话 UUID，`output` 返回字节数组，`exit` 返回退出码或关闭时的 `null`。
+事件流和输入请求均使用携带认证头的 Fetch，按顺序发送输入，每次最多 8192 字节。服务器最多同时开启
+四个会话。关闭事件流或连续 30 分钟没有输入及窗口变化时释放 PTY。
 
 ## 主机能力检查
 

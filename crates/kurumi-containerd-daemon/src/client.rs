@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-v3-only
 
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -73,7 +73,69 @@ pub struct Client {
     owner: Option<i32>,
 }
 
+impl transport::Connection {
+    fn submit(self, wire: &WireRequestRef<'_>) -> Result<UnixStream> {
+        self.submit_with(
+            wire,
+            [
+                io::stdin().as_fd(),
+                io::stdout().as_fd(),
+                io::stderr().as_fd(),
+            ],
+        )
+    }
+}
+
+/// An outstanding container command with a pollable completion socket.
+pub struct CommandHandle(UnixStream);
+
+impl AsRawFd for CommandHandle {
+    fn as_raw_fd(&self) -> RawFd {
+        self.0.as_raw_fd()
+    }
+}
+
+impl CommandHandle {
+    /// Reads the exit status once the completion socket becomes readable.
+    /// # Errors
+    /// Returns daemon, transport or unexpected response errors.
+    pub fn finish(self) -> Result<i32> {
+        self.0.set_read_timeout(Some(Duration::from_secs(2)))?;
+        match read_frame(self.0)? {
+            Response::Status(code) => Ok(code),
+            Response::Error(message) => bail!("{message}"),
+            _ => bail!("unexpected daemon command response"),
+        }
+    }
+}
+
 impl Client {
+    /// Starts a container command with private streams and no process-wide
+    /// signal handlers, so independent HTTP requests can run concurrently.
+    /// # Errors
+    /// Returns errors from peer verification, transport or invalid operations.
+    pub fn start_command(
+        &self,
+        request: &Request,
+        streams: [BorrowedFd<'_>; 3],
+    ) -> Result<CommandHandle> {
+        ensure!(
+            matches!(
+                request.operation,
+                Operation::Run { .. } | Operation::Enter { .. }
+            ),
+            "expected a container command"
+        );
+        let wire = WireRequestRef {
+            request: Some(request),
+            attach_stdio: true,
+            client_log: "",
+        };
+        self.connect()?
+            .submit_with(&wire, streams)
+            .map(CommandHandle)
+    }
+
     #[must_use]
     pub fn is_available(&self) -> bool {
         let Ok(Some(connection)) = self.existing() else {

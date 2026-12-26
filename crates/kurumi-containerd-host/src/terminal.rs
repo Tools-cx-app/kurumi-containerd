@@ -286,7 +286,7 @@ pub fn proxy_with_check(
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
     let stderr = std::io::stderr();
-    let _raw_terminal = RawTerminal::enable(stdin.as_fd())?;
+    let raw_terminal = RawTerminal::enable(stdin.as_fd())?;
     let _signal_forwarding = shutdown_target
         .map(|_| ForwardSignals::install())
         .transpose()?;
@@ -341,6 +341,11 @@ pub fn proxy_with_check(
         }
         if read_input {
             match read(&stdin, &mut buffer) {
+                // A disconnected login PTY has no future input. Return through
+                // the runtime's session termination and reaping path.
+                Ok(0) if raw_terminal.original.is_some() && shutdown_target.is_none() => {
+                    return Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe).into());
+                }
                 Ok(0) => stdin_open = false,
                 Ok(length) => {
                     pending_input.extend_from_slice(proxy_input(
@@ -413,7 +418,7 @@ fn poll_terminal(
                 return Ok((
                     output
                         .intersects(PollEvents::READABLE | PollEvents::HANGUP | PollEvents::ERROR),
-                    input.contains(PollEvents::READABLE),
+                    stdin_open && input.intersects(PollEvents::READABLE | PollEvents::HANGUP),
                     output.contains(PollEvents::WRITABLE),
                 ));
             }

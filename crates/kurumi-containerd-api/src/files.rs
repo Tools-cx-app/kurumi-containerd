@@ -3,10 +3,11 @@ use std::{
     fs::Permissions,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
+use arc_swap::ArcSwap;
 use axum::{
     Json,
     body::Body,
@@ -25,7 +26,7 @@ use tokio::{
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
-use crate::{App, Error, Result, data, internal};
+use crate::{App, Error, Result, data, internal, try_rcu};
 
 const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 const EXPIRES: Duration = Duration::from_secs(3600);
@@ -44,7 +45,7 @@ pub struct Artifact {
 pub struct Storage {
     home: PathBuf,
     slots: Arc<Semaphore>,
-    files: Mutex<HashMap<Uuid, (Instant, Arc<Artifact>)>>,
+    files: ArcSwap<HashMap<Uuid, (Instant, Arc<Artifact>)>>,
 }
 
 impl Storage {
@@ -52,7 +53,7 @@ impl Storage {
         Self {
             home,
             slots: Arc::new(Semaphore::new(8)),
-            files: Mutex::default(),
+            files: ArcSwap::default(),
         }
     }
 
@@ -82,21 +83,43 @@ impl Storage {
             return Err(TOO_LARGE);
         }
         let id = Uuid::new_v4();
-        self.files
-            .lock()
-            .map_err(internal)?
-            .insert(id, (Instant::now(), Arc::new(artifact)));
+        let created = Instant::now();
+        let artifact = Arc::new(artifact);
+        self.files.rcu(|current| {
+            let mut files = current.as_ref().clone();
+            files.insert(id, (created, Arc::clone(&artifact)));
+            files
+        });
         Ok(id)
     }
 
     pub fn get(&self, id: Uuid) -> Result<Arc<Artifact>> {
         self.files
-            .lock()
-            .map_err(internal)?
+            .load()
             .get(&id)
             .filter(|(time, _)| time.elapsed() < EXPIRES)
             .map(|(_, file)| file.clone())
             .ok_or(Error::MISSING)
+    }
+
+    fn expire(&self) {
+        let now = Instant::now();
+        let expired = |created: Instant| now.duration_since(created) >= EXPIRES;
+        if !self.files.load().values().any(|(time, _)| expired(*time)) {
+            return;
+        }
+        self.files.rcu(|current| {
+            let mut files = current.as_ref().clone();
+            files.retain(|_, (time, _)| !expired(*time));
+            files
+        });
+    }
+
+    fn remove(&self, id: Uuid) -> Result<()> {
+        try_rcu(&self.files, |files| {
+            files.remove(&id).ok_or(Error::MISSING)?;
+            Ok(())
+        })
     }
 }
 
@@ -107,12 +130,7 @@ pub fn cleanup(app: App) {
             let source = app.clone();
             let _ = app
                 .blocking(move |_| {
-                    source
-                        .files
-                        .files
-                        .lock()
-                        .map_err(internal)?
-                        .retain(|_, (time, _)| time.elapsed() < EXPIRES);
+                    source.files.expire();
                     Ok(())
                 })
                 .await;
@@ -154,6 +172,13 @@ pub async fn download(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Re
     let artifact = app.files.get(id)?;
     let file = File::open(&artifact.path).await.map_err(internal)?;
     let length = file.metadata().await.map_err(internal)?.len();
+    // Storage::reserve chooses this filename from the server's archive formats.
+    let filename = artifact
+        .path
+        .file_name()
+        .ok_or(Error::INTERNAL)?
+        .to_string_lossy();
+    let disposition = format!("attachment; filename=\"{filename}\"");
     let stream = ReaderStream::new(file).map(move |chunk| {
         let _keep_alive = &artifact;
         chunk
@@ -162,7 +187,7 @@ pub async fn download(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Re
         [
             (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
             (header::CONTENT_LENGTH, length.to_string()),
-            (header::CONTENT_DISPOSITION, "attachment".to_owned()),
+            (header::CONTENT_DISPOSITION, disposition),
         ],
         Body::from_stream(stream),
     )
@@ -172,13 +197,7 @@ pub async fn download(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Re
 pub async fn delete(State(app): State<App>, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let source = app.clone();
     app.blocking(move |_| {
-        source
-            .files
-            .files
-            .lock()
-            .map_err(internal)?
-            .remove(&id)
-            .ok_or(Error::MISSING)?;
+        source.files.remove(id)?;
         Ok(StatusCode::NO_CONTENT)
     })
     .await

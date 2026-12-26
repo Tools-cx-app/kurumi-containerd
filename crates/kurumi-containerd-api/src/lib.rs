@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 
+use arc_swap::ArcSwap;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
@@ -33,12 +34,17 @@ use tokio::{
 };
 use tokio_util::io::InspectReader;
 
+mod commands;
+mod configs;
 mod containers;
 mod events;
 mod files;
 mod logs;
 mod monitor;
+mod services;
 mod tasks;
+mod terminals;
+mod webui;
 
 #[cfg(test)]
 #[path = "../tests/unit/routes.rs"]
@@ -47,7 +53,26 @@ mod tests;
 type App = Arc<Server>;
 type Result<T> = std::result::Result<T, Error>;
 
+// RCU may retry the edit. Publish only successful edits and return the outcome
+// of the attempt that won the swap. Keep external work outside the callback.
+fn try_rcu<T: Clone>(state: &ArcSwap<T>, edit: impl Fn(&mut T) -> Result<()>) -> Result<()> {
+    let mut result = Ok(());
+    state.rcu(|current| {
+        let mut next = current.as_ref().clone();
+        result = edit(&mut next);
+        if result.is_ok() {
+            Arc::new(next)
+        } else {
+            Arc::clone(current)
+        }
+    });
+    result
+}
+
 struct Server {
+    home: PathBuf,
+    mutations: configs::Mutations,
+    terminals: terminals::Terminals,
     client: Client,
     token: [u8; 32],
     read_only: bool,
@@ -69,6 +94,9 @@ impl Server {
         home: PathBuf,
     ) -> App {
         Arc::new(Self {
+            home: home.clone(),
+            mutations: configs::Mutations::default(),
+            terminals: terminals::Terminals::default(),
             client,
             token,
             read_only,
@@ -147,15 +175,7 @@ fn data(value: impl serde::Serialize) -> Json<Value> {
     Json(json!({"data":value}))
 }
 
-fn token_digest_value(token: &str) -> kurumi_containerd_error::Result<[u8; 32]> {
-    ensure!(
-        (32..=1024).contains(&token.len()) && token.bytes().all(|byte| byte.is_ascii_graphic()),
-        "expected 32 to 1024 printable non-space ASCII token bytes"
-    );
-    Ok(Sha256::digest(token).into())
-}
-
-fn token_digest(path: &Path) -> kurumi_containerd_error::Result<[u8; 32]> {
+fn token_file_digest(path: &Path) -> kurumi_containerd_error::Result<[u8; 32]> {
     let file = File::options()
         .read(true)
         .custom_flags(OPEN_NOFOLLOW | OPEN_NONBLOCK)
@@ -172,10 +192,12 @@ fn token_digest(path: &Path) -> kurumi_containerd_error::Result<[u8; 32]> {
     file.take(1027).read_to_string(&mut text)?;
     let token = text.trim_end_matches(['\r', '\n']);
     ensure!(
-        text.len() < 1027,
+        text.len() < 1027
+            && (32..=1024).contains(&token.len())
+            && token.bytes().all(|byte| byte.is_ascii_graphic()),
         "expected 32 to 1024 printable non-space ASCII token bytes"
     );
-    token_digest_value(token)
+    Ok(Sha256::digest(token).into())
 }
 
 async fn guard(State(app): State<App>, request: Request, next: Next) -> Response {
@@ -223,7 +245,9 @@ async fn guard(State(app): State<App>, request: Request, next: Next) -> Response
 
 async fn daemon_status(State(app): State<App>) -> Result<Json<Value>> {
     let available = app.blocking(|client| Ok(client.is_available())).await?;
-    Ok(data(json!({"available":available})))
+    Ok(data(
+        json!({"available": available, "read_only": app.read_only}),
+    ))
 }
 
 async fn check(State(app): State<App>) -> Result<Json<Value>> {
@@ -241,7 +265,7 @@ async fn check(State(app): State<App>) -> Result<Json<Value>> {
 }
 
 fn router(app: App) -> Router {
-    let routes = Router::new()
+    let endpoints = Router::new()
         .route("/health", get(async || data(json!({"status":"ok"}))))
         .route(
             "/version",
@@ -249,6 +273,13 @@ fn router(app: App) -> Router {
         )
         .route("/daemon/status", get(daemon_status))
         .route("/check", get(check))
+        .nest("/configs", configs::routes())
+        .route("/containers/{name}/services", post(services::run))
+        .route("/containers/{name}/terminal", post(terminals::open))
+        .route(
+            "/terminals/{id}",
+            post(terminals::input).delete(terminals::close),
+        )
         .route("/containers", get(containers::list))
         .route("/containers/{name}", get(containers::info))
         .route("/containers/{name}/pid", get(containers::pid))
@@ -274,10 +305,11 @@ fn router(app: App) -> Router {
         .route("/tasks/{id}", get(tasks::detail))
         .route("/tasks/{id}/stream", get(tasks::stream));
     Router::new()
-        .nest("/api/v1", routes)
+        .nest("/api/v1", endpoints)
         .layer(DefaultBodyLimit::max(64 * 1024))
-        .layer(middleware::from_fn_with_state(app.clone(), guard))
+        .route_layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
+        .merge(webui::routes())
 }
 
 struct LimitedListener(TcpListener, Arc<Semaphore>);
@@ -329,9 +361,9 @@ pub fn serve(
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME is required")?);
     ensure!(home.is_absolute(), "HOME must be absolute");
     let token = match (token_file_override, listen_config.token) {
-        (Some(path), _) => token_digest(path)?,
-        (None, Some(token)) => token_digest_value(&token)?,
-        (None, None) => token_digest(&kurumi_containerd_host::logs::api_token_path()?)?,
+        (Some(path), _) => token_file_digest(path)?,
+        (None, Some(token)) if !token.is_empty() => Sha256::digest(token).into(),
+        (None, _) => token_file_digest(&kurumi_containerd_host::logs::api_token_path()?)?,
     };
     let app = Server::new(Client::for_parent(), token, read_only, mappings, home);
     let runtime = tokio::runtime::Builder::new_current_thread()

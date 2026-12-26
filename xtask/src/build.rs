@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
-use std::{fmt, process::Command, str::FromStr};
+use std::{fmt, str::FromStr};
 
 use anyhow::{Result, ensure};
 use clap::Args;
@@ -104,10 +104,6 @@ pub struct BuildArgs {
 }
 
 pub fn build(target: Option<Target>, flags: &BuildFlags) -> Result<()> {
-    run(&mut build_command(target, flags)?)
-}
-
-pub fn build_command(target: Option<Target>, flags: &BuildFlags) -> Result<Command> {
     flags.validate(target)?;
     let mut command = cargo();
     if let Some(abi) = target.and_then(|target| target.abi) {
@@ -131,5 +127,5 @@ pub fn build_command(target: Option<Target>, flags: &BuildFlags) -> Result<Comma
     if flags.verbose {
         command.arg("--verbose");
     }
-    Ok(command)
+    run(&mut command)
 }

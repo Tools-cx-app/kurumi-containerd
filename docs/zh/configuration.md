@@ -58,13 +58,13 @@ UUID。请在 rootfs 归档之外单独备份这份 JSON。
 
 ## HTTP API 监听设置
 
-顶层的 `listen` 描述 daemon 的 HTTP API。省略时使用默认值。`token` 是 32 至 1024
-个可打印 ASCII 字符组成的 Bearer 令牌，配置文件应保持 root 私有。
+顶层的 `listen` 描述 daemon 的 HTTP API。省略时使用默认值。
+配置 `listen.token` 时，请将配置文件设为仅 root 可读写。
 
 | `listen` 字段 | 默认值 | 含义与校验 |
 | --- | --- | --- |
 | `port` | `8080` | 回环地址上的 TCP 端口，必须大于零 |
-| `token` | 自动生成的 `/var/kurumi/api.token` 或 `/dev/kurumi/api.token` | API Bearer 令牌；配置后不再读取自动生成的令牌文件 |
+| `token` | 自动生成的 `/var/kurumi/api.token` 或 `/dev/kurumi/api.token` | API 直接使用配置的字符串作为 Bearer 令牌。省略或设为空字符串时使用默认文件 |
 
 <a id="runtime-settings"></a>
 

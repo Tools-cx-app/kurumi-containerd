@@ -13,7 +13,14 @@ available. Check the launching CLI for startup diagnostics.
 
 ## Access
 
-Every endpoint requires `Authorization: Bearer <token>`. The daemon's API creates
+All builds include the Tessera WebUI. Open `http://127.0.0.1:8080/ui/` in a local WebGPU browser.
+The UI follows the API port. Sign in with the API token to manage containers, monitor resources,
+read logs, check host capabilities, transfer archives and track tasks. The page keeps the token
+in memory until sign-out or reload. The login page and its static files load without an
+`Authorization` header. Tessera renders the sign-in form and management screens in WebAssembly.
+
+Every `/api/v1` endpoint, including event streams, requires `Authorization: Bearer <token>`.
+The daemon's API creates
 `/var/kurumi/api.token` on Linux or `/dev/kurumi/api.token` on Android on first
 use with mode `0600`. Treat the token as root access. Use only trusted hosts,
 do not expose the port through a proxy, and install or import only trusted
@@ -56,7 +63,7 @@ background work. Check the current state before retrying.
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| GET | `/health`, `/version`, `/daemon/status` | HTTP liveness, program version and owning daemon availability |
+| GET | `/health`, `/version`, `/daemon/status` | HTTP liveness, program version, daemon availability (`available`) and API write restrictions (`read_only`) |
 | GET | `/check` | Run the CLI `check` host probes. Works in read-only mode without a container configuration. |
 | GET | `/containers`, `/containers/{name}`, `/containers/{name}/pid` | Registered containers, details and running PID |
 | POST | `/containers/{name}/start`, `/containers/{name}/stop`, `/containers/{name}/restart` | Background operations; foreground startup configurations are rejected |
@@ -74,6 +81,46 @@ background work. Check the current state before retrying.
 | GET | `/logs/boot` | Boot logs from all containers, prefixed with `[container-name]` |
 | GET | `/logs/{container}/boot` | Boot logs for the exact container name, with the name prefix removed |
 | GET | `/events` | Initial `snapshot`, then `container.started`, `container.stopped`, `container.restarted` |
+
+## Configuration, services and terminal
+
+Open **Containers** to create a configuration or select a container's settings. The form and
+JSON editor share the same draft. The Devices tab offers Android options and adds device paths
+to the bind mount list. Open a running container's details for Services and Terminal.
+
+| Method | Path | Body or result |
+| --- | --- | --- |
+| GET | `/configs/{name}` | Original single entry including inline environment variables. Listener settings and environment file contents stay on the server. |
+| POST | `/configs/{name}/validate` | `source` is a JSON string containing one `runtime` and `container` object. Returns `valid` and any `error`. |
+| POST / PUT | `/configs/{name}` | Create with `source`. Update with `source` and the original GET `data` object as `previous`. |
+| DELETE | `/configs/{name}` | Supply `previous`. Removes only the registry entry and retains the rootfs. |
+| POST | `/containers/{name}/services` | `{"manager":"openrc","action":"list"}` or `{"manager":"systemd","action":"status","unit":"sshd.service"}`. Returns `status` (exit code) and `output`. |
+| POST | `/containers/{name}/terminal` | `{"rows":24,"columns":80}` opens an interactive container root login and streams SSE. |
+| POST / DELETE | `/terminals/{id}` | Send `{"write":[108,115,13]}` or `{"resize":{"rows":40,"columns":120}}`. DELETE closes the session. |
+
+Configuration requests are limited to 1 MiB. The name must match the URL. Validation allows a
+rootfs awaiting installation. Check `data.valid` before treating a write as successful. Stop the
+container before editing or deleting its configuration. Stale entries, duplicate names and
+conflicting operations return HTTP 409.
+
+The Services page selects a tab from the container's init and isolation settings. BusyBox defaults
+to OpenRC and shared PID/IPC containers default to servicectl. Switch tabs to override the choice.
+The optional `manager` field accepts `servicectl` (default), `openrc` and `systemd`. Use `list` without a
+unit. Supply one `unit` for `status`, `start`, `stop`, `restart`, `enable` or `disable`.
+
+Successful OpenRC and systemd lists return `data.units` with `unit`, `runtime_state`, `enabled_state`
+and an optional `description`. OpenRC uses `rc-status` with INI output, `rc-service` for runtime
+actions and `rc-update` for the `default` runlevel. systemd requires JSON output from `systemctl`
+and full `.service` names in API requests. Both return native status text in `data.output`.
+[servicectl](servicectl.md) returns its original `--json` list and status output in `data.output`.
+
+Each command runs inside the container with a timeout of 45 seconds and a 256 KiB output limit.
+Read-only mode blocks all service commands, terminal sessions and configuration POST, PUT and DELETE requests.
+
+The terminal's `open` event carries the session UUID. `output` carries byte arrays and `exit`
+carries the exit code or `null` on closure. Use authenticated Fetch for both the stream and
+ordered input requests of up to 8192 bytes each. The server allows four sessions. Closing the
+stream or 30 minutes without input or resize releases the PTY.
 
 ## Host capabilities
 

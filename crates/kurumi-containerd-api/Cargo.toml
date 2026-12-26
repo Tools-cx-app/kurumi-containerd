@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+arc-swap.workspace = true
 axum.workspace = true
 futures-util.workspace = true
 kurumi-containerd-abi.workspace = true
@@ -12,6 +13,7 @@ kurumi-containerd-config = { path = "../kurumi-containerd-config" }
 kurumi-containerd-daemon = { path = "../kurumi-containerd-daemon" }
 kurumi-containerd-error = { workspace = true, features = ["runtime"] }
 kurumi-containerd-host.workspace = true
+rust-embed = { version = "8.14.0", features = ["debug-embed", "include-exclude", "interpolate-folder-path"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -20,6 +22,9 @@ tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+
+[build-dependencies]
+anyhow.workspace = true
 
 [dev-dependencies]
 tower.workspace = true

@@ -1,3 +1,5 @@
+use std::fs;
+
 use axum::{
     body::{Body, to_bytes},
     http::Request as HttpRequest,
@@ -54,10 +56,142 @@ async fn bearer_required_and_read_only_blocks_mutations() {
         call(&app, Method::GET, "/health", "").await.status(),
         StatusCode::OK
     );
-    for path in ["/files", "/containers/app/stop", "/containers/import"] {
+    for path in [
+        "/files",
+        "/containers/app/stop",
+        "/containers/import",
+        "/configs/app",
+        "/configs/app/validate",
+        "/containers/app/services",
+        "/containers/app/terminal",
+        "/terminals/123",
+    ] {
         assert_eq!(
             call(&app, Method::POST, path, "").await.status(),
             StatusCode::FORBIDDEN
+        );
+    }
+}
+
+#[tokio::test]
+async fn daemon_status_advertises_write_policy() {
+    for read_only in [false, true] {
+        let (_home, app) = fixture(read_only);
+        let response = call(&app, Method::GET, "/daemon/status", "").await;
+        let status: Value = serde_json::from_str(&text(response).await).unwrap();
+        assert_eq!(status["data"]["read_only"], read_only);
+        assert!(status["data"]["available"].is_boolean());
+    }
+}
+
+#[tokio::test]
+async fn webui_is_public_but_rest_and_streams_require_authentication() {
+    let (_home, app) = fixture(true);
+    let routes = router(app);
+    let get = |uri: &str| {
+        let request = HttpRequest::builder().uri(uri).body(Body::empty()).unwrap();
+        routes.clone().oneshot(request)
+    };
+    let redirect = get("/ui").await.unwrap();
+    assert_eq!(redirect.status(), StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(redirect.headers()[header::LOCATION], "/ui/");
+    let entry = get("/ui/").await.unwrap();
+    assert_eq!(entry.status(), StatusCode::OK);
+    assert_eq!(
+        entry.headers()[header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    let entry = text(entry).await;
+    assert!(entry.contains("./boot.js"));
+    assert!(entry.contains(r#"<canvas id="kurumi_webui""#));
+    assert!(!entry.contains("<form"));
+    for uri in [
+        "/ui/index.html",
+        "/ui/boot.js",
+        "/ui/files.js",
+        "/ui/terminal.js",
+        "/ui/xterm.mjs",
+        "/ui/addon-fit.mjs",
+        "/ui/xterm.css",
+        "/ui/browser.css",
+        "/ui/app/manifest.webmanifest",
+        "/ui/pkg-web/kurumi_webui.js",
+    ] {
+        assert_eq!(get(uri).await.unwrap().status(), StatusCode::OK, "{uri}");
+    }
+    let wasm = get("/ui/pkg-web/kurumi_webui_bg.wasm").await.unwrap();
+    assert_eq!(wasm.status(), StatusCode::OK);
+    assert_eq!(wasm.headers()[header::CONTENT_TYPE], "application/wasm");
+    for uri in [
+        "/ui/pkg-web/kurumi_webui.d.ts",
+        "/ui/private.js",
+        "/ui/%2e%2e/Cargo.toml",
+    ] {
+        assert_eq!(get(uri).await.unwrap().status(), StatusCode::NOT_FOUND);
+    }
+    for uri in [
+        "/api/v1/health",
+        "/api/v1/configs/app",
+        "/api/v1/stats/stream",
+        "/api/v1/logs/boot/stream",
+    ] {
+        assert_eq!(get(uri).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[tokio::test]
+async fn editor_validates_without_publishing_or_returning_listener_settings() {
+    let (home, app) = fixture(false);
+    let path = home.path().join(".kurumi-containerd/config.json");
+    let original = json!({"runtime":{},"container":{"name":"app","rootfs":"app.rootfs"}});
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    fs::write(
+        &path,
+        json!({"listen":{"token":"private"},"containers":[original]}).to_string(),
+    )
+    .unwrap();
+    let response = call(&app, Method::GET, "/configs/app", "").await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&text(response).await).unwrap(),
+        json!({"data":original})
+    );
+    for (source,valid) in [(original.to_string(),true),("{".to_owned(),false), (json!({"runtime":{},"container":{"name":"app","rootfs":"a","network_options":{"prefix":33}}}).to_string(),false)] {
+        let response = call(&app, Method::POST, "/configs/app/validate", json!({"source":source}).to_string()).await;
+        let validation:Value = serde_json::from_str(&text(response).await).unwrap();
+        assert_eq!(validation["data"]["valid"],valid);
+    }
+    assert_eq!(
+        ConfigEntry::in_home(home.path(), "app".into())
+            .unwrap()
+            .source()
+            .unwrap(),
+        Some(original)
+    );
+}
+
+#[tokio::test]
+async fn command_routes_validate_before_dispatch() {
+    let (_home, app) = fixture(false);
+    for (path, body) in [
+        (
+            "/containers/app/services",
+            json!({"action":"run","unit":"app"}),
+        ),
+        (
+            "/containers/app/services",
+            json!({"action":"stop","unit":"--all"}),
+        ),
+        ("/containers/app/terminal", json!({"rows":0,"columns":80})),
+        (
+            "/terminals/00000000-0000-0000-0000-000000000000",
+            json!({"resize":{"rows":24,"columns":0}}),
+        ),
+    ] {
+        assert_eq!(
+            call(&app, Method::POST, path, body.to_string())
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
         );
     }
 }

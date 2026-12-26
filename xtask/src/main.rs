@@ -6,6 +6,8 @@ mod build;
 mod package;
 #[cfg(target_os = "linux")]
 mod test;
+#[path = "../../webui/bundle.rs"]
+mod webui;
 
 use std::{env, path::Path, process::Command};
 
@@ -21,6 +23,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Task {
+    /// Build the browser frontend with cargo-tessera.
+    Webui {
+        #[arg(short, long)]
+        release: bool,
+    },
     /// Compile the runtime (release builds enable servicectl).
     Build(build::BuildArgs),
     /// Package an existing target binary without rebuilding it.
@@ -42,6 +49,10 @@ enum Task {
 
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Task::Webui { release } => {
+            let assets = webui::build(&workspace().join("webui"), release)?;
+            webui::validate(&assets)
+        }
         Task::Build(args) => build::build(args.target, &args.flags),
         Task::Package(args) => package::package(&args),
         Task::Dist(args) => {

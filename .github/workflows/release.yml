@@ -12,6 +12,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  KURUMI_WEBUI_PREBUILT: prebuilt/webui
 
 jobs:
   validate:
@@ -33,9 +34,13 @@ jobs:
     needs: validate
     uses: ./.github/workflows/qemu.yml
 
+  webui:
+    needs: validate
+    uses: ./.github/workflows/webui.yml
+
   build:
     name: Build (${{ matrix.target }})
-    needs: qemu
+    needs: [qemu, webui]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -100,6 +105,12 @@ jobs:
         with:
           name: qemu-user-${{ matrix.host }}
           path: prebuilt/qemu/${{ matrix.host }}
+      - &download-webui
+        name: Download WebUI
+        uses: actions/download-artifact@v8
+        with:
+          name: webui-assets
+          path: prebuilt/webui/
       - name: Build and package release
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host, even with a cross toolchain.
@@ -121,7 +132,7 @@ jobs:
 
   with-tui:
     name: Build with TUI (${{ matrix.target }})
-    needs: qemu
+    needs: [qemu, webui]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -147,6 +158,7 @@ jobs:
         with:
           key: release-with-tui-${{ matrix.target }}
       - *download-qemu
+      - *download-webui
       - name: Build and package release with TUI
         run: |
           unset CARGO_BUILD_TARGET # Run xtask on the host.

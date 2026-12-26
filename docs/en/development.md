@@ -58,7 +58,7 @@ The CLI package is `kurumi-containerd`. Optional features default to off:
 
 | Build option | Behavior |
 | --- | --- |
-| No features | CLI with default isolation |
+| No features | CLI with default isolation and the WebUI at `/ui/` |
 | `--features tui` | Terminal manager and `tui` subcommand |
 | `--features servicectl` | Shared PID/IPC configuration and runtime support |
 | `--features tui,servicectl` | Both optional capabilities |
@@ -74,6 +74,24 @@ feature. xtask and CI release builds enable `servicectl`; debug builds omit it.
 Linux also provides `-with-tui` artifacts. Direct Cargo builds must select features
 explicitly; Cargo profiles do not enable them automatically. Verify the relevant
 combinations when changing gated code.
+
+## WebUI builds
+
+Cargo builds the independent `webui/` workspace when compiling the API, including for tests
+and Clippy. Linux, Linux with TUI and Android binaries all embed the same browser application.
+Install the WebAssembly toolchain once. Release builds also require Binaryen (`wasm-opt` 110 or newer).
+
+```sh
+rustup target add wasm32-unknown-unknown
+rustup component add rust-src
+cargo install cargo-tessera --version 1.1.0
+cargo xtask build
+```
+
+Use `cargo xtask webui --release` for a standalone browser build. Tessera writes the bundle to
+`webui/target/browser/<profile>/gen/web/`. Set `KURUMI_WEBUI_PREBUILT=1` to reuse the bundle
+for the selected profile. CI builds once per workflow and sets `KURUMI_WEBUI_PREBUILT=prebuilt/webui`
+to use the downloaded bundle relative to the workspace root.
 
 ## Embedding QEMU
 

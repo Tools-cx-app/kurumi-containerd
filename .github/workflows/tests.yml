@@ -10,6 +10,8 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
+      - "webui/**"
+      - ".github/workflows/webui.yml"
       - ".cargo/**"
       - "android/**"
       - "config.example.json"
@@ -22,6 +24,8 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
+      - "webui/**"
+      - ".github/workflows/webui.yml"
       - ".cargo/**"
       - "android/**"
       - "config.example.json"
@@ -35,8 +39,14 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  KURUMI_WEBUI_PREBUILT: prebuilt/webui
 
 jobs:
+  webui:
+    uses: ./.github/workflows/webui.yml
+    with:
+      use-cache: false
+
   format:
     name: Formatting
     runs-on: ubuntu-latest
@@ -49,8 +59,23 @@ jobs:
           components: rustfmt
       - name: Check formatting
         run: cargo fmt --all -- --check
+      - name: Check WebUI formatting
+        run: cargo fmt --manifest-path webui/Cargo.toml --all -- --check
+
+  webui-clippy:
+    name: Clippy (WebUI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - name: Check WebUI
+        run: cargo clippy --manifest-path webui/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
 
   clippy:
+    needs: webui
     name: Clippy (${{ matrix.features }})
     runs-on: ubuntu-latest
     strategy:
@@ -64,6 +89,12 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - &download-webui
+        name: Download WebUI
+        uses: actions/download-artifact@v8
+        with:
+          name: webui-assets
+          path: prebuilt/webui/
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -72,6 +103,7 @@ jobs:
         run: cargo clippy --workspace --all-targets ${{ matrix.args }} -- -D warnings
 
   test:
+    needs: webui
     name: Rust tests (${{ matrix.features }})
     runs-on: ubuntu-latest
     strategy:
@@ -89,6 +121,7 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -97,6 +130,7 @@ jobs:
         run: cargo test --workspace ${{ matrix.args }}
 
   isolated-features:
+    needs: webui
     name: Independent crate (${{ matrix.package }}, ${{ matrix.features }})
     runs-on: ubuntu-latest
     strategy:
@@ -142,6 +176,7 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -165,6 +200,7 @@ jobs:
           PY
 
   cli-config:
+    needs: webui
     name: CLI configuration (${{ matrix.profile }})
     runs-on: ubuntu-latest
     strategy:
@@ -178,6 +214,7 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Build runtime
@@ -197,23 +234,27 @@ jobs:
         run: cargo xtask test exec-interposition
 
   release-tests:
+    needs: webui
     name: Rust tests (release, all features)
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Test release profile with all features
         run: cargo test --workspace --release --all-features
 
   runtime:
+    needs: webui
     name: Runtime regressions
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Install static C toolchain
@@ -226,12 +267,14 @@ jobs:
         run: sudo target/debug/xtask test p1-runtime target/release/kurumi-containerd
 
   readonly-mounts:
+    needs: webui
     name: Recursive read-only bind mounts
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Build runtime
@@ -250,12 +293,14 @@ jobs:
             --ignored --test-threads=1
 
   btrfs-images:
+    needs: webui
     name: Btrfs image archives
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Install Btrfs tools
@@ -276,12 +321,14 @@ jobs:
             --ignored --test-threads=1
 
   cgroup-membership:
+    needs: webui
     name: Live cgroup execution membership
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Build runtime
@@ -296,12 +343,14 @@ jobs:
           sudo target/debug/xtask test cgroup-membership "$test_binary"
 
   binfmt:
+    needs: webui
     name: Foreign architecture lifecycle
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Install foreign static toolchain and QEMU
@@ -317,12 +366,14 @@ jobs:
         run: sudo target/debug/xtask test binfmt target/release/kurumi-containerd /usr/bin/qemu-aarch64 aarch64 aarch64-linux-gnu-gcc --embedded
 
   daemon:
+    needs: webui
     name: Daemon transport and lifecycle
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Build runtime
@@ -333,12 +384,14 @@ jobs:
         run: sudo target/debug/xtask test daemon target/release/kurumi-containerd
 
   shared:
+    needs: webui
     name: Shared PID and IPC lifecycle
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Build runtime
@@ -349,6 +402,7 @@ jobs:
         run: sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
 
   container:
+    needs: webui
     name: Container lifecycle (${{ matrix.image }}, ${{ matrix.init }})
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -371,6 +425,7 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - *download-webui
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable

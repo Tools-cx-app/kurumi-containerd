@@ -33,8 +33,12 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  KURUMI_WEBUI_PREBUILT: prebuilt/webui
 
 jobs:
+  webui:
+    uses: ./.github/workflows/webui.yml
+
   benchmarks:
     name: ${{ matrix.bench }} benchmarks
     runs-on: ubuntu-latest
@@ -113,12 +117,18 @@ jobs:
           if-no-files-found: error
 
   shared-pid-ipc:
+    needs: webui
     name: PID/IPC lifecycle (isolated, shared supervisor, shared built-in)
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+      - name: Download WebUI
+        uses: actions/download-artifact@v8
+        with:
+          name: webui-assets
+          path: prebuilt/webui/
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
