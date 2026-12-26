@@ -94,6 +94,19 @@ fn other(daemon: &Daemon, name: &str) -> Result<Cli> {
     Ok(cli)
 }
 
+fn expect_permission_error(cli: &Cli, args: &[&str], subject: &str, path: &Path) -> Result<()> {
+    let result = cli.output(args)?;
+    result.failed()?;
+    let message = result.text();
+    ensure!(
+        message.contains(&format!("{subject} {}", path.display()))
+            && message.contains("uid=0")
+            && message.contains("mode=0777"),
+        "expected permission error for {subject}: {message}"
+    );
+    Ok(())
+}
+
 fn switch(cli: &Cli, pid: i32, count: u64) -> Result<()> {
     let start = stat(pid)?.context("daemon disappeared")?.starttime;
     let check = cli.run(CHECK)?;
@@ -158,7 +171,7 @@ fn sessions(daemon: &Daemon, original: &Path, replacement: &Path, pid: i32) -> R
     let messages = || -> Result<usize> { Ok(daemon.logs("boot")?.matches("live console").count()) };
     wait_for("console output", 10, || Ok(messages()? > 0))?;
     install(replacement, &cli.binary, 0o777)?;
-    cli.output(LIVE)?.failed()?;
+    expect_permission_error(cli, LIVE, "replacement executable", &cli.binary)?;
     ensure!(identity(cli)? == init && daemon_pid()? == pid);
     fs::set_permissions(&cli.binary, Permissions::from_mode(0o755))?;
     switch(cli, pid, 1)?;
@@ -212,12 +225,22 @@ fn sessions(daemon: &Daemon, original: &Path, replacement: &Path, pid: i32) -> R
 pub(crate) fn run(original: &Path, replacement: &Path) -> Result<()> {
     let temp = super::super::temporary("kurumi-live-")?;
     isolated(|| {
-        let path = Path::new(SOCKET_DIR).join("kurumi-containerd");
+        let bin = Path::new(SOCKET_DIR).join("bin");
+        fs::create_dir(&bin)?;
+        let path = bin.join("kurumi-containerd");
         install(original, &path, 0o755)?;
         let daemon = Daemon::new(&path, temp.path())?;
         daemon.cli.output(LIVE)?.failed()?;
         ensure!(!Path::new(super::super::SOCKET).exists());
         daemon.cli.run(&["show"])?;
+        for (subject, target) in [
+            ("running daemon executable", &path),
+            ("installation directory", &bin),
+        ] {
+            fs::set_permissions(target, Permissions::from_mode(0o777))?;
+            expect_permission_error(&daemon.cli, CHECK, subject, target)?;
+            fs::set_permissions(target, Permissions::from_mode(0o755))?;
+        }
         sessions(&daemon, original, replacement, daemon_pid()?)?;
         fs::remove_file(daemon.root.join("ready"))?;
         let init = daemon.start()?;

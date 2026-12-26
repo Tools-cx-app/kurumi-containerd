@@ -74,6 +74,29 @@ fn timed_out_probe_is_killed_and_reaped() {
 }
 
 #[test]
+fn image_permissions_report_the_owner_mode_and_failed_requirement() {
+    for (uid, mode, reason) in [
+        (1001, 0o755, "owned by root"),
+        (0, 0o4755, "setuid"),
+        (0, 0o2755, "setgid"),
+        (0, 0o775, "write permission"),
+        (0, 0o757, "write permission"),
+        (0, 0o655, "owner execute"),
+    ] {
+        let message = check_image_permissions(uid, 0o100_000 | mode)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            message.contains(&format!("uid={uid}, mode={mode:04o}")),
+            "{message}"
+        );
+        assert!(message.contains(reason), "{message}");
+    }
+    check_image_permissions(0, 0o755).unwrap();
+    check_image_permissions(0, 0o700).unwrap();
+}
+
+#[test]
 fn invalid_installations_never_use_path_search_or_symlinks() {
     assert!(open_target(Path::new("kurumi-containerd")).is_err());
     assert!(open_target(Path::new("/proc/self/exe")).is_err());

@@ -446,6 +446,11 @@ kernel ticks and upgrade count. The switch repeats preflight and requires an
 acknowledgement from the new image. If the outcome is unknown, inspect the
 reported status or repeat **only the check** before deciding what to do next.
 
+Permission errors identify the running executable, replacement or parent directory
+and show its UID and octal mode. `sudo` does not change file ownership. If the
+daemon started from a user-owned build directory, install it in a root-owned
+location and schedule a cold restart there. This stops running containers.
+
 The daemon keeps its PID, environment, registry and existing sessions. Requests
 can queue briefly. Existing monitors, the API/WebUI, API token and Android Binder
 frontend stay on the old version. Use a cold restart to update those frontends or

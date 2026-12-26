@@ -125,12 +125,25 @@ pub(crate) fn running_build() -> Result<String> {
     build_id(&File::open("/proc/self/exe")?)
 }
 
+fn check_image_permissions(uid: u32, mode: u32) -> Result<()> {
+    let reason = if uid != 0 {
+        "file must be owned by root (uid=0)"
+    } else if mode & 0o6000 != 0 {
+        "setuid and setgid bits must be clear"
+    } else if mode & 0o022 != 0 {
+        "group and others must not have write permission"
+    } else if mode & 0o100 == 0 {
+        "owner execute permission is missing"
+    } else {
+        return Ok(());
+    };
+    bail!("uid={uid}, mode={:04o}: {reason}", mode & 0o7777)
+}
+
 fn trusted_image(file: &File) -> Result<()> {
     let meta = file.metadata()?;
-    ensure!(
-        meta.is_file() && meta.uid() == 0 && meta.mode() & 0o6122 == 0o100,
-        "live reload requires a root-owned executable without set-id or group/other write permissions"
-    );
+    ensure!(meta.is_file(), "expected a regular file");
+    check_image_permissions(meta.uid(), meta.mode())?;
     let mut magic = [0; 4];
     file.read_exact_at(&mut magic, 0)?;
     ensure!(magic == *b"\x7fELF", "expected an ELF executable");
@@ -139,15 +152,13 @@ fn trusted_image(file: &File) -> Result<()> {
 
 // Never execute a path from the request, PATH, or an environment override.
 fn open_target(path: &Path) -> Result<File> {
-    let mut parts = path.components().peekable();
+    let mut parts = path.components().enumerate().peekable();
     ensure!(
-        parts.next() == Some(Component::RootDir),
+        parts.next() == Some((0, Component::RootDir)),
         "invalid installation path"
     );
     let mut dir = File::open("/")?;
-    #[cfg(target_os = "android")]
-    let mut top_level = true;
-    while let Some(part) = parts.next() {
+    while let Some((index, part)) = parts.next() {
         let Component::Normal(name) = part else {
             bail!("invalid installation component")
         };
@@ -156,27 +167,32 @@ fn open_target(path: &Path) -> Result<File> {
             trusted_image(&image)?;
             return Ok(image);
         }
-        dir = open_at(dir.as_fd(), Path::new(name), OpenAt::Directory)?;
+        let directory = || path.components().take(index + 1).collect::<PathBuf>();
+        dir = open_at(dir.as_fd(), Path::new(name), OpenAt::Directory).with_context(|| {
+            format!(
+                "cannot open installation directory {}",
+                directory().display()
+            )
+        })?;
         let meta = dir.metadata()?;
         let trusted = meta.uid() == 0 && meta.mode() & 0o022 == 0;
         #[cfg(target_os = "android")]
         // Android's /data is system:system 0771. Only trust that specific parent
         // for the root-managed /data/adb module installation.
         let trusted = trusted
-            || (top_level
+            || (index == 1
                 && path.starts_with("/data/adb")
                 && name == "data"
                 && meta.uid() == 1000
                 && meta.gid() == 1000
                 && meta.mode() & 0o002 == 0);
-        #[cfg(target_os = "android")]
-        {
-            top_level = false;
-        }
         ensure!(
             trusted,
-            "untrusted installation directory in {}",
-            path.display()
+            "untrusted installation directory {} (uid={}, gid={}, mode={:04o}): use a root-owned directory without group or other write permission",
+            directory().display(),
+            meta.uid(),
+            meta.gid(),
+            meta.mode() & 0o7777
         );
     }
     bail!("missing installation name")
@@ -266,9 +282,19 @@ impl Server<'_> {
             "daemon changed since status query"
         );
         ensure!(self.upgrades < u64::MAX, "upgrade counter exhausted");
-        let old = File::open("/proc/self/exe")?;
-        trusted_image(&old)?;
-        let image = open_target(&self.installation).context("cannot pin installed daemon")?;
+        let old = File::open("/proc/self/exe").context("cannot open running daemon executable")?;
+        trusted_image(&old).with_context(|| {
+            format!(
+                "live reload: running daemon executable {}",
+                self.installation.display()
+            )
+        })?;
+        let image = open_target(&self.installation).with_context(|| {
+            format!(
+                "live reload: replacement executable {}",
+                self.installation.display()
+            )
+        })?;
         ensure!(
             build_id(&image)? == target,
             "installed daemon does not match the invoking binary"
@@ -633,7 +659,8 @@ fn recover(mode: &str, manifest: File, files: Files) -> Result<()> {
     let old = files
         .get(&data.old_image)
         .context("missing previous executable")?;
-    trusted_image(old)?;
+    trusted_image(old)
+        .with_context(|| format!("previous daemon executable {}", data.installation.display()))?;
     ensure!(
         build_id(old)? == data.source.build,
         "unexpected previous image"
