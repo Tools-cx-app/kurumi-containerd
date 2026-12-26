@@ -51,7 +51,7 @@ fn identity(cli: &Cli) -> Result<(i32, u64, i32, u64, u64)> {
 }
 
 fn post(daemon: &Daemon, route: &str, data: &Value) -> Result<BufReader<TcpStream>> {
-    let token = fs::read_to_string(Path::new(SOCKET_DIR).join("api.token"))?;
+    let token = fs::read_to_string(super::API_TOKEN_PATH)?;
     let mut stream = TcpStream::connect(daemon.address)?;
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     let body = data.to_string();

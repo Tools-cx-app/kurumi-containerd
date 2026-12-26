@@ -21,7 +21,8 @@ const DIRECTORY: &str = "/dev/kurumi";
 #[cfg(target_os = "linux")]
 const DIRECTORY: &str = "/var/kurumi";
 #[cfg(target_os = "linux")]
-pub const SOCKET_PATH: &str = "/var/kurumi/socket.sock";
+pub const SOCKET_PATH: &str = const_format::concatcp!(DIRECTORY, "/socket.sock");
+const API_TOKEN_PATH: &str = const_format::concatcp!(DIRECTORY, "/api.token");
 
 /// Opens the private host directory for the daemon and API token.
 /// # Errors
@@ -74,12 +75,11 @@ fn open_directory(directory: &Path) -> Result<File> {
 /// Returns errors when the private daemon directory or token cannot be provisioned.
 pub fn api_token_path() -> Result<std::path::PathBuf> {
     let _directory = socket_directory()?;
-    let path = Path::new(DIRECTORY).join("api.token");
     match File::options()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&path)
+        .open(API_TOKEN_PATH)
     {
         Ok(mut file) => {
             writeln!(
@@ -93,7 +93,7 @@ pub fn api_token_path() -> Result<std::path::PathBuf> {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error.into()),
     }
-    Ok(path)
+    Ok(API_TOKEN_PATH.into())
 }
 
 static CONSOLE: ArcSwapOption<UnixDatagram> = ArcSwapOption::const_empty();

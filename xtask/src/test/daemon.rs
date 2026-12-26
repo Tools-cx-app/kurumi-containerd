@@ -24,12 +24,14 @@ use kurumi_containerd_abi::{
 use serde_json::{Value, json};
 use uds::UnixStreamExt;
 
-use super::{ChildGuard, Cli, SOCKET, compile, live, stat, wait_file, wait_for, write_registry};
+use super::{
+    ChildGuard, Cli, SOCKET, SOCKET_DIR, compile, live, stat, wait_file, wait_for, write_registry,
+};
 
 pub(super) mod live_reload;
 mod migration;
 
-const SOCKET_DIR: &str = "/var/kurumi";
+const API_TOKEN_PATH: &str = const_format::concatcp!(SOCKET_DIR, "/api.token");
 const STDERR_MARKER: &str = "background stderr marker";
 
 fn daemon_pid() -> Result<i32> {
@@ -126,7 +128,7 @@ impl Daemon {
 
     /// Use a fresh token after each reload. HTTP/1.0 closes after the JSON response.
     fn logs(&self, source: &str) -> Result<String> {
-        let token = fs::read_to_string(Path::new(SOCKET_DIR).join("api.token"))?;
+        let token = fs::read_to_string(API_TOKEN_PATH)?;
         let timeout = Duration::from_secs(5);
         let mut client = TcpStream::connect_timeout(&self.address, timeout)?;
         client.set_read_timeout(Some(timeout))?;

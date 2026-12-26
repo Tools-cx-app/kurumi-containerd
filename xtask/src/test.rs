@@ -38,7 +38,8 @@ mod shared;
 mod shared_isolation;
 mod shared_pid_ipc_bench;
 
-const SOCKET: &str = "/var/kurumi/socket.sock";
+const SOCKET_DIR: &str = "/var/kurumi";
+const SOCKET: &str = const_format::concatcp!(SOCKET_DIR, "/socket.sock");
 
 #[derive(Subcommand)]
 pub enum Suite {
