@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Tools-cx-app
+// SPDX-License-Identifier: GPL-v3-only
+
 use tessera_components::md3::theme::MaterialTheme;
 use tessera_components::{
     column::column,

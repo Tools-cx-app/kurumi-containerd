@@ -1,3 +1,8 @@
+<#--
+    Copyright (C) 2026 Tools-cx-app
+    SPDX-License-Identifier: GPL-v3-only
+-->
+
 sign-in = Sign in
 api-token = API token
 connect = Connect

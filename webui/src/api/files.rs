@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Tools-cx-app
+// SPDX-License-Identifier: GPL-v3-only
+
 use js_sys::Array;
 use serde_json::{Value, json};
 use tessera_ui::spawn_local;

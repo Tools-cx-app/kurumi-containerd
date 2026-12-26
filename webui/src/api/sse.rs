@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Tools-cx-app
+// SPDX-License-Identifier: GPL-v3-only
+
 use std::collections::BTreeMap;
 
 use eventsource_stream::{Event, Eventsource as _};

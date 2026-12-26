@@ -1,3 +1,8 @@
+/*
+ * Copyright (C) 2026 Tools-cx-app
+ * SPDX-License-Identifier: GPL-v3-only
+ */
+
 let styles;
 function stylesheet() {
     return new Promise((resolve, reject) => {

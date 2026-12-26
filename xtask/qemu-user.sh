@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
 set -euo pipefail
 
 host=${1:?expected host architecture: x86_64, aarch64, arm, x86 or riscv64}

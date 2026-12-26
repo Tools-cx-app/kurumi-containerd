@@ -1,3 +1,8 @@
+/*
+ * Copyright (C) 2026 Tools-cx-app
+ * SPDX-License-Identifier: GPL-v3-only
+ */
+
 // Native pickers and byte streams stay outside the WebAssembly heap.
 const dialog = document.createElement("dialog");
 const form = document.createElement("form");

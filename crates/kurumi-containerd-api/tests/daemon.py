@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
 """Privileged Linux smoke test for the daemon-managed HTTP API."""
 
 import http.client

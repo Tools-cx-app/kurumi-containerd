@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Tools-cx-app
+// SPDX-License-Identifier: GPL-v3-only
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tessera_components::md3::text_input::TextInputController;

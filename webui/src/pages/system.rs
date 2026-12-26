@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Tools-cx-app
+// SPDX-License-Identifier: GPL-v3-only
+
 use tessera_components::md3::theme::MaterialTheme;
 use tessera_components::{column::column, md3::lazy_list::lazy_column};
 use tessera_foundation::modifier::ModifierExt as _;

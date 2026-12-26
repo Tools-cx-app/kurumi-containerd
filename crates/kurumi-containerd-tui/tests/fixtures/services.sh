@@ -1,6 +1,7 @@
 #!/bin/sh
 # Copyright (C) 2026 Tools-cx-app
 # SPDX-License-Identifier: GPL-v3-only
+
 set -eu
 cd "${0%/*}"
 case "${0##*/}" in
