@@ -25,7 +25,7 @@ license = "GPL-3.0-only"
 
 [workspace.dependencies]
 anyhow = "1.0.105"
-arc-swap = "1.9.2"
+arc-swap = "1.9.5"
 axum = { version = "0.8.9", default-features = false, features = [
   "http1",
   "json",
