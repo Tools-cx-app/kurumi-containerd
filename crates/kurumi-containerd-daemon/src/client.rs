@@ -488,5 +488,5 @@ impl Drop for ForegroundSignals {
 }
 
 #[cfg(test)]
-#[path = "client/tests.rs"]
+#[path = "../tests/unit/client/tests.rs"]
 mod tests;

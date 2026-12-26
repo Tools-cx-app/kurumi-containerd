@@ -220,5 +220,5 @@ where
 }
 
 #[cfg(test)]
-#[path = "package/tests.rs"]
+#[path = "../tests/unit/package/tests.rs"]
 mod tests;

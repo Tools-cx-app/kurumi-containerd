@@ -7,8 +7,6 @@ use std::time::Duration;
 
 use kurumi_containerd_config::IsolationMode;
 use kurumi_containerd_abi::process::effective_uid;
-#[cfg(test)]
-use kurumi_containerd_abi::process::parent_pid as current_parent_pid;
 use procfs::process::Process;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -383,14 +381,6 @@ fn valid_state_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-}
-
-#[cfg(test)]
-fn namespace_pid(process: &Process) -> Result<Option<i32>> {
-    Ok(process
-        .status()?
-        .nspid
-        .and_then(|values| values.last().copied()))
 }
 
 fn ensure_trusted_directory(path: &Path) -> Result<()> {

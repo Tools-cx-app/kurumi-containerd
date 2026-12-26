@@ -142,7 +142,7 @@ fn monitor(
 }
 
 #[cfg(test)]
-#[path = "worker/tests.rs"]
+#[path = "../tests/unit/worker/tests.rs"]
 mod tests;
 
 fn reap(child: i32) -> Result<()> {

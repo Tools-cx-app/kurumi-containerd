@@ -689,5 +689,5 @@ fn recover(mode: &str, manifest: File, files: Files) -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "reload/tests.rs"]
+#[path = "../tests/unit/reload/tests.rs"]
 mod tests;

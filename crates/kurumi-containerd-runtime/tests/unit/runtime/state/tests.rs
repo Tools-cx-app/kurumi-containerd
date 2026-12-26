@@ -1,7 +1,16 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
+use kurumi_containerd_abi::process::parent_pid as current_parent_pid;
+
 use super::*;
+
+fn namespace_pid(process: &Process) -> Result<Option<i32>> {
+    Ok(process
+        .status()?
+        .nspid
+        .and_then(|values| values.last().copied()))
+}
 
 #[test]
 fn old_state_defaults_to_unknown_init() {

@@ -144,5 +144,5 @@ pub fn detect_filesystem(path: &Path) -> Result<Filesystem> {
 }
 
 #[cfg(test)]
-#[path = "image/tests.rs"]
+#[path = "../tests/unit/image/tests.rs"]
 mod tests;

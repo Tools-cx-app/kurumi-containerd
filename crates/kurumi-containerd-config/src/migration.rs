@@ -215,5 +215,5 @@ fn document_without_name(path: &Path, name: &str) -> Result<RegistryDocument> {
 }
 
 #[cfg(test)]
-#[path = "migration/tests.rs"]
+#[path = "../tests/unit/migration/tests.rs"]
 mod tests;

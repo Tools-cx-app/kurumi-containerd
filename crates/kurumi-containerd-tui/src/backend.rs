@@ -158,5 +158,5 @@ impl<'a> Backend<'a> {
 }
 
 #[cfg(test)]
-#[path = "backend/tests.rs"]
+#[path = "../tests/unit/backend/tests.rs"]
 mod tests;

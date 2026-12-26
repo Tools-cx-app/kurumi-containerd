@@ -223,5 +223,5 @@ pub(crate) fn read_request(mut stream: &UnixStream) -> Result<(WireRequest, Vec<
 }
 
 #[cfg(test)]
-#[path = "binder/tests.rs"]
+#[path = "../tests/unit/binder/tests.rs"]
 mod tests;
