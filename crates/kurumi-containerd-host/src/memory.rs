@@ -3,12 +3,13 @@
 
 use std::fs::File;
 use std::io::{self, Seek, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::sync::Arc;
 
 use arc_swap::{ArcSwapOption, Guard};
 use fs2::FileExt;
-use kurumi_containerd_abi::fs::anonymous_memory_file;
+use kurumi_containerd_abi::fs::{check_memory_file, writable_memory_file};
+use kurumi_containerd_abi::process::inherit::{Access, access};
 use serde::{Serialize, de::DeserializeOwned};
 
 /// Publishes one descriptor set per process. Concurrent initializers all use the
@@ -29,13 +30,31 @@ pub(crate) fn shared_files<T>(
 /// Reopening it creates an independent file description for advisory locking.
 pub struct MemoryFile(File);
 
+impl AsFd for MemoryFile {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
 impl MemoryFile {
+    /// Rewraps a fork-shared record without reopening or locking it.
+    /// # Errors
+    /// Rejects unrelated, sealed or non-writable descriptors.
+    pub fn inherit(fd: OwnedFd, name: &str) -> io::Result<Self> {
+        let file = File::from(fd);
+        check_memory_file(&file, name, false)?;
+        if access(file.as_fd())? != Access::ReadWrite {
+            return Err(io::Error::other("invalid memory file access"));
+        }
+        Ok(Self(file))
+    }
+
     /// Allocates an anonymous file with no filesystem directory entry.
     ///
     /// # Errors
     /// Returns an error if the kernel cannot create the descriptor.
     pub fn new(name: &str) -> io::Result<Self> {
-        Ok(Self(anonymous_memory_file(name)?))
+        Ok(Self(writable_memory_file(name)?))
     }
 
     /// Opens and exclusively locks the file until the returned descriptor closes.

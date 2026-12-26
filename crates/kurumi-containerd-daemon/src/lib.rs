@@ -21,7 +21,7 @@ pub use binder::serve_binder;
 pub use client::{Client, ClientLog, CommandHandle};
 #[cfg(target_os = "linux")]
 pub use kurumi_containerd_host::logs::SOCKET_PATH;
-pub use server::{LogReceivers, serve};
+pub use server::{DaemonStatus, LogReceivers, handoff_entry, serve};
 pub use service::{Job, Operation, Request, Response, Service};
 #[cfg(target_os = "linux")]
 use socket as transport;

@@ -43,7 +43,7 @@ info
 pid
 show
 scan
-daemon-reload
+daemon-reload [--live [--check]]
 check
 tui
 ```
@@ -85,7 +85,7 @@ can span records.
 
 When upgrading a running daemon, `sudo kurumi-containerd daemon-reload` loads
 the new binary and stops its containers. Start them again in the background to
-capture their consoles.
+capture their consoles. For a compatible daemon-only upgrade, see [live reload](#live-reload).
 
 ## Terminal manager
 
@@ -425,6 +425,36 @@ in parallel. Each monitor force-stops its init after `runtime.stop_timeout_secon
 The old daemon waits up to 25 seconds for monitor cleanup before exiting, which
 triggers forced termination of any remaining containers. The command waits until
 the new daemon answers. JSON configuration and rootfs contents remain on disk.
+
+### Live reload
+
+Atomically replace the executable at the daemon's original installation path
+(install a new file and rename it over the old one). Run the installed new CLI:
+
+```bash
+sudo kurumi-containerd daemon-reload --live --check
+sudo kurumi-containerd daemon-reload --live
+```
+
+Both commands require an existing handoff-capable daemon. There is no autostart
+or fallback to a cold restart. An older daemon needs one planned cold restart.
+Use a root-owned executable and installation directories not writable by group
+or others. Loader overrides, symlinks, mismatched builds or features (including
+`servicectl`), incompatible protocols, and unavailable kernel support fail preflight.
+The check prints the running and target SHA-256 build IDs, PID, start time in
+kernel ticks and upgrade count. The switch repeats preflight and requires an
+acknowledgement from the new image. If the outcome is unknown, inspect the
+reported status or repeat **only the check** before deciding what to do next.
+
+Permission errors identify the running executable, replacement or parent directory
+and show its UID and octal mode. `sudo` does not change file ownership. If the
+daemon started from a user-owned build directory, install it in a root-owned
+location and schedule a cold restart there. This stops running containers.
+
+The daemon keeps its PID, environment, registry and existing sessions. Requests
+can queue briefly. Existing monitors, the API/WebUI, API token and Android Binder
+frontend stay on the old version. Use a cold restart to update those frontends or
+change startup settings. As before, daemon death triggers container cleanup.
 
 ## Host checks
 

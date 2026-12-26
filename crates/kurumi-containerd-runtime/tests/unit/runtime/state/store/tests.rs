@@ -109,3 +109,29 @@ fn worker_cleanup_checks_generation_and_boot_identity() {
     );
     assert!(store.state().unwrap().is_none());
 }
+
+#[test]
+fn inherited_empty_store_shares_both_locks_and_future_generations() {
+    let original = StateStore::new().unwrap();
+    let lock = original.lock().unwrap();
+    let stop = original.request_stop().unwrap();
+    let restore = || {
+        original
+            .descriptors()
+            .map(|fd| fd.try_clone_to_owned().unwrap())
+    };
+    let recovered = StateStore::inherit(restore()).unwrap();
+    assert!(recovered.try_lock().unwrap().is_none());
+    assert!(recovered.stop_requested().unwrap());
+    drop((lock, stop));
+    assert!(recovered.try_lock().unwrap().is_some());
+    assert!(!recovered.stop_requested().unwrap());
+    original.write_state(&fixture()).unwrap();
+    assert_eq!(
+        read_record(&mut recovered.0.records.lock().unwrap()).unwrap(),
+        Some(fixture())
+    );
+    let mut wrong = restore();
+    wrong.swap(0, 2);
+    assert!(StateStore::inherit(wrong).is_err());
+}

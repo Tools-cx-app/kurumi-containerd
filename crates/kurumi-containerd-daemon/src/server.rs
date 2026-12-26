@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::{UnixDatagram, UnixStream};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -13,14 +14,23 @@ use fs2::FileExt;
 use kurumi_containerd_abi::process::{ForkResult, StandardStream, WaitStatus};
 use kurumi_containerd_abi::process::{duplicate_standard_stream, fork};
 use kurumi_containerd_abi::process::{set_child_subreaper, setsid, waitpid};
-use kurumi_containerd_abi::signal::{Signal, SignalActionFlags, SignalHandler, set_signal_handler};
+use kurumi_containerd_abi::signal::{
+    Signal, SignalActionFlags, SignalHandler, SignalMask, set_signal_handler,
+};
 use kurumi_containerd_abi::terminal::{PollEvents, poll, receive_fds, send_fds};
 use kurumi_containerd_error::{ErrorContext as _, Result, RuntimeError, ensure};
 use kurumi_containerd_host::logs::{set_console_channel, socket_directory};
 use tracing::level_filters::LevelFilter;
 
 use crate::service::{Job, Service};
-use crate::{Response, transport, write_frame};
+use crate::{Operation, Response, transport, write_frame};
+
+#[path = "reload.rs"]
+mod reload;
+pub use reload::{DaemonStatus, handoff_entry};
+pub(crate) use reload::running_build;
+
+const SHUTDOWN: [Signal; 3] = [Signal::Terminate, Signal::Interrupt, Signal::Hangup];
 
 static STOPPING: AtomicBool = AtomicBool::new(false);
 
@@ -53,24 +63,21 @@ pub fn serve(verbose: bool) -> Result<()> {
             return Err(error);
         }
     };
-    let result = run_server(workers, listener, verbose, diagnostics, daemon);
+    let result = run_server(&lock, workers, listener, verbose, diagnostics, daemon);
     if let Err(error) = &result {
         tracing::error!(error = %format_args!("{error:#}"), "daemon failed");
         let _ = startup_line(&format!("{error:#}"));
     }
-    #[cfg(target_os = "linux")]
-    let _ = std::fs::remove_file(crate::SOCKET_PATH);
-    drop(lock);
+    remove_endpoint();
     result
 }
 
-fn run_server(
-    mut workers: Workers,
-    listener: transport::Listener,
-    verbose: bool,
-    diagnostics: UnixDatagram,
-    daemon: UnixDatagram,
-) -> Result<()> {
+fn remove_endpoint() {
+    #[cfg(target_os = "linux")]
+    let _ = std::fs::remove_file(crate::SOCKET_PATH);
+}
+
+fn initialize(verbose: bool, diagnostics: &UnixDatagram) -> Result<()> {
     let log = File::from(OwnedFd::from(diagnostics.try_clone()?));
     tracing_subscriber::fmt()
         .with_max_level(if verbose {
@@ -87,25 +94,39 @@ fn run_server(
             RuntimeError::Message(format!("failed to initialize daemon logging: {error}"))
         })?;
     set_child_subreaper()?;
-    let null = File::options().read(true).write(true).open("/dev/null")?;
-    for signal in [Signal::Terminate, Signal::Interrupt, Signal::Hangup] {
+    for signal in SHUTDOWN {
         set_signal_handler(
             signal,
             SignalHandler::Handler(request_shutdown),
             SignalActionFlags::empty(),
         )?;
     }
+    Ok(())
+}
+
+fn run_server(
+    lock: &File,
+    mut workers: Workers,
+    listener: transport::Listener,
+    verbose: bool,
+    diagnostics: UnixDatagram,
+    daemon: UnixDatagram,
+) -> Result<()> {
+    initialize(verbose, &diagnostics)?;
+    SignalMask::unblock(&SHUTDOWN)?;
+    let installation = std::env::current_exe()?;
+    let null = File::options().read(true).write(true).open("/dev/null")?;
     let (client_log, client) = UnixDatagram::pair()?;
     client_log.set_nonblocking(true)?;
     let (console, container) = UnixDatagram::pair()?;
     console.set_write_timeout(Some(Duration::from_millis(5)))?;
-    set_console_channel(console)?;
+    set_console_channel(console.try_clone()?)?;
     let logs = LogReceivers {
         daemon,
         client,
         container,
     };
-    match launch_frontend("__api", &diagnostics, Some(&logs)) {
+    match launch_frontend(Role::Api, &diagnostics, Some(&logs)) {
         Ok(frontend) => workers.0.push(frontend),
         Err(error) => {
             let _ = writeln!(io::stderr(), "HTTP API unavailable: {error:#}");
@@ -113,7 +134,6 @@ fn run_server(
         }
     }
     drop(logs);
-    drop(diagnostics);
     tracing::info!(
         pid = std::process::id(),
         endpoint = transport::ENDPOINT,
@@ -124,9 +144,22 @@ fn run_server(
     duplicate_standard_stream(&null, StandardStream::Output)?;
     duplicate_standard_stream(&null, StandardStream::Error)?;
     drop(null);
-    let result = event_loop(workers, listener, &client_log);
-    tracing::info!("daemon stopped");
-    result
+    event_loop(
+        Server {
+            lock,
+            workers,
+            listener,
+            service: Service::default(),
+            diagnostics,
+            client_log,
+            console,
+            verbose,
+            sequence: 0,
+            upgrades: 0,
+            installation,
+        },
+        None,
+    )
 }
 
 // A failed frontend cannot serve its own startup errors. Forward queued diagnostics
@@ -210,27 +243,78 @@ fn bind(
     };
     #[cfg(target_os = "android")]
     let (workers, listener) = {
-        let frontend = launch_frontend("__binder", diagnostics, None)?;
-        let listener = frontend.1.try_clone()?;
+        let frontend = launch_frontend(Role::Binder, diagnostics, None)?;
+        let listener = frontend.control.try_clone()?;
         (Workers(vec![frontend]), listener)
     };
     Ok(Some((lock, workers, listener)))
 }
 
-#[allow(unsafe_code)]
-fn event_loop(
-    mut workers: Workers,
+struct Server<'a> {
+    lock: &'a File,
+    workers: Workers,
     listener: transport::Listener,
-    client_log: &UnixDatagram,
-) -> Result<()> {
-    let mut service = Service::default();
-    let mut sequence = 0_u64;
+    service: Service,
+    diagnostics: UnixDatagram,
+    client_log: UnixDatagram,
+    console: UnixDatagram,
+    verbose: bool,
+    sequence: u64,
+    upgrades: u64,
+    installation: PathBuf,
+}
+
+#[cfg(target_os = "android")]
+fn check_binder(workers: &[Worker]) -> Result<()> {
+    let binder = workers
+        .iter()
+        .find(|worker| worker.role == Role::Binder)
+        .context("Binder frontend exited")?;
+    // The peer can close before waitpid reports exit. Poll only for errors and
+    // hangup, leaving queued Binder requests for the dispatch loop.
+    let [events] = poll([(binder.control.as_fd(), PollEvents::empty())], 0)
+        .context("failed to poll Binder forwarding channel")?;
+    ensure!(events.is_empty(), "Binder forwarding channel disconnected");
+    Ok(())
+}
+
+fn acknowledge(server: &mut Server<'_>, stream: &UnixStream, response: &Response) {
+    server.workers.reap();
+    #[cfg(target_os = "android")]
+    if let Err(error) = check_binder(&server.workers.0) {
+        reply(
+            stream,
+            &Response::Error(format!("daemon takeover failed: {error:#}")),
+        );
+        return;
+    }
+    if STOPPING.load(Ordering::Relaxed) {
+        reply(
+            stream,
+            &Response::Error("daemon shutting down during takeover".into()),
+        );
+    } else {
+        tracing::info!(
+            request_id = server.sequence,
+            upgrades = server.upgrades,
+            ?response,
+            "daemon resumed"
+        );
+        reply(stream, response);
+    }
+}
+
+#[allow(unsafe_code)]
+fn event_loop(mut server: Server<'_>, takeover: Option<(UnixStream, Response)>) -> Result<()> {
+    if let Some((stream, response)) = takeover {
+        acknowledge(&mut server, &stream, &response);
+    }
     let result = loop {
         if STOPPING.load(Ordering::Relaxed) {
             break Ok(());
         }
-        workers.reap();
-        match poll([(listener.as_fd(), PollEvents::READABLE)], 100) {
+        server.workers.reap();
+        match poll([(server.listener.as_fd(), PollEvents::READABLE)], 100) {
             Ok([events]) if events.contains(PollEvents::READABLE) => {}
             Ok([events]) if events.intersects(PollEvents::HANGUP | PollEvents::ERROR) => {
                 break Err(io::Error::other("daemon transport disconnected").into());
@@ -239,13 +323,14 @@ fn event_loop(
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => break Err(error.into()),
         }
-        let (stream, client_pid) = match transport::accept(&listener) {
+        let (stream, client_pid) = match transport::accept(&server.listener) {
             Ok(Some(accepted)) => accepted,
             Ok(None) => continue,
             Err(error) => break Err(error),
         };
-        sequence = sequence.wrapping_add(1);
-        let prepared = match prepare(&mut service, &stream, sequence, client_pid, client_log) {
+        server.sequence = server.sequence.wrapping_add(1);
+        let sequence = server.sequence;
+        let prepared = match prepare(&mut server, &stream, sequence, client_pid) {
             Ok(Some(prepared)) => prepared,
             Ok(None) => continue,
             Err(error) => {
@@ -269,15 +354,19 @@ fn event_loop(
         // and can use the runtime's existing single-threaded fork and namespace paths.
         match unsafe { fork() } {
             Ok(ForkResult::Parent { child }) => {
-                workers.0.push((child, shutdown));
+                server.workers.0.push(Worker {
+                    pid: child,
+                    control: shutdown,
+                    role: Role::Supervisor,
+                });
             }
             Ok(ForkResult::Child) => {
-                drop(listener);
+                drop(server.listener);
                 drop(shutdown);
                 // Other supervisors must observe EOF when the daemon exits.
                 // Do not run the parent's shutdown guard in a forked child.
-                workers.0.clear();
-                for signal in [Signal::Terminate, Signal::Interrupt, Signal::Hangup] {
+                server.workers.0.clear();
+                for signal in SHUTDOWN {
                     set_signal_handler(signal, SignalHandler::Default, SignalActionFlags::empty())?;
                 }
                 let result = crate::worker::supervise(
@@ -308,14 +397,29 @@ fn event_loop(
             }
         }
     };
-    drop(listener);
-    drop(workers);
-    service.shutdown()?;
+    drop(server.listener);
+    drop(server.workers);
+    server.service.shutdown()?;
+    tracing::info!("daemon stopped");
     result
 }
 
 #[derive(Default)]
-struct Workers(Vec<(i32, UnixStream)>);
+struct Workers(Vec<Worker>);
+
+struct Worker {
+    pid: i32,
+    control: UnixStream,
+    role: Role,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum Role {
+    Api,
+    #[cfg(target_os = "android")]
+    Binder,
+    Supervisor,
+}
 
 /// Anonymous channels passed only to the daemon-managed API process.
 pub struct LogReceivers {
@@ -352,10 +456,16 @@ impl LogReceivers {
 }
 
 fn launch_frontend(
-    command: &str,
+    role: Role,
     diagnostics: &UnixDatagram,
     logs: Option<&LogReceivers>,
-) -> Result<(i32, UnixStream)> {
+) -> Result<Worker> {
+    let command = match role {
+        Role::Api => "__api",
+        #[cfg(target_os = "android")]
+        Role::Binder => "__binder",
+        Role::Supervisor => unreachable!("not a frontend"),
+    };
     let (mut control, child) = UnixStream::pair()?;
     control.set_read_timeout(Some(Duration::from_secs(10)))?;
     if let Some(logs) = logs {
@@ -376,7 +486,11 @@ fn launch_frontend(
         )));
     }
     tracing::info!(pid = process.id(), command, "daemon frontend started");
-    Ok((i32::try_from(process.id())?, control))
+    Ok(Worker {
+        pid: i32::try_from(process.id())?,
+        control,
+        role,
+    })
 }
 
 impl Workers {
@@ -386,7 +500,7 @@ impl Workers {
         while let Ok(WaitStatus::Exited(pid, _) | WaitStatus::Signaled(pid, _, _)) =
             waitpid(-1, true)
         {
-            self.0.retain(|(worker, _)| *worker != pid);
+            self.0.retain(|worker| worker.pid != pid);
         }
     }
 }
@@ -394,7 +508,7 @@ impl Workers {
 impl Drop for Workers {
     fn drop(&mut self) {
         // Closing every control channel requests cancellation concurrently.
-        let children: Vec<_> = self.0.drain(..).map(|(pid, _)| pid).collect();
+        let children: Vec<_> = self.0.drain(..).map(|worker| worker.pid).collect();
         for child in children {
             loop {
                 match waitpid(child, false) {
@@ -442,17 +556,16 @@ impl RequestLog {
 }
 
 fn prepare(
-    service: &mut Service,
+    server: &mut Server<'_>,
     stream: &UnixStream,
     id: u64,
     client_pid: Option<u32>,
-    client_log: &UnixDatagram,
 ) -> Result<Option<Prepared>> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
     let (wire, stdio) = transport::read_request(stream)?;
     if !wire.client_log.is_empty() {
-        let _ = client_log.send(wire.client_log.as_bytes());
+        let _ = server.client_log.send(wire.client_log.as_bytes());
     }
     let Some(request) = wire.request else {
         ensure!(
@@ -478,7 +591,24 @@ fn prepare(
         container = log.container.as_deref(),
         "request received"
     );
-    let job = match service.prepare(request) {
+    let result = match request.operation {
+        Operation::DaemonStatus => Ok(Err(Response::DaemonStatus(server.status()?))),
+        Operation::LiveReload {
+            check,
+            expected,
+            target,
+        } => {
+            ensure!(
+                stdio.is_empty() && request.config.is_none(),
+                "unexpected reload attachments"
+            );
+            server
+                .reload(stream, client_pid, check, expected, target)
+                .map(Err)
+        }
+        _ => server.service.prepare(request),
+    };
+    let job = match result {
         Ok(job) => job,
         Err(error) => Err(Response::Error(format!("{error:#}"))),
     };

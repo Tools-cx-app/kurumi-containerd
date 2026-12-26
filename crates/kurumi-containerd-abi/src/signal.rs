@@ -166,6 +166,57 @@ pub fn set_signal_handler(
     cvt(unsafe { libc::sigaction(signal.raw(), &action, std::ptr::null_mut()) }).map(drop)
 }
 
+fn signal_set(signals: &[Signal]) -> io::Result<libc::sigset_t> {
+    // SAFETY: zero is a valid initial representation, including padding.
+    let mut set = unsafe { std::mem::zeroed() };
+    // SAFETY: set is writable and every signal number is valid.
+    cvt(unsafe { libc::sigemptyset(&mut set) })?;
+    for signal in signals {
+        // SAFETY: set is initialized and signal is a valid signal number.
+        cvt(unsafe { libc::sigaddset(&mut set, signal.raw()) })?;
+    }
+    Ok(set)
+}
+
+/// A temporary signal mask for single-threaded process replacement.
+pub struct SignalMask(libc::sigset_t, std::marker::PhantomData<*mut ()>);
+
+impl SignalMask {
+    pub fn block(signals: &[Signal]) -> io::Result<Self> {
+        let set = signal_set(signals)?;
+        let mut old = signal_set(&[])?;
+        // SAFETY: set and old refer to separate, initialized signal sets.
+        cvt(unsafe { libc::sigprocmask(libc::SIG_BLOCK, &set, &mut old) })?;
+        Ok(Self(old, std::marker::PhantomData))
+    }
+
+    pub fn unblock(signals: &[Signal]) -> io::Result<()> {
+        let set = signal_set(signals)?;
+        // SAFETY: set is initialized and no previous mask is requested.
+        cvt(unsafe { libc::sigprocmask(libc::SIG_UNBLOCK, &set, std::ptr::null_mut()) }).map(drop)
+    }
+
+    pub fn pending(signals: &[Signal]) -> io::Result<bool> {
+        let mut pending = signal_set(&[])?;
+        // SAFETY: pending points to a writable signal set.
+        cvt(unsafe { libc::sigpending(&mut pending) })?;
+        for signal in signals {
+            // SAFETY: pending is initialized and signal is valid.
+            if cvt(unsafe { libc::sigismember(&pending, signal.raw()) })? != 0 {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+impl Drop for SignalMask {
+    fn drop(&mut self) {
+        // SAFETY: the saved mask belongs to this thread and is initialized.
+        unsafe { libc::sigprocmask(libc::SIG_SETMASK, &self.0, std::ptr::null_mut()) };
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/signal/tests.rs"]
 mod tests;

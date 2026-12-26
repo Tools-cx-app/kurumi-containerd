@@ -388,6 +388,11 @@ jobs:
         run: sudo target/release/kurumi-containerd check
       - name: Test daemon transport and lifecycle
         run: sudo target/debug/xtask test daemon target/release/kurumi-containerd
+      - name: Test live handoff between two compatible builds
+        run: |
+          cp target/release/kurumi-containerd target/release/kurumi-original
+          cargo xtask build --release --with-tui
+          sudo target/debug/xtask test daemon-live-reload target/release/kurumi-original target/release/kurumi-containerd
 
   shared:
     needs: webui

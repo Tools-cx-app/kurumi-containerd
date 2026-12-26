@@ -9,6 +9,8 @@ use kurumi_containerd_host::check::{HostCapabilities, HostCheck, HostCheckReport
 use kurumi_containerd_runtime::{ContainerInfo, ContainerState, Runtime, RuntimeRegistry};
 use serde::{Deserialize, Serialize};
 
+use crate::DaemonStatus;
+
 /// A transport-independent request with the caller's resolved configuration.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Request {
@@ -50,6 +52,12 @@ pub enum Operation {
     List,
     Scan,
     Check,
+    DaemonStatus,
+    LiveReload {
+        check: bool,
+        expected: DaemonStatus,
+        target: String,
+    },
 }
 
 impl Operation {
@@ -69,6 +77,8 @@ impl Operation {
             Self::List => "list",
             Self::Scan => "scan",
             Self::Check => "check",
+            Self::DaemonStatus => "daemon_status",
+            Self::LiveReload { .. } => "live_reload",
         }
     }
 
@@ -94,12 +104,17 @@ pub enum Response {
     Pid(i32),
     Containers(Vec<ContainerState>),
     Check(HostCheckReport),
+    DaemonStatus(DaemonStatus),
+    LiveReload {
+        status: DaemonStatus,
+        target: String,
+    },
     Error(String),
 }
 
 #[derive(Default)]
 pub struct Service {
-    registry: RuntimeRegistry,
+    pub(crate) registry: RuntimeRegistry,
 }
 
 pub struct Job {
@@ -117,6 +132,13 @@ impl Service {
     /// # Errors
     /// Returns an error when configuration or in-memory state is unavailable.
     pub fn prepare(&mut self, request: Request) -> Result<Result<Job, Response>> {
+        ensure!(
+            !matches!(
+                request.operation,
+                Operation::DaemonStatus | Operation::LiveReload { .. }
+            ),
+            "daemon control requires the main loop"
+        );
         if matches!(request.operation, Operation::List | Operation::Scan) {
             return Ok(Err(Response::Containers(self.registry.list()?)));
         }
@@ -133,13 +155,7 @@ impl Service {
             .context("container configuration is required")?;
         let name = &config.container.name;
         ensure!(
-            !name.is_empty()
-                && name.len() <= 255
-                && name != "."
-                && name != ".."
-                && name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')),
+            RuntimeRegistry::valid_name(name),
             "invalid container name: {name}"
         );
         let configured_foreground = config.container.foreground;
@@ -203,6 +219,9 @@ impl Job {
             Operation::Pid => Response::Pid(runtime.pid()?),
             Operation::List | Operation::Scan => unreachable!("handled by the registry"),
             Operation::Check => unreachable!("handled before container operations"),
+            Operation::DaemonStatus | Operation::LiveReload { .. } => {
+                unreachable!("main loop only")
+            }
         })
     }
 }

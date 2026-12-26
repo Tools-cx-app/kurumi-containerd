@@ -26,6 +26,7 @@ use uds::UnixStreamExt;
 
 use super::{ChildGuard, Cli, SOCKET, compile, live, stat, wait_file, wait_for, write_registry};
 
+pub(super) mod live_reload;
 mod migration;
 
 const SOCKET_DIR: &str = "/var/kurumi";

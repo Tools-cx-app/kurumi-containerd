@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-v3-only
 
 use std::{
-    os::fd::{AsFd, AsRawFd, OwnedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
     time::{Duration, Instant},
 };
 
@@ -14,7 +14,7 @@ use mio::{Events, Interest, Poll, Token, unix::SourceFd};
 
 use crate::{
     Result,
-    error::{ErrorContext as _, bail},
+    error::{ErrorContext as _, bail, ensure},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +32,34 @@ pub struct ProcessHandle {
     fd: OwnedFd,
 }
 
+impl AsFd for ProcessHandle {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.fd.as_fd()
+    }
+}
+
 impl ProcessHandle {
+    /// Adopts a live pidfd after checking its kernel-reported identity.
+    /// # Errors
+    /// Rejects non-pidfds, dead owners and mismatched PID namespaces.
+    pub fn inherit(pid: i32, fd: OwnedFd) -> Result<Self> {
+        let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{}", fd.as_raw_fd()))?;
+        ensure!(
+            pid > 1
+                && info.lines().any(|line| {
+                    line.strip_prefix("Pid:")
+                        .and_then(|value| value.trim().parse().ok())
+                        == Some(pid)
+                }),
+            "invalid inherited owner pidfd"
+        );
+        pidfd_send_signal(fd.as_fd(), SignalNumber::NONE)?;
+        Ok(Self {
+            pid: ProcessId(pid),
+            fd,
+        })
+    }
+
     /// Opens a stable pidfd handle.
     ///
     /// # Errors

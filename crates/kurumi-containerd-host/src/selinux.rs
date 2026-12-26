@@ -3,6 +3,8 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+#[cfg(target_os = "android")]
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -20,6 +22,20 @@ pub struct SelinuxState(Arc<MemoryFile>);
 
 impl SelinuxState {
     const NAME: &str = "kurumi-selinux";
+
+    #[cfg(target_os = "android")]
+    #[must_use]
+    pub fn descriptor(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+
+    /// Restores the existing ownership count without acquiring another lease.
+    /// # Errors
+    /// Returns an error for invalid shared files.
+    #[cfg(target_os = "android")]
+    pub fn inherit(fd: OwnedFd) -> Result<Self> {
+        Ok(Self(Arc::new(MemoryFile::inherit(fd, Self::NAME)?)))
+    }
 
     /// Creates anonymous `SELinux` ownership state.
     /// # Errors

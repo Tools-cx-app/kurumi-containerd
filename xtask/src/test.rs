@@ -44,6 +44,11 @@ const SOCKET: &str = "/var/kurumi/socket.sock";
 pub enum Suite {
     /// Check daemon startup, transport, logs, reload and migration (root).
     Daemon { binary: PathBuf },
+    /// Upgrade between two different, protocol-compatible builds (root).
+    DaemonLiveReload {
+        original: PathBuf,
+        replacement: PathBuf,
+    },
     /// Verify CLI configuration lookup and container selection.
     #[command(alias = "config_pointer")]
     ConfigPointer { binary: PathBuf },
@@ -96,6 +101,10 @@ impl Suite {
                 shared_pid_ipc_bench::run(&resolve(&binary)?, iterations.get())
             }
             Self::Daemon { binary } => daemon::run(&resolve(&binary)?),
+            Self::DaemonLiveReload {
+                original,
+                replacement,
+            } => daemon::live_reload::run(&resolve(&original)?, &resolve(&replacement)?),
             Self::Binfmt(args) => daemon::isolated(|| binfmt::run(args)),
             Self::P1Runtime { binary } => daemon::isolated(|| p1_runtime::run(&resolve(&binary)?)),
             Self::CgroupMembership { host_test_binary } => {

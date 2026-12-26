@@ -3,6 +3,7 @@
 
 use std::fs::File;
 use std::io::{Read, Seek, Write};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::Arc;
 
 use crate::host::memory::MemoryFile;
@@ -22,6 +23,22 @@ struct Files {
 }
 
 impl StateStore {
+    pub(crate) fn descriptors(&self) -> [BorrowedFd<'_>; 3] {
+        [
+            self.0.records.as_fd(),
+            self.0.lifecycle.as_fd(),
+            self.0.stop.as_fd(),
+        ]
+    }
+
+    pub(crate) fn inherit([records, lifecycle, stop]: [OwnedFd; 3]) -> Result<Self> {
+        Ok(Self(Arc::new(Files {
+            records: MemoryFile::inherit(records, "kurumi-state")?,
+            lifecycle: MemoryFile::inherit(lifecycle, "kurumi-lifecycle")?,
+            stop: MemoryFile::inherit(stop, "kurumi-stop")?,
+        })))
+    }
+
     pub(crate) fn new() -> Result<Self> {
         Ok(Self(Arc::new(Files {
             records: MemoryFile::new("kurumi-state")?,

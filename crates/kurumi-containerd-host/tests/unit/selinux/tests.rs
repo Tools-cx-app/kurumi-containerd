@@ -15,6 +15,9 @@ fn only_last_owner_restores_original_enforcement_without_state_files() {
         };
         let state = SelinuxState::new().unwrap();
         let first = SelinuxGuard::apply_at(&config, &state, &enforce).unwrap();
+        #[cfg(target_os = "android")]
+        let state =
+            SelinuxState::inherit(state.descriptor().try_clone_to_owned().unwrap()).unwrap();
         let second = SelinuxGuard::apply_at(&config, &state, &enforce).unwrap();
         assert_eq!(fs::read_to_string(&enforce).unwrap(), "0");
         drop(first);
