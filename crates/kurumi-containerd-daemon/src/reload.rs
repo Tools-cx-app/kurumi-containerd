@@ -29,6 +29,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uds::UnixStreamExt;
 
+#[cfg(target_os = "android")]
+use super::check_binder;
 use super::{
     Role, SHUTDOWN, STOPPING, Server, Service, Worker, Workers, event_loop, initialize,
     remove_endpoint,
@@ -205,13 +207,7 @@ impl Server<'_> {
         target: &str,
     ) -> Result<Transfer<'a>> {
         #[cfg(target_os = "android")]
-        ensure!(
-            self.workers
-                .0
-                .iter()
-                .any(|worker| worker.role == Role::Binder),
-            "Binder frontend exited"
-        );
+        check_binder(&self.workers.0)?;
         let mut keep = Vec::new();
         let mut slot = |fd: BorrowedFd<'a>| {
             keep.push(fd);

@@ -264,8 +264,30 @@ struct Server<'a> {
     installation: PathBuf,
 }
 
+#[cfg(target_os = "android")]
+fn check_binder(workers: &[Worker]) -> Result<()> {
+    let binder = workers
+        .iter()
+        .find(|worker| worker.role == Role::Binder)
+        .context("Binder frontend exited")?;
+    // The peer can close before waitpid reports exit. Poll only for errors and
+    // hangup, leaving queued Binder requests for the dispatch loop.
+    let [events] = poll([(binder.control.as_fd(), PollEvents::empty())], 0)
+        .context("failed to poll Binder forwarding channel")?;
+    ensure!(events.is_empty(), "Binder forwarding channel disconnected");
+    Ok(())
+}
+
 fn acknowledge(server: &mut Server<'_>, stream: &UnixStream, response: &Response) {
     server.workers.reap();
+    #[cfg(target_os = "android")]
+    if let Err(error) = check_binder(&server.workers.0) {
+        reply(
+            stream,
+            &Response::Error(format!("daemon takeover failed: {error:#}")),
+        );
+        return;
+    }
     if STOPPING.load(Ordering::Relaxed) {
         reply(
             stream,

@@ -16,6 +16,27 @@ fn slots_reject_missing_duplicate_and_wrong_socket_types() {
     assert!(slots.datagram(8).is_err());
 }
 
+#[cfg(target_os = "android")]
+#[test]
+fn binder_takeover_rejects_reaped_or_disconnected_frontends_without_draining_requests() {
+    use std::io::{Read as _, Write as _};
+
+    assert!(check_binder(&[]).is_err());
+    let (control, mut frontend) = UnixStream::pair().unwrap();
+    let mut workers = [Worker {
+        role: Role::Binder,
+        pid: current_pid(),
+        control,
+    }];
+    frontend.write_all(b"P").unwrap();
+    check_binder(&workers).unwrap();
+    drop(frontend);
+    assert!(check_binder(&workers).is_err());
+    let mut marker = [0];
+    workers[0].control.read_exact(&mut marker).unwrap();
+    assert_eq!(marker, *b"P");
+}
+
 #[test]
 fn all_protocol_dimensions_are_pinned_across_generations() {
     let protocol = serde_json::to_value(Protocol::current()).unwrap();
