@@ -187,7 +187,6 @@ impl Runtime {
         // cancelling a request cannot kill the monitor during resource cleanup.
         setsid().context("failed to detach monitor session")?;
         configure_monitor_signals()?;
-        let console = open_monitor_console(foreground)?;
         #[cfg(target_os = "android")]
         let _selinux =
             android::SelinuxGuard::apply_in_memory(&self.config.container.android, &self.selinux)?;
@@ -211,6 +210,10 @@ impl Runtime {
             None,
         )
         .context("failed to make monitor mount tree private")?;
+        // Each generation inherits this instance as /.old_root/dev/pts until
+        // it binds the console slave and detaches the old root.
+        terminal::mount_private_devpts()?;
+        let console = open_monitor_console(foreground)?;
         let rootfs = self.rootfs.prepare()?;
         self.init.prepare(rootfs.as_ref())?;
         let _binfmt = self

@@ -120,7 +120,8 @@ Read-only mode blocks all service commands, terminal sessions and configuration 
 The terminal's `open` event carries the session UUID. `output` carries byte arrays and `exit`
 carries the exit code or `null` on closure. Use authenticated Fetch for both the stream and
 ordered input requests of up to 8192 bytes each. The server allows four sessions. Closing the
-stream or 30 minutes without input or resize releases the PTY.
+stream or 30 minutes without input or resize releases the PTY. Each web session uses a private
+devpts instance for its connection to the daemon. The login shell uses the container's `/dev/pts`.
 
 ## Host capabilities
 

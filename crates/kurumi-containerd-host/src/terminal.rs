@@ -2,16 +2,22 @@
 // SPDX-License-Identifier: GPL-v3-only
 
 use std::{
+    fs,
     io::Write,
-    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
+    os::{
+        fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
+        unix::fs::MetadataExt,
+    },
+    path::Path,
     sync::atomic::{AtomicI32, Ordering},
+    thread,
 };
 
 use kurumi_containerd_abi::{
-    fs::{file_owner, set_file_mode},
+    fs::{MountFlags, file_owner, mount, set_file_mode},
     process::{
-        WaitStatus, dup_stdio, effective_gid, effective_uid, is_interrupted, is_io_error,
-        is_would_block, read, setsid, waitpid, write,
+        NamespaceFlags, WaitStatus, dup_stdio, effective_gid, effective_uid, is_interrupted,
+        is_io_error, is_would_block, read, setsid, unshare, waitpid, write,
     },
     signal::{Signal, SignalActionFlags, SignalHandler, SignalNumber, set_signal_handler},
     terminal::{
@@ -27,6 +33,58 @@ use crate::{Result, error::ErrorContext as _};
 
 static FORWARDED_SIGNAL: AtomicI32 = AtomicI32::new(0);
 const PTY_MODE: u32 = 0o620;
+
+/// Mounts a fresh console devpts in the caller's private mount tree.
+/// The caller must disable mount propagation before calling this function.
+///
+/// # Errors
+/// Returns errors if either PTY endpoint cannot be routed to the new instance.
+pub fn mount_private_devpts() -> Result<()> {
+    mount(
+        Some(Path::new("devpts")),
+        Path::new("/dev/pts"),
+        Some("devpts"),
+        MountFlags::NOSUID | MountFlags::NOEXEC,
+        Some("newinstance,ptmxmode=0666,mode=0620"),
+    )
+    .context("failed to mount private console devpts")?;
+    // A symlink to pts/ptmx already follows the new mount. An inherited bind
+    // mount can still point at another instance with the same PTY numbers.
+    let source = Path::new("/dev/pts/ptmx");
+    let target = Path::new("/dev/ptmx");
+    let private = fs::metadata(source).context("private devpts has no ptmx")?;
+    let current = fs::metadata(target).context("failed to inspect /dev/ptmx")?;
+    if (current.dev(), current.ino()) != (private.dev(), private.ino()) {
+        mount(Some(source), target, None, MountFlags::BIND, None)
+            .context("failed to bind private console ptmx")?;
+    }
+    Ok(())
+}
+
+/// Opens a PTY whose endpoints outlive the temporary mount namespace.
+///
+/// # Errors
+/// Returns thread creation, mount namespace or PTY allocation errors.
+pub fn open_isolated_pty(size: Option<WindowSize>) -> Result<PtyPair> {
+    // Never change the mount namespace of a reusable worker thread. Only the
+    // two open descriptors cross back to the caller.
+    thread::Builder::new()
+        .spawn(move || {
+            unshare(NamespaceFlags::MOUNT).context("failed to isolate PTY mounts")?;
+            mount(
+                None,
+                Path::new("/"),
+                None,
+                MountFlags::REC | MountFlags::PRIVATE,
+                None,
+            )
+            .context("failed to make PTY mount tree private")?;
+            mount_private_devpts()?;
+            open_pty(size.as_ref(), None).context("failed to allocate private PTY")
+        })?
+        .join()
+        .map_err(|_| std::io::Error::other("PTY allocation thread panicked"))?
+}
 
 pub struct Console {
     pub master: OwnedFd,

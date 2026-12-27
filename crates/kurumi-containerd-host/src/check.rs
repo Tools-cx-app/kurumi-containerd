@@ -71,8 +71,8 @@ impl HostCheck for HostCapabilities {
             ),
             capability(
                 "Unix98 PTY",
-                crate::terminal::Console::open().is_ok(),
-                "CONFIG_UNIX98_PTYS for the host console",
+                crate::terminal::open_isolated_pty(None).is_ok(),
+                "CONFIG_UNIX98_PTYS and private devpts mounts for consoles and web terminals",
             ),
             capability(
                 "memfd with flock",

@@ -10,6 +10,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
+use kurumi_containerd_abi::fs::{MountFlags, mount};
 use kurumi_containerd_abi::signal::Signal;
 use kurumi_containerd_abi::terminal::open_pty;
 use serde_json::{Value, json};
@@ -127,6 +128,39 @@ fn switch(cli: &Cli, pid: i32, count: u64) -> Result<()> {
     Ok(())
 }
 
+/// The CLI login occupies the only host PTY while the web terminal opens.
+/// Any extra host allocation would fail or prevent the login from starting.
+fn limit_host_ptys() -> Result<()> {
+    mount(
+        Some(Path::new("devpts")),
+        Path::new("/dev/pts"),
+        Some("devpts"),
+        MountFlags::NOSUID | MountFlags::NOEXEC,
+        Some("newinstance,ptmxmode=0666,max=1"),
+    )?;
+    let ptmx = Path::new("/dev/pts/ptmx");
+    let host = Path::new("/dev/ptmx");
+    if fs::metadata(host)?.dev() != fs::metadata(ptmx)?.dev() {
+        mount(Some(ptmx), host, None, MountFlags::BIND, None)?;
+    }
+    Ok(())
+}
+
+fn console_instance(init: i32) -> Result<u64> {
+    let console = fs::metadata(format!("/proc/{init}/root/dev/console"))?;
+    let stdin = fs::metadata(format!("/proc/{init}/fd/0"))?;
+    let guest = fs::metadata(format!("/proc/{init}/root/dev/pts"))?;
+    ensure!(
+        (console.dev(), console.ino()) == (stdin.dev(), stdin.ino()),
+        "init stdin and /dev/console refer to different terminals"
+    );
+    ensure!(
+        console.dev() != fs::metadata("/dev/pts")?.dev() && console.dev() != guest.dev(),
+        "console shares the host or guest devpts instance"
+    );
+    Ok(console.dev())
+}
+
 fn sessions(daemon: &Daemon, original: &Path, replacement: &Path, pid: i32) -> Result<()> {
     let cli = &daemon.cli;
     let idle = other(daemon, "idle")?;
@@ -151,6 +185,11 @@ fn sessions(daemon: &Daemon, original: &Path, replacement: &Path, pid: i32) -> R
     fs::write(daemon.root.join("emit"), [])?;
     daemon.start()?;
     let init = identity(cli)?;
+    let console = console_instance(init.0)?;
+    ensure!(
+        console != console_instance(fg_id.0)?,
+        "monitors share devpts"
+    );
     let mut command = ChildGuard::spawn(&mut cli.command(&["run", "/init", "wait"]))?;
     wait_file(&daemon.root.join("command-ready"), 10)?;
     let pty = open_pty(None, None)?;
@@ -211,6 +250,10 @@ fn sessions(daemon: &Daemon, original: &Path, replacement: &Path, pid: i32) -> R
     wait_file(&daemon.root.join("ready"), 15)?;
     let next = identity(cli)?;
     ensure!(next.0 != init.0 && next.2 == init.2 && next.4 == init.4 + 1);
+    ensure!(
+        console_instance(next.0)? == console,
+        "reboot replaced console devpts"
+    );
     cli.output(&["run", "/init", "exit"])?.expect(23)?;
     cli.run(&["restart"])?;
     let restarted = cli.pid()?;
@@ -225,6 +268,7 @@ fn sessions(daemon: &Daemon, original: &Path, replacement: &Path, pid: i32) -> R
 pub(crate) fn run(original: &Path, replacement: &Path) -> Result<()> {
     let temp = super::super::temporary("kurumi-live-")?;
     isolated(|| {
+        limit_host_ptys()?;
         let bin = Path::new(SOCKET_DIR).join("bin");
         fs::create_dir(&bin)?;
         let path = bin.join("kurumi-containerd");

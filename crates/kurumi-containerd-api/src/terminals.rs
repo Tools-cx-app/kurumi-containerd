@@ -17,9 +17,10 @@ use axum::{
 };
 use kurumi_containerd_abi::{
     process::is_io_error,
-    terminal::{WindowSize, open_pty, set_nonblocking, set_terminal_size},
+    terminal::{WindowSize, set_nonblocking, set_terminal_size},
 };
 use kurumi_containerd_daemon::Operation;
+use kurumi_containerd_host::terminal::open_isolated_pty;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::{
@@ -96,7 +97,7 @@ pub async fn open(
     let session = Session(app.clone(), id);
     let (master, command) = app
         .blocking(move |client| {
-            let pty = open_pty(Some(&window), None).map_err(internal)?;
+            let pty = open_isolated_pty(Some(window)).map_err(internal)?;
             set_nonblocking(pty.master.as_fd()).map_err(internal)?;
             let login = Operation::Enter {
                 user: "root".into(),
