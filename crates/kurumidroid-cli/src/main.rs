@@ -34,14 +34,17 @@ enum Commands {
     #[cfg(target_os = "android")]
     #[command(name = "__binder", hide = true)]
     Binder,
-    /// Replace the daemon. By default stop managed containers and start it if absent.
+    /// Try a live upgrade. A cold fallback stops managed containers. Start the daemon if absent.
     DaemonReload {
-        /// Upgrade an existing daemon in place without stopping managed containers.
+        /// Require a live upgrade. Never fall back to stopping managed containers.
         #[arg(long)]
         live: bool,
-        /// Check live upgrade compatibility without switching images.
-        #[arg(long, requires = "live")]
+        /// Only check live upgrade compatibility. Never start or restart the daemon.
+        #[arg(long)]
         check: bool,
+        /// Stop managed containers and restart the daemon without trying a live upgrade.
+        #[arg(long, conflicts_with_all = ["live", "check"])]
+        cold: bool,
     },
     /// Validate or resume an inherited daemon image.
     #[command(name = "__handoff", hide = true)]
@@ -252,9 +255,16 @@ fn run(cli: Cli) -> Result<()> {
         }
         return migration::export(&client, &container_id, &output);
     }
-    if let Commands::DaemonReload { live, check } = cli.command {
-        if live {
-            let (status, target) = client.live_reload(check)?;
+    if let Commands::DaemonReload { live, check, cold } = cli.command {
+        let upgrade = if check || live {
+            Some(client.live_reload(check)?)
+        } else if cold {
+            client.reload_daemon()?;
+            None
+        } else {
+            client.reload_or_restart()?
+        };
+        if let Some((status, target)) = upgrade {
             let action = if check {
                 "Live reload compatible"
             } else {
@@ -268,7 +278,6 @@ fn run(cli: Cli) -> Result<()> {
                 )
             })?;
         } else {
-            client.reload_daemon()?;
             output::write(|out| writeln!(out, "Daemon ready"))?;
         }
         return Ok(());

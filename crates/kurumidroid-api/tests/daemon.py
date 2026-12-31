@@ -85,7 +85,7 @@ def exercise(binary, home):
         }))
         assert check(port, "/logs/app/boot", token) == check(port, "/containers/app/logs", token)
         env["KURUMIDROID_API_READ_ONLY"] = "true"
-        subprocess.run([binary, "daemon-reload"], env=env, check=True, timeout=45)
+        subprocess.run([binary, "daemon-reload", "--cold"], env=env, check=True, timeout=45)
         previous, pid = pid, daemon_pid()
         assert previous != pid
         check(port, "/health", token, expected=401)

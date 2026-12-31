@@ -38,7 +38,8 @@ api -N "$base/containers/debian/stats/stream"
 ```
 
 `listen.port` 和 `listen.token` 写入配置文件顶层；环境变量在 daemon 启动时生效并覆盖
-对应的配置值。`daemon-reload` 会停止现有容器并重启 daemon，不要用它做无中断刷新。
+对应的配置值。`daemon-reload` 默认先尝试热升级，成功后 API 仍使用原设置。
+要应用新的 API 设置，请使用 `daemon-reload --cold`。冷重启会停止所有受管容器。
 
 | 变量 | 默认值及约束 |
 | --- | --- |

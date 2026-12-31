@@ -196,7 +196,7 @@ fn import_mapping_requires_a_key_and_absolute_host_path() {
 }
 
 #[test]
-fn reload_is_cold_by_default_and_check_requires_live() {
+fn reload_accepts_standalone_checks_and_rejects_conflicting_modes() {
     let parse = |args: &[&str]| {
         Cli::try_parse_from(
             ["kurumidroid", "daemon-reload"]
@@ -204,26 +204,19 @@ fn reload_is_cold_by_default_and_check_requires_live() {
                 .chain(args.iter().copied()),
         )
     };
-    assert!(matches!(
-        parse(&[]).unwrap().command,
-        Commands::DaemonReload {
-            live: false,
-            check: false
-        }
-    ));
-    assert!(matches!(
-        parse(&["--live"]).unwrap().command,
-        Commands::DaemonReload {
-            live: true,
-            check: false
-        }
-    ));
-    assert!(matches!(
-        parse(&["--live", "--check"]).unwrap().command,
-        Commands::DaemonReload {
-            live: true,
-            check: true
-        }
-    ));
-    assert!(parse(&["--check"]).is_err());
+    for (args, expected) in [
+        (&[][..], (false, false, false)),
+        (&["--live"][..], (true, false, false)),
+        (&["--check"][..], (false, true, false)),
+        (&["--live", "--check"][..], (true, true, false)),
+        (&["--cold"][..], (false, false, true)),
+    ] {
+        let Commands::DaemonReload { live, check, cold } = parse(args).unwrap().command else {
+            panic!("expected daemon-reload");
+        };
+        assert_eq!((live, check, cold), expected, "{args:?}");
+    }
+    for flag in ["--live", "--check"] {
+        assert!(parse(&["--cold", flag]).is_err());
+    }
 }

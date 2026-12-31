@@ -47,7 +47,8 @@ api -N "$base/containers/debian/stats/stream"
 
 Set `listen.port` and `listen.token` at the top level of the configuration file when preferred.
 Environment variables take effect before daemon startup and override the corresponding values.
-`daemon-reload` stops all tracked containers and replaces the daemon; it is not a live configuration refresh.
+`daemon-reload` tries a live upgrade first, which keeps the current API settings.
+Use `daemon-reload --cold` to apply new API settings. This stops all managed containers.
 
 | Variable | Default and constraints |
 | --- | --- |

@@ -43,7 +43,7 @@ info
 pid
 show
 scan
-daemon-reload [--live [--check]]
+daemon-reload [--cold | [--live] [--check]]
 check
 tui
 ```
@@ -70,7 +70,8 @@ start/restart confirms startup with the init PID. The TUI captures results and
 diagnostics for noninteractive actions.
 
 The daemon starts the [HTTP API](api.md) on `127.0.0.1:8080` by default, using its
-startup `HOME`. Logs live in the API process's memory and expire on daemon restart.
+startup `HOME`. Logs stay in API memory across a [live reload](#live-reload).
+A cold restart clears them.
 All endpoints require a Bearer token.
 
 | GET path | Contents |
@@ -83,9 +84,7 @@ Append `/stream` to any path to follow new records. Foreground consoles and `run
 `enter` sessions send output to their caller. Long or partially written console lines
 can span records.
 
-When upgrading a running daemon, `sudo kurumidroid daemon-reload` loads
-the new binary and stops its containers. Start them again in the background to
-capture their consoles. For a compatible daemon-only upgrade, see [live reload](#live-reload).
+After a cold restart, start containers in the background again to capture their consoles.
 
 ## Terminal manager
 
@@ -418,9 +417,17 @@ against process identities. Runtime state and recovery metadata remain in memory
 The CLI automatically starts the daemon when absent. Linux uses
 `/var/kurumidroid/socket.sock` and Android uses the `kurumidroid` Binder service.
 Read request logs at `/api/v1/logs/daemon`.
-The daemon detaches from the terminal and is adopted by PID 1. Run
-`sudo kurumidroid daemon-reload` to restart it with an empty registry, or
-start it if absent. The old daemon requests an orderly shutdown of all containers
+The daemon detaches from the terminal and is adopted by PID 1.
+
+`sudo kurumidroid daemon-reload` first tries a [live reload](#live-reload) to keep
+containers and sessions running. If the daemon is absent, the command starts it.
+If the daemon lacks handoff support or rejects the upgrade, the command reports
+why and falls back to a cold restart. **A cold restart stops all managed containers.**
+Use `--live` to forbid that fallback. If the takeover outcome is unknown, the
+command reports an error and skips the restart.
+
+Use `sudo kurumidroid daemon-reload --cold` to force a restart with an empty registry.
+The old daemon requests an orderly shutdown of all containers
 in parallel. Each monitor force-stops its init after `runtime.stop_timeout_seconds`.
 The old daemon waits up to 25 seconds for monitor cleanup before exiting, which
 triggers forced termination of any remaining containers. The command waits until
@@ -432,12 +439,13 @@ Atomically replace the executable at the daemon's original installation path
 (install a new file and rename it over the old one). Run the installed new CLI:
 
 ```bash
-sudo kurumidroid daemon-reload --live --check
+sudo kurumidroid daemon-reload --check
 sudo kurumidroid daemon-reload --live
 ```
 
-Both commands require an existing handoff-capable daemon. There is no autostart
-or fallback to a cold restart. An older daemon needs one planned cold restart.
+`--check` and `--live --check` only check compatibility. `--live` requires a live
+upgrade. Both modes require a running daemon that supports handoff. Neither starts
+a missing daemon or falls back to a cold restart.
 Use a root-owned executable and installation directories not writable by group
 or others. Loader overrides, symlinks, mismatched builds or features (including
 `servicectl`), incompatible protocols, and unavailable kernel support fail preflight.

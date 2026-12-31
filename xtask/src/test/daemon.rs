@@ -128,7 +128,7 @@ impl Daemon {
         })
     }
 
-    /// Use a fresh token after each reload. HTTP/1.0 closes after the JSON response.
+    /// Use a fresh token after each cold restart. HTTP/1.0 closes after the JSON response.
     fn logs(&self, source: &str) -> Result<String> {
         let token = fs::read_to_string(API_TOKEN_PATH)?;
         let timeout = Duration::from_secs(5);
@@ -305,7 +305,7 @@ impl Daemon {
                 .stderr(Stdio::null()),
         )?;
         wait_for("blocked backup request", 15, || Ok(requests()? > before))?;
-        self.cli.run(&["daemon-reload"])?;
+        self.cli.run(&["daemon-reload", "--cold"])?;
         let next = detached()?;
         ensure!(!backup.wait(10)?.success() && !path.try_exists()?);
         ensure!(
@@ -364,7 +364,7 @@ impl Daemon {
             ensure!(log.lines().filter(|line| *line == STDERR_MARKER).count() == 1);
         }
         let old = detached()?;
-        self.cli.run(&["daemon-reload"])?;
+        self.cli.run(&["daemon-reload", "--cold"])?;
         ensure!(detached()? != old && !live(old)?);
         ensure!(stopped.exists(), "reload skipped graceful init shutdown");
         ensure!(!live(other_pid)?, "reload left unresponsive init running");
@@ -381,7 +381,7 @@ impl Daemon {
             timeout: 45,
             ..self.cli.clone()
         };
-        let reload = blocked.output(&["daemon-reload"])?;
+        let reload = blocked.output(&["daemon-reload", "--cold"])?;
         reload.expect(0)?;
         detached()?;
         ensure!(
@@ -393,7 +393,7 @@ impl Daemon {
         self.start()?;
         self.cli.run(&["stop"])?;
         no_log_files()?;
-        self.cli.run(&["daemon-reload"])?;
+        self.cli.run(&["daemon-reload", "--cold"])?;
         detached()?;
         println!(
             "PASS: in-memory logs, foreground separation and continued PTY draining on API loss"

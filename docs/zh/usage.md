@@ -40,7 +40,7 @@ info
 pid
 show
 scan
-daemon-reload [--live [--check]]
+daemon-reload [--cold | [--live] [--check]]
 check
 tui
 ```
@@ -65,7 +65,7 @@ debug 构建将诊断日志写入 stdout，release 构建写入 stderr。默认�
 TUI 会捕获非交互操作的结果和诊断输出。
 
 daemon 自动启动 [HTTP API](api.md)，默认监听 `127.0.0.1:8080`，使用启动时的 `HOME`。
-日志只保存在 API 进程内存中，daemon 重启后清空。每个接口都需要 Bearer 令牌。
+日志只保存在 API 进程内存中，[热升级](#live-reload)时保留，冷重启后清空。每个接口都需要 Bearer 令牌。
 
 | GET 路径 | 内容 |
 | --- | --- |
@@ -76,8 +76,7 @@ daemon 自动启动 [HTTP API](api.md)，默认监听 `127.0.0.1:8080`，使用�
 在路径后加 `/stream` 可实时跟踪日志。前台控制台以及 `run`、`enter` 会话的输出发送给调用方。
 长行或分次写出的行可能拆成多条记录。
 
-升级正在运行的 daemon 时，`sudo kurumidroid daemon-reload` 会加载新二进制并停止它管理的容器。
-重新在后台启动容器后，即可查看控制台日志。仅升级兼容的主进程时，可使用[热升级](#live-reload)。
+冷重启后，重新在后台启动容器即可继续收集控制台日志。
 
 <a id="terminal-manager"></a>
 ## 终端管理界面
@@ -335,10 +334,16 @@ sudo -H kurumidroid scan
 运行状态与恢复元数据均保存在内存。CLI 在 daemon 不存在时自动拉起它。
 Linux 使用 `/var/kurumidroid/socket.sock`，Android 使用 `kurumidroid` Binder 服务。
 通过 `/api/v1/logs/daemon` 查看请求日志。daemon 脱离终端并由 PID 1 收养。
-执行 `sudo kurumidroid daemon-reload` 会重启 daemon。旧 daemon 并行请求所有容器正常关机，
+
+`sudo kurumidroid daemon-reload` 默认先尝试[热升级](#live-reload)，保留运行中的容器和会话。
+如果 daemon 尚未运行，命令直接启动它。如果旧版不支持交接，或当前实例明确拒绝升级，
+命令会显示原因并回退到冷重启。**冷重启会停止所有受管容器。** 不允许中断时请使用 `--live`。
+如果无法确认接管结果，命令会报错退出，不会自动冷重启。
+
+使用 `sudo kurumidroid daemon-reload --cold` 可直接冷重启。旧 daemon 并行请求所有容器正常关机，
 各容器的 monitor 在 `runtime.stop_timeout_seconds` 到期后强制终止仍在运行的 init。
 旧 daemon 最多等待 25 秒让 monitor 完成清理，随后退出。此时仍在运行的容器会被强制终止。
-新 daemon 使用空注册表。若 daemon 尚未运行，此命令会直接启动它。命令在新 daemon 响应后返回。
+新 daemon 使用空注册表。命令在新 daemon 响应后返回。
 配置 JSON 和 rootfs 内容继续保存在磁盘。
 
 <a id="live-reload"></a>
@@ -347,12 +352,13 @@ Linux 使用 `/var/kurumidroid/socket.sock`，Android 使用 `kurumidroid` Binde
 在 daemon 冷启动时的原安装位置用 rename 原子替换可执行文件，再通过新安装的 CLI 执行：
 
 ```bash
-sudo kurumidroid daemon-reload --live --check
+sudo kurumidroid daemon-reload --check
 sudo kurumidroid daemon-reload --live
 ```
 
-两条命令都要求正在运行的 daemon 已支持交接，不会自动启动或降级到冷重启。旧版需要先在维护窗口
-冷重启一次。可执行文件及安装目录应由 root 所有，禁止组和其他用户写入。加载器环境覆盖、符号链接、
+`--check` 与 `--live --check` 等效，只检查兼容性。`--live` 要求热升级成功。
+两者都需要正在运行且支持交接的 daemon，失败时不会自动启动或冷重启。
+可执行文件及安装目录应由 root 所有，禁止组和其他用户写入。加载器环境覆盖、符号链接、
 构建标识不匹配、协议或特性（包括 `servicectl`）不兼容、缺少内核支持都会导致预检失败。
 预检输出当前和目标构建的 SHA-256、PID、内核时钟节拍表示的启动时间及升级计数。
 正式切换会重新预检，并等待新版通过原连接确认接管。若结果未知，先查看返回的状态或只重复预检，

@@ -20,8 +20,9 @@ use super::{
     signal_daemon, stat, wait_file, wait_for,
 };
 
+const RELOAD: &[&str] = &["daemon-reload"];
 const LIVE: &[&str] = &["daemon-reload", "--live"];
-const CHECK: &[&str] = &["daemon-reload", "--live", "--check"];
+const CHECK: &[&str] = &["daemon-reload", "--check"];
 
 fn install(source: &Path, path: &Path, mode: u32) -> Result<()> {
     let temp = path.with_extension("new");
@@ -108,7 +109,7 @@ fn expect_permission_error(cli: &Cli, args: &[&str], subject: &str, path: &Path)
     Ok(())
 }
 
-fn switch(cli: &Cli, pid: i32, count: u64) -> Result<()> {
+fn switch(cli: &Cli, pid: i32, count: u64, args: &[&str]) -> Result<()> {
     let start = stat(pid)?.context("daemon disappeared")?.starttime;
     let check = cli.run(CHECK)?;
     let target = field(&check, "target=")?;
@@ -117,7 +118,7 @@ fn switch(cli: &Cli, pid: i32, count: u64) -> Result<()> {
         field(&check, "build=")? != target,
         "two different builds required"
     );
-    let result = cli.run(LIVE)?;
+    let result = cli.run(args)?;
     ensure!(
         field(&result, "upgrades=")? == count.to_string() && field(&result, "build=")? == target
     );
@@ -213,11 +214,11 @@ fn sessions(daemon: &Daemon, original: &Path, replacement: &Path, pid: i32) -> R
     expect_permission_error(cli, LIVE, "replacement executable", &cli.binary)?;
     ensure!(identity(cli)? == init && daemon_pid()? == pid);
     fs::set_permissions(&cli.binary, Permissions::from_mode(0o755))?;
-    switch(cli, pid, 1)?;
+    switch(cli, pid, 1, RELOAD)?;
     let fds = || fs::read_dir(format!("/proc/{pid}/fd")).map(Iterator::count);
     let before = fds()?;
     install(original, &cli.binary, 0o755)?;
-    switch(cli, pid, 2)?;
+    switch(cli, pid, 2, LIVE)?;
     ensure!(fds()? <= before, "descriptor leak after repeated upgrade");
     ensure!(identity(cli)? == init && identity(&fg)? == fg_id);
     ensure!(!archive.exists(), "backup escaped the lifecycle lock");
@@ -275,8 +276,10 @@ pub(crate) fn run(original: &Path, replacement: &Path) -> Result<()> {
         install(original, &path, 0o755)?;
         let daemon = Daemon::new(&path, temp.path())?;
         daemon.cli.output(LIVE)?.failed()?;
+        daemon.cli.output(CHECK)?.failed()?;
         ensure!(!Path::new(super::super::SOCKET).exists());
-        daemon.cli.run(&["show"])?;
+        daemon.cli.run(RELOAD)?;
+        let original_pid = daemon_pid()?;
         for (subject, target) in [
             ("running daemon executable", &path),
             ("installation directory", &bin),
@@ -285,12 +288,26 @@ pub(crate) fn run(original: &Path, replacement: &Path) -> Result<()> {
             expect_permission_error(&daemon.cli, CHECK, subject, target)?;
             fs::set_permissions(target, Permissions::from_mode(0o755))?;
         }
+        ensure!(daemon_pid()? == original_pid);
+        // Invoke a trusted binary that differs from the daemon's installed image.
+        let other_build = Cli {
+            binary: replacement.to_owned(),
+            ..daemon.cli.clone()
+        };
+        other_build.output(CHECK)?.failed()?;
+        other_build.output(LIVE)?.failed()?;
+        ensure!(daemon_pid()? == original_pid);
+        let fallback = other_build.output(RELOAD)?;
+        fallback.expect(0)?;
+        ensure!(fallback.text().contains("falling back to a cold restart"));
+        ensure!(daemon_pid()? != original_pid && !live(original_pid)?);
+        daemon.cli.run(&["daemon-reload", "--cold"])?;
         sessions(&daemon, original, replacement, daemon_pid()?)?;
         fs::remove_file(daemon.root.join("ready"))?;
         let init = daemon.start()?;
         let pid = daemon_pid()?;
         install(replacement, &path, 0o755)?;
-        switch(&daemon.cli, pid, 1)?;
+        switch(&daemon.cli, pid, 1, RELOAD)?;
         signal_daemon(pid, Signal::Kill)?;
         wait_for("owner loss after upgrade", 15, || Ok(!live(init)?))?;
         fs::remove_file(super::super::SOCKET)?;

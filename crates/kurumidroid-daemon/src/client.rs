@@ -81,7 +81,25 @@ pub struct Client {
     owner: Option<i32>,
 }
 
+enum LiveReply {
+    Confirmed(DaemonStatus, String),
+    Rejected(String),
+}
+
 impl transport::Connection {
+    fn control(self, operation: Operation) -> Result<Response> {
+        let stream = self.submit(&WireRequestRef {
+            request: Some(&Request {
+                config: None,
+                operation,
+            }),
+            attach_stdio: false,
+            client_log: &ClientLog::take(),
+        })?;
+        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+        read_frame(stream)
+    }
+
     fn submit(self, wire: &WireRequestRef<'_>) -> Result<UnixStream> {
         self.submit_with(
             wire,
@@ -170,17 +188,30 @@ impl Client {
         }
     }
 
+    fn control_connection(&self) -> Result<Option<transport::Connection>> {
+        ensure!(
+            self.owner.is_none(),
+            "a managed frontend cannot control its daemon"
+        );
+        self.existing()
+    }
+
+    fn running_daemon(&self) -> Result<transport::Connection> {
+        self.control_connection()?
+            .context("live reload requires a running daemon")
+    }
+
     /// Restarts the daemon with this client's executable, or starts it if absent.
     /// Running containers terminate when their owning daemon exits.
     ///
     /// # Errors
     /// Returns errors from peer verification, shutdown, or replacement startup.
     pub fn reload_daemon(&self) -> Result<()> {
-        ensure!(
-            self.owner.is_none(),
-            "a managed frontend cannot reload its daemon"
-        );
-        if let Some(connection) = self.existing()? {
+        self.restart(self.control_connection()?)
+    }
+
+    fn restart(&self, connection: Option<transport::Connection>) -> Result<()> {
+        if let Some(connection) = connection {
             let daemon = ProcessHandle::open(connection.pid)?;
             // A reply on the original connection proves the peer was still alive
             // after pidfd_open, so a recycled PID cannot receive the signal.
@@ -194,34 +225,52 @@ impl Client {
         probe(self.connect()?)
     }
 
-    fn control(&self, operation: Operation) -> Result<(i32, Response)> {
-        ensure!(
-            self.owner.is_none(),
-            "a managed frontend cannot control its daemon"
-        );
-        let connection = self
-            .existing()?
-            .context("live reload requires a running daemon")?;
+    /// Tries live replacement first. Returns `None` after a cold restart or initial startup.
+    /// # Errors
+    /// Returns transport, identity or restart errors. An unconfirmed takeover
+    /// never triggers a restart.
+    pub fn reload_or_restart(&self) -> Result<Option<(DaemonStatus, String)>> {
+        let Some(connection) = self.control_connection()? else {
+            probe(self.connect()?)?;
+            return Ok(None);
+        };
         let pid = connection.pid;
-        let stream = connection.submit(&WireRequestRef {
-            request: Some(&Request {
-                config: None,
-                operation,
-            }),
-            attach_stdio: false,
-            client_log: &ClientLog::take(),
-        })?;
-        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
-        Ok((pid, read_frame(stream)?))
+        let reason = match connection.control(Operation::DaemonStatus)? {
+            Response::DaemonStatus(before) if before.pid == pid => {
+                match self.request_live_reload(&before, false)? {
+                    LiveReply::Confirmed(status, target) => return Ok(Some((status, target))),
+                    LiveReply::Rejected(reason) => {
+                        // A concurrent upgrade may have invalidated our expected status.
+                        ensure!(
+                            self.daemon_status()? == before,
+                            "daemon changed during reload"
+                        );
+                        reason
+                    }
+                }
+            }
+            Response::Error(reason) => reason,
+            _ => bail!("unexpected daemon status or peer identity"),
+        };
+        let connection = self.running_daemon()?;
+        ensure!(connection.pid == pid, "daemon changed before cold restart");
+        tracing::warn!(
+            %reason,
+            "live reload unavailable, falling back to a cold restart that stops managed containers"
+        );
+        self.restart(Some(connection))?;
+        Ok(None)
     }
 
     /// Queries only the current instance. This never starts a missing daemon.
     /// # Errors
     /// Returns an error for legacy daemons, peer changes or transport failures.
     pub fn daemon_status(&self) -> Result<DaemonStatus> {
-        match self.control(Operation::DaemonStatus)? {
-            (pid, Response::DaemonStatus(status)) if status.pid == pid => Ok(status),
-            (_, Response::Error(reason)) => {
+        let connection = self.running_daemon()?;
+        let pid = connection.pid;
+        match connection.control(Operation::DaemonStatus)? {
+            Response::DaemonStatus(status) if status.pid == pid => Ok(status),
+            Response::Error(reason) => {
                 bail!("daemon status unavailable (live reload unsupported?): {reason}")
             }
             _ => bail!("unexpected daemon status or peer identity"),
@@ -232,34 +281,38 @@ impl Client {
     /// # Errors
     /// Returns an error if preflight fails or takeover cannot be confirmed.
     pub fn live_reload(&self, check: bool) -> Result<(DaemonStatus, String)> {
-        let before = self.daemon_status()?;
+        match self.request_live_reload(&self.daemon_status()?, check)? {
+            LiveReply::Confirmed(status, target) => Ok((status, target)),
+            LiveReply::Rejected(reason) => bail!("{reason}"),
+        }
+    }
+
+    fn request_live_reload(&self, before: &DaemonStatus, check: bool) -> Result<LiveReply> {
         let target = crate::server::running_build()?;
-        let result = self.control(Operation::LiveReload {
+        let connection = self.running_daemon()?;
+        ensure!(connection.pid == before.pid, "daemon changed before reload");
+        let result = connection.control(Operation::LiveReload {
             check,
             expected: before.clone(),
             target: target.clone(),
         });
         let failure = match result {
-            Ok((
-                pid,
-                Response::LiveReload {
-                    status,
-                    target: actual,
-                },
-            )) if pid == before.pid
-                && status.pid == pid
+            Ok(Response::LiveReload {
+                status,
+                target: actual,
+            }) if status.pid == before.pid
                 && status.start_time == before.start_time
                 && actual == target
                 && if check {
-                    status == before
+                    &status == before
                 } else {
                     status.build == target
                         && before.upgrades.checked_add(1) == Some(status.upgrades)
                 } =>
             {
-                return Ok((status, target));
+                return Ok(LiveReply::Confirmed(status, target));
             }
-            Ok((_, Response::Error(reason))) => bail!("{reason}"),
+            Ok(Response::Error(reason)) => return Ok(LiveReply::Rejected(reason)),
             Ok(_) => "invalid takeover acknowledgement".to_owned(),
             Err(error) => format!("{error:#}"),
         };
