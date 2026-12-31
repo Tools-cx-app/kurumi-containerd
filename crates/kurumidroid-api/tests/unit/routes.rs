@@ -24,7 +24,7 @@ fn fixture(read_only: bool) -> (tempfile::TempDir, App) {
 }
 
 async fn call(app: &App, method: Method, path: &str, body: impl Into<Body>) -> Response {
-    router(app.clone())
+    router(app.clone(), &WebUiConfig::default())
         .oneshot(
             HttpRequest::builder()
                 .method(method)
@@ -75,7 +75,10 @@ async fn bearer_required_and_read_only_blocks_mutations() {
             .header(header::AUTHORIZATION, token)
             .body(Body::empty())
             .unwrap();
-        let response = router(app.clone()).oneshot(request).await.unwrap();
+        let response = router(app.clone(), &WebUiConfig::default())
+            .oneshot(request)
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
     assert_eq!(
@@ -113,7 +116,7 @@ async fn daemon_status_advertises_write_policy() {
 #[tokio::test]
 async fn webui_is_public_but_rest_and_streams_require_authentication() {
     let (_home, app) = fixture(true);
-    let routes = router(app);
+    let routes = router(app, &WebUiConfig::default());
     let get = |uri: &str| {
         let request = HttpRequest::builder().uri(uri).body(Body::empty()).unwrap();
         routes.clone().oneshot(request)
@@ -163,6 +166,41 @@ async fn webui_is_public_but_rest_and_streams_require_authentication() {
     ] {
         assert_eq!(get(uri).await.unwrap().status(), StatusCode::UNAUTHORIZED);
     }
+}
+
+#[tokio::test]
+async fn disabling_webui_does_not_download_or_disable_authenticated_api_routes() {
+    let (home, app) = fixture(false);
+    let webui = WebUiConfig {
+        enable: false,
+        url: "https://example.com/disabled.tar.xz".into(),
+    };
+    let routes = router(app, &webui);
+    for uri in [
+        "/ui",
+        "/ui/",
+        "/ui/boot.js",
+        "/ui/pkg-web/kurumidroid_webui_bg.wasm",
+    ] {
+        let request = HttpRequest::builder().uri(uri).body(Body::empty()).unwrap();
+        let response = routes.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+    assert!(!home.path().join(".kurumidroid/webui").exists());
+    for uri in ["/api/v1/health", "/api/v1/stats/stream"] {
+        let request = HttpRequest::builder().uri(uri).body(Body::empty()).unwrap();
+        let response = routes.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    let request = HttpRequest::builder()
+        .uri("/api/v1/health")
+        .header(header::AUTHORIZATION, "Bearer test")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        routes.oneshot(request).await.unwrap().status(),
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
@@ -231,7 +269,10 @@ async fn log_routes_require_the_api_prefix() {
             .header(header::AUTHORIZATION, "Bearer test")
             .body(Body::empty())
             .unwrap();
-        let response = router(app.clone()).oneshot(request).await.unwrap();
+        let response = router(app.clone(), &WebUiConfig::default())
+            .oneshot(request)
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
     }
 }
@@ -277,7 +318,7 @@ async fn log_stream_follows_live_records_and_resumes_from_history() {
         .unwrap();
     let request = || HttpRequest::builder().uri("/api/v1/logs/boot/stream?tail=0");
     let send = |builder: axum::http::request::Builder| {
-        router(app.clone()).oneshot(builder.body(Body::empty()).unwrap())
+        router(app.clone(), &WebUiConfig::default()).oneshot(builder.body(Body::empty()).unwrap())
     };
     assert_eq!(
         send(request()).await.unwrap().status(),

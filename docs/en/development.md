@@ -88,8 +88,17 @@ cargo install cargo-tessera --version 1.1.0
 cargo xtask build
 ```
 
-Use `cargo xtask webui --release` for a standalone browser build. Tessera writes the bundle to
-`webui/target/browser/<profile>/gen/web/`. Set `KURUMIDROID_WEBUI_PREBUILT=1` to reuse the bundle
+Use `cargo xtask webui --release` for a standalone browser build. The **WebUI** workflow can also
+be run manually. Download its `kurumidroid-webui` artifact or use the release archive
+`kurumidroid-<version>-webui.tar.xz` from `dist/` or GitHub Releases. Set `listen.webui.url` to the
+direct `.tar.xz` link. When using a workflow artifact, extract the archive from the Actions ZIP first.
+For separate hosting, extract the package into a dedicated
+site directory. Serve `index.html` and its files on a trusted local origin with `/api/v1` routed
+to the daemon on that same origin, including SSE. Serve `.wasm` as `application/wasm` and `.mjs`
+as `text/javascript`. You can disable the embedded UI with `listen.webui.enable` set to `false`.
+
+Tessera writes the assets for native builds to `webui/target/browser/<profile>/gen/web/`.
+Set `KURUMIDROID_WEBUI_PREBUILT=1` to reuse the bundle
 for the selected profile. CI builds once per workflow and sets `KURUMIDROID_WEBUI_PREBUILT=prebuilt/webui`
 to use the downloaded bundle relative to the workspace root.
 

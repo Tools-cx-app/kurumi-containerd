@@ -20,7 +20,8 @@ The top level is an object with global `listen` settings and a nonempty
 ```json
 {
   "listen": {
-    "port": 8080
+    "port": 8080,
+    "webui": {"url": "", "enable": true}
   },
   "containers": [
     {
@@ -70,6 +71,18 @@ Keep the configuration file private to root when setting `listen.token`.
 | --- | --- | --- |
 | `port` | `8080` | TCP port on the loopback address; must be greater than zero |
 | `token` | Generated `/var/kurumidroid/api.token` or `/dev/kurumidroid/api.token` | The API uses the configured string verbatim as the Bearer token. Omitting it or setting it to an empty string selects the default file. |
+| `webui.url` | `""` | Direct download link for a trusted `kurumidroid-<version>-webui.tar.xz` archive. An empty or omitted URL selects the embedded WebUI. |
+| `webui.enable` | `true` | Set to `false` to disable `/ui/` and all WebUI downloads. The authenticated API and event streams stay available. |
+
+For example, set `listen.webui.url` to `https://example.org/releases/kurumidroid-1.1.1-webui.tar.xz`.
+Use HTTPS or loopback HTTP without embedded credentials or a fragment. Only use a source you trust
+with the API token. The downloaded application handles sign-in. Listener settings take effect at
+daemon startup. The browser always opens `/ui/` on the API listener.
+
+The first request downloads the archive to `$HOME/.kurumidroid/webui/`. A failed download returns
+HTTP 503. Refresh to resume a partial download, even after restarting the daemon. A server without
+range support sends the full file again. Completed archives are cached by URL. Use a new versioned
+link to update the UI. See [WebUI builds](development.md#webui-builds) for the package format.
 
 ## Runtime settings
 

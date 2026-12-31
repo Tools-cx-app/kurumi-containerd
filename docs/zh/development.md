@@ -79,8 +79,15 @@ cargo install cargo-tessera --version 1.1.0
 cargo xtask build
 ```
 
-使用 `cargo xtask webui --release` 可单独构建前端。Tessera 将产物写入
-`webui/target/browser/<profile>/gen/web/`。设置 `KURUMIDROID_WEBUI_PREBUILT=1` 可复用对应 profile 的产物。
+使用 `cargo xtask webui --release` 可单独构建前端，生成 `dist/kurumidroid-<版本>-webui.tar.xz`。
+也可手动运行 **WebUI** 工作流下载 `kurumidroid-webui` 产物，或从 GitHub Releases 获取压缩包。
+将 `.tar.xz` 文件的直链填入 `listen.webui.url`。使用 Actions 产物时先解开外层 ZIP。
+也可将资源包解压到独立的站点目录，在可信的本机地址提供 `index.html` 及静态文件，同源的 `/api/v1` 请求（含 SSE）应转发给 daemon。
+`.wasm` 和 `.mjs` 的 MIME 类型分别设为 `application/wasm` 和 `text/javascript`。
+如需关闭内嵌页面，可将 `listen.webui.enable` 设为 `false`。
+
+Tessera 将原生构建所需资源写入 `webui/target/browser/<profile>/gen/web/`。
+设置 `KURUMIDROID_WEBUI_PREBUILT=1` 可复用对应 profile 的产物。
 CI 在每次工作流中构建一次，其余任务设置 `KURUMIDROID_WEBUI_PREBUILT=prebuilt/webui`，
 从相对于工作区根目录的指定路径读取下载的产物。
 

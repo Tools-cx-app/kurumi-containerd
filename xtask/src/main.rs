@@ -23,7 +23,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Task {
-    /// Build the browser frontend with cargo-tessera.
+    /// Build the browser frontend and package a standalone site in dist/.
     Webui {
         #[arg(short, long)]
         release: bool,
@@ -51,7 +51,8 @@ fn main() -> Result<()> {
     match Cli::parse().command {
         Task::Webui { release } => {
             let assets = webui::build(&workspace().join("webui"), release)?;
-            webui::validate(&assets)
+            webui::validate(&assets)?;
+            package::webui(&assets, release)
         }
         Task::Build(args) => build::build(args.target, &args.flags),
         Task::Package(args) => package::package(&args),

@@ -51,7 +51,7 @@ sudo cargo run --release -p kurumidroid --features servicectl -- check
 
 ## Build
 
-Every binary includes the WebUI at `http://127.0.0.1:8080/ui/`. Install the
+Every binary includes the WebUI at `http://127.0.0.1:8080/ui/` by default. Install the
 [WebUI build tools](docs/en/development.md#webui-builds) before building from source.
 Local builds and CI both use `cargo xtask`.
 
@@ -179,7 +179,7 @@ Save all settings in this file, using [config.example.json](config.example.json)
 
 ```json
 {
-  "listen": {"port": 8080},
+  "listen": {"port": 8080, "webui": {"url": "", "enable": true}},
   "containers": [
     {
       "runtime": {},

@@ -64,16 +64,18 @@ pub fn build(project: &Path, release: bool) -> Result<PathBuf> {
     Ok(browser.join("gen/web"))
 }
 
+pub const BROWSER_FILES: &[&str] = &[
+    "app/manifest.webmanifest",
+    "app/favicon.ico",
+    "app/icon-180.png",
+    "app/icon-192.png",
+    "app/icon-512.png",
+    "pkg-web/kurumidroid_webui.js",
+    "pkg-web/kurumidroid_webui_bg.wasm",
+];
+
 pub fn validate(directory: &Path) -> Result<()> {
-    for file in [
-        "app/manifest.webmanifest",
-        "app/favicon.ico",
-        "app/icon-180.png",
-        "app/icon-192.png",
-        "app/icon-512.png",
-        "pkg-web/kurumidroid_webui.js",
-        "pkg-web/kurumidroid_webui_bg.wasm",
-    ] {
+    for file in BROWSER_FILES {
         let path = directory.join(file);
         ensure!(
             path.is_file() && path.metadata()?.len() > 0,

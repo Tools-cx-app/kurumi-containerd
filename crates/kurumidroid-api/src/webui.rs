@@ -1,15 +1,23 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
+mod archive;
+mod download;
+
+use std::sync::Arc;
+
 use axum::{
     Router,
     body::Body,
-    extract::Path,
+    extract::{Path, State},
     http::{StatusCode, header},
     response::{IntoResponse, Redirect, Response},
     routing::get,
 };
+use kurumidroid_config::WebUiConfig;
 use rust_embed::RustEmbed;
+
+use download::Remote;
 
 #[derive(RustEmbed)]
 #[folder = "${KURUMIDROID_WEBUI_DIR}/"]
@@ -19,100 +27,51 @@ use rust_embed::RustEmbed;
 #[include = "tessera/**"]
 struct Assets;
 
-pub fn routes() -> Router {
+type Source = Option<Arc<Remote>>;
+
+pub fn routes(config: &WebUiConfig, home: &std::path::Path) -> Router {
+    if !config.enable {
+        return Router::new();
+    }
+    let source = (!config.url.is_empty()).then(|| Arc::new(Remote::new(home, &config.url)));
     Router::new()
-        .route("/ui", get(async || Redirect::permanent("/ui/")))
-        .route("/ui/", get(launch))
-        .route("/ui/index.html", get(launch))
+        .route("/ui", get(Redirect::permanent("/ui/")))
         .route(
-            "/ui/boot.js",
-            get(async || javascript(include_str!("../../../webui/src/boot.js"))),
-        )
-        .route(
-            "/ui/files.js",
-            get(async || javascript(include_str!("../../../webui/src/api/files.js"))),
-        )
-        .route(
-            "/ui/browser.css",
-            get(async || {
-                response(
-                    "text/css; charset=utf-8",
-                    include_str!("../../../webui/src/browser.css"),
-                )
-            }),
+            "/ui/",
+            get(async |State(source): State<Source>| asset(source, "index.html").await),
         )
         .route(
             "/ui/{*path}",
-            get(async |Path(path): Path<String>| asset(&path)),
+            get(
+                async |State(source): State<Source>, Path(path): Path<String>| {
+                    asset(source, &path).await
+                },
+            ),
         )
+        .with_state(source)
 }
 
-async fn launch() -> Response {
-    response(
-        "text/html; charset=utf-8",
-        r#"<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Kurumidroid</title>
-<link rel="icon" href="./app/favicon.ico">
-<link rel="apple-touch-icon" href="./app/icon-180.png">
-<link rel="manifest" href="./app/manifest.webmanifest">
-<link rel="stylesheet" href="./browser.css">
-<script type="module" src="./boot.js"></script>
-<canvas id="kurumidroid_webui"></canvas>"#,
-    )
-}
-
-fn javascript(source: &'static str) -> Response {
-    response("text/javascript; charset=utf-8", source)
-}
-
-fn asset(path: &str) -> Response {
-    let mime = match path {
-        "terminal.js" => return javascript(include_str!("../../../webui/src/api/terminal.js")),
-        "xterm.mjs" => {
-            return javascript(concat!(
-                "/*\n",
-                include_str!("../../../webui/vendor/xterm/xterm-LICENSE"),
-                "*/\n",
-                include_str!("../../../webui/vendor/xterm/xterm.mjs")
-            ));
-        }
-        "addon-fit.mjs" => {
-            return javascript(concat!(
-                "/*\n",
-                include_str!("../../../webui/vendor/xterm/addon-fit-LICENSE"),
-                "*/\n",
-                include_str!("../../../webui/vendor/xterm/addon-fit.mjs")
-            ));
-        }
-        "xterm.css" => {
-            return response(
-                "text/css; charset=utf-8",
-                include_str!("../../../webui/vendor/xterm/xterm.css"),
-            );
-        }
-        "pkg-web/kurumidroid_webui.js" => "text/javascript; charset=utf-8",
-        "pkg-web/kurumidroid_webui_bg.wasm" => "application/wasm",
-        "app/manifest.webmanifest" => "application/manifest+json",
-        "app/favicon.ico" => "image/x-icon",
-        "app/icon-180.png" | "app/icon-192.png" | "app/icon-512.png" => "image/png",
-        _ if path.starts_with("tessera/") => match path.rsplit_once('.').map(|(_, ext)| ext) {
-            Some("otf") => "font/otf",
-            Some("ttf") => "font/ttf",
-            Some("svg") => "image/svg+xml",
-            Some("LICENSE") => "text/plain; charset=utf-8",
-            _ => return StatusCode::NOT_FOUND.into_response(),
-        },
-        _ => return StatusCode::NOT_FOUND.into_response(),
-    };
-    let Some(file) = Assets::get(path) else {
+async fn asset(source: Source, path: &str) -> Response {
+    let Some(mime) = content_type(path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    response(mime, file.data)
-}
-
-fn response(mime: &'static str, body: impl Into<Body>) -> Response {
+    let body = match source {
+        None => embedded(path),
+        Some(remote) => match remote.get(path).await {
+            Ok(bytes) => bytes.map(Body::from),
+            Err(error) => {
+                tracing::warn!(%error, "WebUI archive unavailable");
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    [(header::CACHE_CONTROL, "no-store")],
+                )
+                    .into_response();
+            }
+        },
+    };
+    let Some(body) = body else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     (
         [
             (header::CONTENT_TYPE, mime),
@@ -121,6 +80,60 @@ fn response(mime: &'static str, body: impl Into<Body>) -> Response {
             (header::CONTENT_SECURITY_POLICY,
                 "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"),
         ],
-        body.into(),
+        body,
     ).into_response()
+}
+
+fn content_type(path: &str) -> Option<&'static str> {
+    Some(match path {
+        "index.html" => "text/html; charset=utf-8",
+        "boot.js"
+        | "files.js"
+        | "terminal.js"
+        | "xterm.mjs"
+        | "addon-fit.mjs"
+        | "pkg-web/kurumidroid_webui.js" => "text/javascript; charset=utf-8",
+        "browser.css" | "xterm.css" => "text/css; charset=utf-8",
+        "pkg-web/kurumidroid_webui_bg.wasm" => "application/wasm",
+        "app/manifest.webmanifest" => "application/manifest+json",
+        "app/favicon.ico" => "image/x-icon",
+        "app/icon-180.png" | "app/icon-192.png" | "app/icon-512.png" => "image/png",
+        _ if path.starts_with("tessera/")
+            && !path.split('/').any(|part| matches!(part, "" | "." | "..")) =>
+        {
+            match path.rsplit_once('.')?.1 {
+                "otf" => "font/otf",
+                "ttf" => "font/ttf",
+                "svg" => "image/svg+xml",
+                "LICENSE" => "text/plain; charset=utf-8",
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
+}
+
+fn embedded(path: &str) -> Option<Body> {
+    let source = match path {
+        "index.html" => include_str!("../../../webui/src/index.html"),
+        "boot.js" => include_str!("../../../webui/src/boot.js"),
+        "files.js" => include_str!("../../../webui/src/api/files.js"),
+        "browser.css" => include_str!("../../../webui/src/browser.css"),
+        "terminal.js" => include_str!("../../../webui/src/api/terminal.js"),
+        "xterm.mjs" => concat!(
+            "/*\n",
+            include_str!("../../../webui/vendor/xterm/xterm-LICENSE"),
+            "*/\n",
+            include_str!("../../../webui/vendor/xterm/xterm.mjs")
+        ),
+        "addon-fit.mjs" => concat!(
+            "/*\n",
+            include_str!("../../../webui/vendor/xterm/addon-fit-LICENSE"),
+            "*/\n",
+            include_str!("../../../webui/vendor/xterm/addon-fit.mjs")
+        ),
+        "xterm.css" => include_str!("../../../webui/vendor/xterm/xterm.css"),
+        _ => return Assets::get(path).map(|file| Body::from(file.data)),
+    };
+    Some(Body::from(source))
 }

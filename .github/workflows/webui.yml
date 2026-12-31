@@ -4,9 +4,19 @@
 name: WebUI
 
 on:
+  workflow_dispatch:
+    inputs:
+      use-cache: &cache-input
+        type: boolean
+        default: true
+      test-embedded:
+        description: Also test the native API with the built assets
+        type: boolean
+        default: false
   workflow_call:
     inputs:
-      use-cache:
+      use-cache: *cache-input
+      test-embedded:
         type: boolean
         default: true
 
@@ -58,11 +68,20 @@ jobs:
           sudo apt-get install -y binaryen
       - name: Build WebUI
         run: cargo xtask webui --release
+      - name: Upload standalone WebUI
+        uses: actions/upload-artifact@v7
+        with:
+          name: kurumidroid-webui
+          path: dist/kurumidroid-*-webui.tar.xz
+          compression-level: 0
+          if-no-files-found: error
       - name: Test embedded assets
+        if: inputs.test-embedded
         env:
           KURUMIDROID_WEBUI_PREBUILT: webui/target/browser/release/gen/web
         run: cargo test -p kurumidroid-api
-      - uses: actions/upload-artifact@v7
+      - name: Upload assets for native builds
+        uses: actions/upload-artifact@v7
         with:
           name: webui-assets
           path: |

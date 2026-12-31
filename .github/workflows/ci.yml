@@ -267,7 +267,7 @@ jobs:
             chmod +x "$binary"
             tar -czf "dist/${directory##*/}.tar.gz" -C "$directory" kurumidroid
           done
-      - name: Send builds and Android module to Telegram
+      - name: Send builds, WebUI and Android module to Telegram
         if: env.TELEGRAM_ENABLED == 'true'
         uses: Tools-cx-app/telegram-upload-bot@master
         with:
@@ -276,4 +276,5 @@ jobs:
           tags: kurumidroid
           path: |
             dist/*.tar.gz
+            artifacts/kurumidroid-webui/*.tar.xz
             artifacts/kurumidroid-android-module/*.zip

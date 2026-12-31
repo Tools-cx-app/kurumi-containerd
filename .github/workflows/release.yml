@@ -193,6 +193,11 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
+      - name: Download standalone WebUI
+        uses: actions/download-artifact@v8
+        with:
+          name: kurumidroid-webui
+          path: dist
       - name: Generate checksums
         working-directory: dist
         run: |

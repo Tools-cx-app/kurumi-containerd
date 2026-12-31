@@ -19,7 +19,8 @@ CLI 和 TUI 读取 `$HOME/.kurumidroid/config.json`。`HOME` 必须是绝对路�
 ```json
 {
   "listen": {
-    "port": 8080
+    "port": 8080,
+    "webui": {"url": "", "enable": true}
   },
   "containers": [
     {
@@ -65,6 +66,16 @@ UUID。请在 rootfs 归档之外单独备份这份 JSON。
 | --- | --- | --- |
 | `port` | `8080` | 回环地址上的 TCP 端口，必须大于零 |
 | `token` | 自动生成的 `/var/kurumidroid/api.token` 或 `/dev/kurumidroid/api.token` | API 直接使用配置的字符串作为 Bearer 令牌。省略或设为空字符串时使用默认文件 |
+| `webui.url` | `""` | 可信的 `kurumidroid-<版本>-webui.tar.xz` 资源包下载直链。留空或省略时使用内嵌 WebUI |
+| `webui.enable` | `true` | 设为 `false` 时关闭 `/ui/` 和资源下载，保留需要认证的 API 和事件流 |
+
+`listen.webui.url` 可填写 `https://example.org/releases/kurumidroid-1.1.1-webui.tar.xz` 这样的直链。
+使用 HTTPS 或回环地址上的 HTTP，链接不能包含用户名、密码或片段。下载的前端会处理登录令牌，请只使用可信来源。
+监听配置在 daemon 启动时生效，浏览器始终访问 API 监听地址下的 `/ui/`。
+
+首次访问时，API 将资源包下载到 `$HOME/.kurumidroid/webui/`。下载失败时页面返回 HTTP 503，刷新页面可断点续传，
+daemon 重启后也可继续。下载服务器不支持 Range 时重新下载完整文件。完整包按 URL 缓存，更新前端时请更换版本链接。
+打包方式见[构建 WebUI](development.md#构建-webui)。
 
 <a id="runtime-settings"></a>
 

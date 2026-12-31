@@ -158,7 +158,7 @@ sudo -H sh -c 'mkdir -p "$HOME/.kurumidroid" && exec vi "$HOME/.kurumidroid/conf
 
 ```json
 {
-  "listen": {"port": 8080},
+  "listen": {"port": 8080, "webui": {"url": "", "enable": true}},
   "containers": [
     {
       "runtime": {},
