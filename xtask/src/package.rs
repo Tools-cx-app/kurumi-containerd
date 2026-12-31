@@ -83,7 +83,7 @@ pub fn package(args: &PackageArgs) -> Result<()> {
     Ok(())
 }
 
-/// Packages the same canvas launcher and browser modules as the embedded UI.
+/// Packages the canvas launcher, browser modules and generated assets for release.
 pub fn webui(assets: &Path, release: bool) -> Result<()> {
     let output = workspace().join("dist");
     fs::create_dir_all(&output)?;

@@ -10,8 +10,8 @@ API 使用 daemon 启动时的 `HOME` 查找容器配置，不能通过请求切
 
 ## 访问
 
-所有构建都内嵌 Tessera WebUI，默认地址为 `http://127.0.0.1:8080/ui/`。可通过 `listen.webui.url` 配置
-[独立资源包下载直链](configuration.md#listen-settings)，或将 `listen.webui.enable` 设为 `false` 仅提供 API。
+首次访问 `http://127.0.0.1:8080/ui/` 时，daemon 默认从 GitHub Releases 下载同版本的 Tessera WebUI 并缓存到本地。
+可通过 `listen.webui.url` 配置[可信镜像直链](configuration.md#listen-settings)，或将 `listen.webui.enable` 设为 `false` 关闭前端及下载，仅提供 API。
 使用支持 WebGPU 的本机浏览器打开 `/ui/`，
 输入 API 令牌即可管理容器、查看资源和日志、执行系统检查、传输归档与跟踪任务。
 页面仅在内存中保存令牌，刷新后需重新登录。访问登录页和静态资源无需携带 `Authorization` 请求头。

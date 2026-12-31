@@ -51,8 +51,10 @@ sudo cargo run --release -p kurumidroid --features servicectl -- check
 
 ## Build
 
-Every binary includes the WebUI at `http://127.0.0.1:8080/ui/` by default. Install the
-[WebUI build tools](docs/en/development.md#webui-builds) before building from source.
+Native packages ship without WebUI assets. On the first visit to `http://127.0.0.1:8080/ui/`,
+the daemon downloads the matching WebUI from [GitHub Releases](https://github.com/Tools-cx-app/kurumidroid/releases)
+and caches it locally. [Configure a mirror or disable the WebUI](docs/en/configuration.md#http-api-listener-settings)
+for offline installations.
 Local builds and CI both use `cargo xtask`.
 
 ```bash

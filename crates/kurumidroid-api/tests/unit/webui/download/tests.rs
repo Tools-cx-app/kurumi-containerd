@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-v3-only
 
+use std::io::Write as _;
+
 use axum::{
     body::{Body, to_bytes},
     http::Request,
@@ -75,6 +77,61 @@ async fn fetch(home: &Path, url: &str) -> axum::response::Response {
     };
     let request = Request::get("/ui/").body(Body::empty()).unwrap();
     routes(&config, home).oneshot(request).await.unwrap()
+}
+
+#[tokio::test]
+async fn default_webui_serves_the_matching_github_release_from_cache() {
+    let home = tempfile::tempdir().unwrap();
+    let config = WebUiConfig::default();
+    let remote = Remote::new(home.path(), &config.url);
+    let version = env!("CARGO_PKG_VERSION");
+    let release = format!("https://github.com/Tools-cx-app/kurumidroid/releases/download/v{version}");
+    assert_eq!(
+        remote.url,
+        format!("{release}/kurumidroid-{version}-webui.tar.xz")
+    );
+    drop(prepare(&remote.cache).unwrap());
+    open_private(&remote.cache.with_extension("tar.xz"))
+        .unwrap()
+        .write_all(&bundle())
+        .unwrap();
+
+    let site = routes(&config, home.path());
+    let get = |uri: &str| {
+        site.clone()
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+    };
+    let entry = get("/ui/").await.unwrap();
+    assert_eq!(entry.status(), StatusCode::OK);
+    assert_eq!(
+        entry.headers()[header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    assert_eq!(
+        to_bytes(entry.into_body(), 512).await.unwrap().as_ref(),
+        b"index.html"
+    );
+    for uri in [
+        "/ui/index.html",
+        "/ui/boot.js",
+        "/ui/files.js",
+        "/ui/terminal.js",
+        "/ui/xterm.mjs",
+        "/ui/addon-fit.mjs",
+        "/ui/xterm.css",
+        "/ui/browser.css",
+        "/ui/app/manifest.webmanifest",
+        "/ui/pkg-web/kurumidroid_webui.js",
+    ] {
+        assert_eq!(get(uri).await.unwrap().status(), StatusCode::OK, "{uri}");
+    }
+    let wasm = get("/ui/pkg-web/kurumidroid_webui_bg.wasm").await.unwrap();
+    assert_eq!(wasm.status(), StatusCode::OK);
+    assert_eq!(wasm.headers()[header::CONTENT_TYPE], "application/wasm");
+    assert_eq!(
+        get("/ui/private.txt").await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]

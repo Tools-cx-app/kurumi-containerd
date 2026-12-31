@@ -26,6 +26,16 @@ use tokio::{
 
 use super::archive::{self, Files, MAX_DOWNLOAD};
 
+// Match the release tag and archive produced by xtask without pinning a
+// version in the user's registry when it is rewritten.
+const RELEASE_URL: &str = concat!(
+    "https://github.com/Tools-cx-app/kurumidroid/releases/download/v",
+    env!("CARGO_PKG_VERSION"),
+    "/kurumidroid-",
+    env!("CARGO_PKG_VERSION"),
+    "-webui.tar.xz",
+);
+
 pub(super) struct Remote {
     url: String,
     cache: PathBuf,
@@ -34,6 +44,7 @@ pub(super) struct Remote {
 
 impl Remote {
     pub(super) fn new(home: &Path, url: &str) -> Self {
+        let url = if url.is_empty() { RELEASE_URL } else { url };
         let key = hex::encode(Sha256::digest(url.as_bytes()));
         Self {
             url: url.to_owned(),
@@ -238,6 +249,7 @@ fn suffix_length(response: &Response, offset: u64, saved: Option<&str>) -> Optio
 
 async fn request(url: &str, offset: u64, saved: &str) -> Result<(Response, Option<u64>)> {
     let client = Client::builder()
+        .user_agent(concat!("kurumidroid/", env!("CARGO_PKG_VERSION")))
         .no_proxy()
         .referer(false)
         .redirect(reqwest::redirect::Policy::custom(|attempt| {

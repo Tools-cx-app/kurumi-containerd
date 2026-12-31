@@ -48,8 +48,9 @@ sudo cargo run --release -p kurumidroid --features servicectl -- check
 
 ## 构建
 
-所有二进制都内嵌 WebUI，默认访问地址为 `http://127.0.0.1:8080/ui/`。
-从源码构建前先安装 [WebUI 构建工具](docs/zh/development.md#构建-webui)。本地与 CI 统一使用 `cargo xtask` 编译、打包。
+原生安装包不含任何 WebUI 资源。首次访问 `http://127.0.0.1:8080/ui/` 时，daemon 从
+[GitHub Releases](https://github.com/Tools-cx-app/kurumidroid/releases) 下载同版本前端并缓存到本地。
+离线环境可[设置镜像地址或关闭 WebUI](docs/zh/configuration.md#listen-settings)。本地与 CI 统一使用 `cargo xtask` 编译、打包。
 
 ```bash
 cargo xtask build --release

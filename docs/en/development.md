@@ -77,9 +77,9 @@ combinations when changing gated code.
 
 ## WebUI builds
 
-Cargo builds the independent `webui/` workspace when compiling the API, including for tests
-and Clippy. Linux, Linux with TUI and Android binaries all embed the same browser application.
-Install the WebAssembly toolchain once. Release builds also require Binaryen (`wasm-opt` 110 or newer).
+Linux binaries, Android binaries and Android modules ship without frontend assets.
+Native builds and tests run independently of the `webui/` workspace. Install the WebAssembly
+toolchain below only to build the frontend. Release builds also require Binaryen (`wasm-opt` 110 or newer).
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -90,17 +90,16 @@ cargo xtask build
 
 Use `cargo xtask webui --release` for a standalone browser build. The **WebUI** workflow can also
 be run manually. Download its `kurumidroid-webui` artifact or use the release archive
-`kurumidroid-<version>-webui.tar.xz` from `dist/` or GitHub Releases. Set `listen.webui.url` to the
-direct `.tar.xz` link. When using a workflow artifact, extract the archive from the Actions ZIP first.
+`kurumidroid-<version>-webui.tar.xz` from `dist/` or GitHub Releases. The API downloads the
+matching release by default. For local testing, serve `dist/` on loopback and set `listen.webui.url`
+to the direct `.tar.xz` link. When using a workflow artifact, extract the archive from the Actions ZIP first.
 For separate hosting, extract the package into a dedicated
 site directory. Serve `index.html` and its files on a trusted local origin with `/api/v1` routed
 to the daemon on that same origin, including SSE. Serve `.wasm` as `application/wasm` and `.mjs`
-as `text/javascript`. You can disable the embedded UI with `listen.webui.enable` set to `false`.
+as `text/javascript`. Set `listen.webui.enable` to `false` to disable the daemon's WebUI routes.
 
-Tessera writes the assets for native builds to `webui/target/browser/<profile>/gen/web/`.
-Set `KURUMIDROID_WEBUI_PREBUILT=1` to reuse the bundle
-for the selected profile. CI builds once per workflow and sets `KURUMIDROID_WEBUI_PREBUILT=prebuilt/webui`
-to use the downloaded bundle relative to the workspace root.
+Tessera writes intermediate files to `webui/target/browser/<profile>/gen/web/`. CI publishes the
+standalone archive separately from the native packages and includes it in `SHA256SUMS`.
 
 ## Embedding QEMU
 

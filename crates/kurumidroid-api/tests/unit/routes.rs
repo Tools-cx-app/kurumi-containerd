@@ -114,8 +114,8 @@ async fn daemon_status_advertises_write_policy() {
 }
 
 #[tokio::test]
-async fn webui_is_public_but_rest_and_streams_require_authentication() {
-    let (_home, app) = fixture(true);
+async fn webui_redirect_is_public_but_rest_and_streams_require_authentication() {
+    let (home, app) = fixture(true);
     let routes = router(app, &WebUiConfig::default());
     let get = |uri: &str| {
         let request = HttpRequest::builder().uri(uri).body(Body::empty()).unwrap();
@@ -124,33 +124,6 @@ async fn webui_is_public_but_rest_and_streams_require_authentication() {
     let redirect = get("/ui").await.unwrap();
     assert_eq!(redirect.status(), StatusCode::PERMANENT_REDIRECT);
     assert_eq!(redirect.headers()[header::LOCATION], "/ui/");
-    let entry = get("/ui/").await.unwrap();
-    assert_eq!(entry.status(), StatusCode::OK);
-    assert_eq!(
-        entry.headers()[header::CONTENT_TYPE],
-        "text/html; charset=utf-8"
-    );
-    let entry = text(entry).await;
-    assert!(entry.contains("./boot.js"));
-    assert!(entry.contains(r#"<canvas id="kurumidroid_webui""#));
-    assert!(!entry.contains("<form"));
-    for uri in [
-        "/ui/index.html",
-        "/ui/boot.js",
-        "/ui/files.js",
-        "/ui/terminal.js",
-        "/ui/xterm.mjs",
-        "/ui/addon-fit.mjs",
-        "/ui/xterm.css",
-        "/ui/browser.css",
-        "/ui/app/manifest.webmanifest",
-        "/ui/pkg-web/kurumidroid_webui.js",
-    ] {
-        assert_eq!(get(uri).await.unwrap().status(), StatusCode::OK, "{uri}");
-    }
-    let wasm = get("/ui/pkg-web/kurumidroid_webui_bg.wasm").await.unwrap();
-    assert_eq!(wasm.status(), StatusCode::OK);
-    assert_eq!(wasm.headers()[header::CONTENT_TYPE], "application/wasm");
     for uri in [
         "/ui/pkg-web/kurumidroid_webui.d.ts",
         "/ui/private.js",
@@ -158,6 +131,7 @@ async fn webui_is_public_but_rest_and_streams_require_authentication() {
     ] {
         assert_eq!(get(uri).await.unwrap().status(), StatusCode::NOT_FOUND);
     }
+    assert!(!home.path().join(".kurumidroid/webui").exists());
     for uri in [
         "/api/v1/health",
         "/api/v1/configs/app",

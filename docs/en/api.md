@@ -13,9 +13,10 @@ available. Check the launching CLI for startup diagnostics.
 
 ## Access
 
-All builds include the Tessera WebUI. Its default address is `http://127.0.0.1:8080/ui/`.
-Set `listen.webui.url` to a trusted [WebUI archive link](configuration.md#http-api-listener-settings)
-to load a separate build at `/ui/`. Set `listen.webui.enable` to `false` to serve only the API.
+On the first visit to `http://127.0.0.1:8080/ui/`, the daemon downloads the matching Tessera
+WebUI from GitHub Releases and caches it locally. To use a mirror, set `listen.webui.url` to a
+trusted [WebUI archive link](configuration.md#http-api-listener-settings).
+Set `listen.webui.enable` to `false` to serve only the API and skip all WebUI downloads.
 Open `/ui/` in a local WebGPU browser. Sign in with the API token to manage containers, monitor resources,
 read logs, check host capabilities, transfer archives and track tasks. The page keeps the token
 in memory until sign-out or reload. The login page and its static files load without an

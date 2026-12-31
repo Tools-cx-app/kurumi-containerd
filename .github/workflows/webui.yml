@@ -9,16 +9,9 @@ on:
       use-cache: &cache-input
         type: boolean
         default: true
-      test-embedded:
-        description: Also test the native API with the built assets
-        type: boolean
-        default: false
   workflow_call:
     inputs:
       use-cache: *cache-input
-      test-embedded:
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -74,19 +67,4 @@ jobs:
           name: kurumidroid-webui
           path: dist/kurumidroid-*-webui.tar.xz
           compression-level: 0
-          if-no-files-found: error
-      - name: Test embedded assets
-        if: inputs.test-embedded
-        env:
-          KURUMIDROID_WEBUI_PREBUILT: webui/target/browser/release/gen/web
-        run: cargo test -p kurumidroid-api
-      - name: Upload assets for native builds
-        uses: actions/upload-artifact@v7
-        with:
-          name: webui-assets
-          path: |
-            webui/target/browser/release/gen/web/app/
-            webui/target/browser/release/gen/web/tessera/
-            webui/target/browser/release/gen/web/pkg-web/kurumidroid_webui.js
-            webui/target/browser/release/gen/web/pkg-web/kurumidroid_webui_bg.wasm
           if-no-files-found: error

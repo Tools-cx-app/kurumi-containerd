@@ -11,7 +11,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 
-pub const INPUTS: &[&str] = &[
+const INPUTS: &[&str] = &[
     "src",
     "assets",
     "locales",
@@ -22,7 +22,7 @@ pub const INPUTS: &[&str] = &[
     "Cargo.lock",
 ];
 
-pub fn browser_dir(project: &Path, release: bool) -> PathBuf {
+fn browser_dir(project: &Path, release: bool) -> PathBuf {
     let profile = if release { "release" } else { "debug" };
     project.join("target/browser").join(profile)
 }

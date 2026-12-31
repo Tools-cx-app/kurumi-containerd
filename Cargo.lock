@@ -1543,7 +1543,6 @@ dependencies = [
  "kurumidroid-error",
  "kurumidroid-host",
  "reqwest",
- "rust-embed",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -2763,7 +2762,6 @@ version = "8.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "915e33dccbe7deb2b8a342dc4c517503fe85e0230ddbae40a4fb0220493dad9b"
 dependencies = [
- "globset",
  "include-flate",
  "sha2 0.11.3",
  "walkdir",
