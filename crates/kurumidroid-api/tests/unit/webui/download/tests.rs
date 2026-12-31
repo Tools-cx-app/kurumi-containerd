@@ -85,7 +85,8 @@ async fn default_webui_serves_the_matching_github_release_from_cache() {
     let config = WebUiConfig::default();
     let remote = Remote::new(home.path(), &config.url);
     let version = env!("CARGO_PKG_VERSION");
-    let release = format!("https://github.com/Tools-cx-app/kurumidroid/releases/download/v{version}");
+    let release =
+        format!("https://github.com/Tools-cx-app/kurumidroid/releases/download/v{version}");
     assert_eq!(
         remote.url,
         format!("{release}/kurumidroid-{version}-webui.tar.xz")
