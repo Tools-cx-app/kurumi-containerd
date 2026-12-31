@@ -210,10 +210,8 @@ impl Runtime {
             None,
         )
         .context("failed to make monitor mount tree private")?;
-        // Each generation inherits this instance as /.old_root/dev/pts until
-        // it binds the console slave and detaches the old root.
-        terminal::mount_private_devpts()?;
-        let console = open_monitor_console(foreground)?;
+        // Keep the selected devpts instance across every boot generation.
+        let console = open_monitor_console(foreground, terminal::try_monitor_pty()?)?;
         let rootfs = self.rootfs.prepare()?;
         self.init.prepare(rootfs.as_ref())?;
         let _binfmt = self

@@ -14,7 +14,7 @@ use std::{
 };
 
 use kurumidroid_abi::{
-    fs::{MountFlags, file_owner, mount, set_file_mode},
+    fs::{MountFlags, file_owner, mount, set_file_mode, unmount},
     process::{
         NamespaceFlags, WaitStatus, dup_stdio, effective_gid, effective_uid, is_interrupted,
         is_io_error, is_would_block, read, setsid, unshare, waitpid, write,
@@ -34,40 +34,71 @@ use crate::{Result, error::ErrorContext as _};
 static FORWARDED_SIGNAL: AtomicI32 = AtomicI32::new(0);
 const PTY_MODE: u32 = 0o620;
 
-/// Mounts a fresh console devpts in the caller's private mount tree.
-/// The caller must disable mount propagation before calling this function.
-///
-/// # Errors
-/// Returns errors if either PTY endpoint cannot be routed to the new instance.
-pub fn mount_private_devpts() -> Result<()> {
-    mount(
-        Some(Path::new("devpts")),
-        Path::new("/dev/pts"),
-        Some("devpts"),
-        MountFlags::NOSUID | MountFlags::NOEXEC,
-        Some("newinstance,ptmxmode=0666,mode=0620"),
-    )
-    .context("failed to mount private console devpts")?;
-    // A symlink to pts/ptmx already follows the new mount. An inherited bind
-    // mount can still point at another instance with the same PTY numbers.
-    let source = Path::new("/dev/pts/ptmx");
-    let target = Path::new("/dev/ptmx");
-    let private = fs::metadata(source).context("private devpts has no ptmx")?;
-    let current = fs::metadata(target).context("failed to inspect /dev/ptmx")?;
-    if (current.dev(), current.ino()) != (private.dev(), private.ino()) {
-        mount(Some(source), target, None, MountFlags::BIND, None)
-            .context("failed to bind private console ptmx")?;
-    }
-    Ok(())
+#[derive(Default)]
+struct PrivateDevpts {
+    mounted: bool,
+    bound_ptmx: bool,
 }
 
-/// Opens a PTY whose endpoints outlive the temporary mount namespace.
+impl PrivateDevpts {
+    fn open(&mut self, size: Option<&WindowSize>) -> Result<PtyPair> {
+        mount(
+            Some(Path::new("devpts")),
+            Path::new("/dev/pts"),
+            Some("devpts"),
+            MountFlags::NOSUID | MountFlags::NOEXEC,
+            Some("newinstance,ptmxmode=0666,mode=0620"),
+        )
+        .context("failed to mount private console devpts")?;
+        self.mounted = true;
+        // A symlink to pts/ptmx already follows the new mount. An inherited
+        // bind mount may still point at the previous instance.
+        let source = Path::new("/dev/pts/ptmx");
+        let target = Path::new("/dev/ptmx");
+        let private = fs::metadata(source).context("private devpts has no ptmx")?;
+        let current = fs::metadata(target).context("failed to inspect /dev/ptmx")?;
+        if (current.dev(), current.ino()) != (private.dev(), private.ino()) {
+            mount(Some(source), target, None, MountFlags::BIND, None)
+                .context("failed to bind private console ptmx")?;
+            self.bound_ptmx = true;
+        }
+        open_pty(size, None).context("failed to allocate private PTY")
+    }
+
+    fn restore(self) -> Result<()> {
+        // Never resolve /dev/pts/N against a different instance from the master.
+        if self.bound_ptmx {
+            unmount(Path::new("/dev/ptmx"), true).context("failed to restore console ptmx")?;
+        }
+        if self.mounted {
+            unmount(Path::new("/dev/pts"), true).context("failed to restore console devpts")?;
+        }
+        Ok(())
+    }
+}
+
+/// Tries a private PTY after the monitor has disabled mount propagation.
+/// Returns `None` when the original mounts are ready for ownership fallback.
 ///
 /// # Errors
-/// Returns thread creation, mount namespace or PTY allocation errors.
-pub fn open_isolated_pty(size: Option<WindowSize>) -> Result<PtyPair> {
-    // Never change the mount namespace of a reusable worker thread. Only the
-    // two open descriptors cross back to the caller.
+/// Returns an error if the original PTY paths cannot be restored.
+pub fn try_monitor_pty() -> Result<Option<PtyPair>> {
+    let mut mounts = PrivateDevpts::default();
+    match mounts.open(None) {
+        Ok(pty) => Ok(Some(pty)),
+        Err(error) => {
+            mounts
+                .restore()
+                .with_context(|| format!("private PTY failed: {error:#}"))?;
+            tracing::warn!(%error, "using host PTY ownership for the console");
+            Ok(None)
+        }
+    }
+}
+
+fn open_isolated_pty(size: Option<WindowSize>) -> Result<PtyPair> {
+    // Only the descriptors survive this thread. A failed mount attempt cannot
+    // affect the calling worker's namespace or its fallback allocation.
     thread::Builder::new()
         .spawn(move || {
             unshare(NamespaceFlags::MOUNT).context("failed to isolate PTY mounts")?;
@@ -79,11 +110,46 @@ pub fn open_isolated_pty(size: Option<WindowSize>) -> Result<PtyPair> {
                 None,
             )
             .context("failed to make PTY mount tree private")?;
-            mount_private_devpts()?;
-            open_pty(size.as_ref(), None).context("failed to allocate private PTY")
+            PrivateDevpts::default().open(size.as_ref())
         })?
         .join()
         .map_err(|_| std::io::Error::other("PTY allocation thread panicked"))?
+}
+
+/// Opens a private session PTY, falling back to the caller's PTY ownership.
+///
+/// # Errors
+/// Returns an error if both allocation methods fail.
+pub fn open_session_pty(size: Option<WindowSize>) -> Result<PtyPair> {
+    open_isolated_pty(size).or_else(|error| {
+        tracing::warn!(%error, "using host PTY ownership for the session");
+        with_stdio(|sources| open_owned_pty(size.as_ref(), sources))
+            .with_context(|| format!("private PTY failed: {error:#}, host PTY fallback failed"))
+    })
+}
+
+fn with_stdio<T>(use_fds: impl FnOnce(&[BorrowedFd<'_>]) -> T) -> T {
+    use_fds(&[
+        std::io::stdin().as_fd(),
+        std::io::stdout().as_fd(),
+        std::io::stderr().as_fd(),
+    ])
+}
+
+fn open_owned_pty(size: Option<&WindowSize>, sources: &[BorrowedFd<'_>]) -> Result<PtyPair> {
+    let owner = if effective_uid() == 0 {
+        console_pty_owner(
+            sources,
+            std::env::var("SUDO_UID").ok().as_deref(),
+            std::env::var("SUDO_GID").ok().as_deref(),
+            effective_gid(),
+        )
+    } else {
+        None
+    };
+    let pair = open_pty(size, owner).context("failed to allocate host PTY")?;
+    let _ = set_file_mode(pair.slave.as_fd(), PTY_MODE);
+    Ok(pair)
 }
 
 pub struct Console {
@@ -92,45 +158,38 @@ pub struct Console {
 }
 
 impl Console {
-    /// Allocates a console using stdin settings and the first valid stdio size.
-    /// Root inherits the first stdio TTY's owner if available, otherwise keeps its filesystem IDs.
+    /// Allocates a login console in the container's existing devpts instance.
     ///
     /// # Errors
     /// Returns PTY allocation or terminal configuration errors.
     pub fn open() -> Result<Self> {
-        Self::open_from(&[
-            std::io::stdin().as_fd(),
-            std::io::stdout().as_fd(),
-            std::io::stderr().as_fd(),
-        ])
+        let pty = open_pty(None, None).context("failed to allocate login PTY")?;
+        with_stdio(|sources| Self::open_from(sources, Some(pty)))
     }
 
-    fn open_from(sources: &[BorrowedFd<'_>]) -> Result<Self> {
+    /// Uses the monitor's private pair or inherits the caller's PTY ownership.
+    ///
+    /// # Errors
+    /// Returns PTY allocation or terminal configuration errors.
+    pub fn open_monitor(private: Option<PtyPair>) -> Result<Self> {
+        with_stdio(|sources| Self::open_from(sources, private))
+    }
+
+    fn open_from(sources: &[BorrowedFd<'_>], private: Option<PtyPair>) -> Result<Self> {
         let winsize = first_terminal_size(sources).unwrap_or(WindowSize {
             rows: 24,
             columns: 80,
             ..WindowSize::default()
         });
-        let settings = sources.first().and_then(|fd| terminal_settings(*fd).ok());
-        let owner = if effective_uid() == 0 {
-            let sudo_user_id = std::env::var("SUDO_UID").ok();
-            let sudo_group_id = std::env::var("SUDO_GID").ok();
-            console_pty_owner(
-                sources,
-                sudo_user_id.as_deref(),
-                sudo_group_id.as_deref(),
-                effective_gid(),
-            )
-        } else {
-            None
+        let PtyPair { master, slave } = match private {
+            Some(pair) => pair,
+            None => open_owned_pty(None, sources)?,
         };
-        let PtyPair { master, slave } =
-            open_pty(Some(&winsize), owner).context("failed to allocate console PTY")?;
-        if let Some(settings) = &settings {
-            set_terminal_settings(slave.as_fd(), settings)
+        set_terminal_size(slave.as_fd(), &winsize).context("failed to size console PTY")?;
+        if let Some(settings) = sources.first().and_then(|fd| terminal_settings(*fd).ok()) {
+            set_terminal_settings(slave.as_fd(), &settings)
                 .context("failed to copy terminal settings to PTY")?;
         }
-        let _ = set_file_mode(slave.as_fd(), PTY_MODE);
         Ok(Self {
             slave_path: tty_path(&master)?,
             master,

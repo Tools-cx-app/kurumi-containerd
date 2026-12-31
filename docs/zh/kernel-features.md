@@ -10,7 +10,7 @@ Linux 和 Android 容器使用宿主正在运行的内核。编译内核时，�
 | --- | --- | --- |
 | 挂载和主机名隔离 | `CONFIG_NAMESPACES`、`CONFIG_UTS_NS` | 创建 mount 和 UTS namespace，执行 bind mount、挂载传播切换和 `pivot_root`。 |
 | 内核文件系统 | `CONFIG_PROC_FS`、`CONFIG_PROC_SYSCTL`、`CONFIG_SYSFS`、`CONFIG_TMPFS` | 读取 `/proc` 中的进程身份和 boot ID，挂载 `/proc`、`/sys`，用 tmpfs 提供 `/run`、`/tmp`、`/dev` 和 `/dev/shm`。 |
-| 控制台 | `CONFIG_TTY`、`CONFIG_UNIX98_PTYS` | 每个 monitor 在自己的私有 devpts 实例中分配前台或后台控制台。容器内的登录会话和应用使用另一套独立的 `/dev/pts`。在仍提供 `CONFIG_DEVPTS_MULTIPLE_INSTANCES` 的旧内核上需启用它。 |
+| 控制台 | `CONFIG_TTY`、`CONFIG_UNIX98_PTYS` | 每个 monitor 优先在私有 devpts 实例中分配控制台。挂载或分配失败时，先恢复原挂载，再分配宿主 PTY，能获取调用者属主信息时沿用该身份。容器内的登录会话和应用仍需独立的 `/dev/pts`。在仍提供 `CONFIG_DEVPTS_MULTIPLE_INSTANCES` 的旧内核上需启用它。 |
 | 系统调用过滤 | `CONFIG_SECCOMP`、`CONFIG_SECCOMP_FILTER` | init 和容器内执行的命令都安装 classic BPF 过滤器。 |
 | 守护进程与运行状态 | `CONFIG_NET`、`CONFIG_UNIX`、`CONFIG_SHMEM`、`CONFIG_FILE_LOCKING` | Android 的 daemon 服务还需要 `CONFIG_ANDROID_BINDER_IPC`，即使未向容器暴露 Binder 设备。worker 使用 socket pair，状态文件使用 `memfd_create` 和 `flock`。在提供 `CONFIG_MEMFD_CREATE` 的内核上确认该项已启用。 |
 | 进程管理 | `pidfd_open`、`pidfd_send_signal`、`CONFIG_EPOLL` | 通过 pidfd 标识进程、发信号并等待退出。上游 Linux 自 5.3 起同时提供这两个系统调用，厂商内核可有回移植。 |

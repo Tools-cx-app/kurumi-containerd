@@ -14,7 +14,7 @@ fn background_console_inherits_tty_before_detaching_stdio() {
     const CHILD: &str = "KURUMIDROID_BACKGROUND_CONSOLE_TEST";
     if std::env::var_os(CHILD).is_some() {
         let owner = file_owner(io::stdin().as_fd()).unwrap();
-        let console = open_monitor_console(false).unwrap();
+        let console = open_monitor_console(false, None).unwrap();
         let slave = console.open_slave().unwrap();
         assert_eq!(file_owner(slave.as_fd()).unwrap(), owner);
         assert_eq!(terminal_size(slave.as_fd()).unwrap().rows, 37);

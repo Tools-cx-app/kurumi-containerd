@@ -109,10 +109,30 @@ fn redirected_console_uses_sudo_uid_without_a_tty() {
         default_owner
     };
     let null = std::fs::File::open("/dev/null").unwrap();
-    let console = Console::open_from(&[null.as_fd(); 3]).unwrap();
+    let console = Console::open_from(&[null.as_fd(); 3], None).unwrap();
     let metadata = std::fs::metadata(&console.slave_path).unwrap();
     assert_eq!((metadata.uid(), metadata.gid()), expected_owner);
     assert_eq!(metadata.mode() & 0o777, PTY_MODE);
+}
+
+#[test]
+fn private_console_keeps_its_pair_and_copies_the_callers_size() {
+    let size = WindowSize {
+        rows: 37,
+        columns: 91,
+        ..WindowSize::default()
+    };
+    let owner = (effective_uid() == 0).then_some((12_345, 12_346));
+    let caller = open_pty(Some(&size), owner).unwrap();
+    let private = open_pty(None, None).unwrap();
+    let expected_owner = file_owner(private.slave.as_fd()).unwrap();
+    let expected_number = pty_number(private.master.as_fd()).unwrap();
+    let console = Console::open_from(&[caller.slave.as_fd()], Some(private)).unwrap();
+    let slave = console.open_slave().unwrap();
+    assert_eq!(pty_number(console.master.as_fd()).unwrap(), expected_number);
+    assert_eq!(file_owner(slave.as_fd()).unwrap(), expected_owner);
+    let actual = terminal_size(slave.as_fd()).unwrap();
+    assert_eq!((actual.rows, actual.columns), (37, 91));
 }
 
 #[test]
@@ -128,7 +148,7 @@ fn console_inherits_first_tty_owner_independently_of_size() {
         [null.as_fd(), first.slave.as_fd(), second.slave.as_fd()],
         [null.as_fd(), null.as_fd(), first.slave.as_fd()],
     ] {
-        let console = Console::open_from(&sources).unwrap();
+        let console = Console::open_from(&sources, None).unwrap();
         let slave = console.open_slave().unwrap();
         assert_eq!(file_owner(slave.as_fd()).unwrap(), expected);
     }
@@ -171,7 +191,7 @@ fn console_and_sync_use_first_valid_terminal_size() {
         second.slave.as_fd(),
         third.slave.as_fd(),
     ];
-    let console = Console::open_from(&sources).unwrap();
+    let console = Console::open_from(&sources, None).unwrap();
     let size = terminal_size(console.master.as_fd()).unwrap();
     assert_eq!(
         (size.rows, size.columns, size.x_pixels, size.y_pixels),
@@ -195,7 +215,7 @@ fn console_defaults_when_source_has_no_valid_size() {
     let source = open_pty(None, None).unwrap();
     let null = std::fs::File::open("/dev/null").unwrap();
     for fd in [source.slave.as_fd(), null.as_fd()] {
-        let console = Console::open_from(&[fd]).unwrap();
+        let console = Console::open_from(&[fd], None).unwrap();
         let size = terminal_size(console.master.as_fd()).unwrap();
         assert_eq!((size.rows, size.columns), (24, 80));
     }
@@ -236,7 +256,7 @@ fn copies_source_terminal_settings() {
     make_raw(&mut settings);
     set_terminal_settings(source.slave.as_fd(), &settings).unwrap();
 
-    let console = Console::open_from(&[source.slave.as_fd()]).unwrap();
+    let console = Console::open_from(&[source.slave.as_fd()], None).unwrap();
     let slave = console.open_slave().unwrap();
     write(&console.master, b"x").unwrap();
 

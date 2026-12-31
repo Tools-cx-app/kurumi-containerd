@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use kurumidroid_abi::{
     process::{WaitStatus, dup_stdio, is_interrupted, read, waitpid, write},
     signal::{Signal, SignalActionFlags, SignalHandler, SignalNumber, set_signal_handler},
+    terminal::PtyPair,
 };
 #[cfg(feature = "servicectl")]
 use kurumidroid_abi::terminal::{PollEvents, poll};
@@ -179,9 +180,9 @@ pub(super) fn wait_status_code(status: WaitStatus) -> i32 {
     }
 }
 
-pub(super) fn open_monitor_console(foreground: bool) -> Result<Console> {
-    // Keep the caller's TTY available for devpts ownership, then detach before forking workers.
-    let console = Console::open()?;
+pub(super) fn open_monitor_console(foreground: bool, private: Option<PtyPair>) -> Result<Console> {
+    // Read the caller's settings and any fallback owner before detaching stdio.
+    let console = Console::open_monitor(private)?;
     if !foreground {
         let null = File::options().read(true).write(true).open("/dev/null")?;
         dup_stdio(&null).context("failed to detach background monitor stdio")?;
