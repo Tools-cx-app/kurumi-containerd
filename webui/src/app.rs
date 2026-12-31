@@ -135,14 +135,10 @@ fn header(app: App, mobile: bool) {
                 .size(Dp(30.0))
                 .tint(colors.primary);
             gap(10.0);
-            text(if mobile {
-                "Kurumidroid"
-            } else {
-                "Kurumidroid"
-            })
-            .style(style(19.0, 650))
-            .modifier(Modifier::new().weight(1.0))
-            .single_line(true);
+            text(if mobile { "Kurumidroid" } else { "Kurumidroid" })
+                .style(style(19.0, 650))
+                .modifier(Modifier::new().weight(1.0))
+                .single_line(true);
             let status = if reconnecting {
                 "reconnecting"
             } else if !available {
