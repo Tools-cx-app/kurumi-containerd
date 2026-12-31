@@ -54,11 +54,11 @@ fn webui_settings_default_independently_and_validate_download_links() {
     for listen in [json!({"port": 9090}), json!({"webui": {}})] {
         let config: ListenConfig = serde_json::from_value(listen).unwrap();
         assert!(config.webui.enable);
-        assert!(config.webui.url.is_empty());
+        assert_eq!(config.webui.url, "");
     }
     let disabled: ListenConfig = serde_json::from_value(json!({"webui":{"enable":false}})).unwrap();
     assert!(!disabled.webui.enable);
-    assert!(disabled.webui.url.is_empty());
+    assert_eq!(disabled.webui.url, "");
     for url in [
         "",
         "https://example.com/webui.tar.xz?version=42",

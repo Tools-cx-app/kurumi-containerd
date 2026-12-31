@@ -211,7 +211,7 @@ fn check_file(file: &File) -> Result<()> {
         metadata.is_file()
             && metadata.uid() == effective_uid()
             && metadata.nlink() == 1
-            && metadata.mode() & 0o077 == 0,
+            && metadata.mode().trailing_zeros() >= 6,
         "untrusted WebUI cache file"
     );
     Ok(())

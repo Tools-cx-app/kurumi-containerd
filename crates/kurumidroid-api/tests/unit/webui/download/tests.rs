@@ -40,7 +40,10 @@ fn bundle() -> Vec<u8> {
         "pkg-web/kurumidroid_webui_bg.wasm",
         "private.txt",
     ] {
-        let data: &[u8] = if path.ends_with(".wasm") {
+        let data: &[u8] = if Path::new(path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("wasm"))
+        {
             b"\0asm\x01\0\0\0"
         } else {
             path.as_bytes()
