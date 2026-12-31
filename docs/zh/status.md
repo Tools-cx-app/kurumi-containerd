@@ -4,7 +4,7 @@
 
 [文档目录](README.md)
 
-KurumiContainerd 是处于早期阶段的 Rust 实现，用于需要特权的 Linux 和 Android 系统容器。
+Kurumidroid 是处于早期阶段的 Rust 实现，用于需要特权的 Linux 和 Android 系统容器。
 核心生命周期已经可用，但在依赖它之前，应先在可丢弃的系统上评估。它共享宿主内核，要求
 使用可信的 rootfs 和命令。
 

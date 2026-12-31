@@ -15,7 +15,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
-use kurumi_containerd_abi::{
+use kurumidroid_abi::{
     fs::{MountFlags, mount},
     process::{NamespaceFlags, effective_uid, unshare},
 };
@@ -38,7 +38,7 @@ mod shared;
 mod shared_isolation;
 mod shared_pid_ipc_bench;
 
-const SOCKET_DIR: &str = "/var/kurumi";
+const SOCKET_DIR: &str = "/var/kurumidroid";
 const SOCKET: &str = const_format::concatcp!(SOCKET_DIR, "/socket.sock");
 
 #[derive(Subcommand)]
@@ -191,7 +191,7 @@ fn compile(source: &str, destination: &Path, flags: &[&str]) -> Result<()> {
 }
 
 fn write_registry(home: &Path, container: &Value, stop_seconds: u32) -> Result<()> {
-    let registry = home.join(".kurumi-containerd");
+    let registry = home.join(".kurumidroid");
     fs::create_dir_all(&registry)?;
     let document = json!({"containers": [{
         "runtime": {"stop_timeout_seconds": stop_seconds}, "container": container

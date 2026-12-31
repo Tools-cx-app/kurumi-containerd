@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-v3-only
 
 MODDIR=${0%/*}
-data=${KURUMI_CONTAINERD_HOME:-/data/adb/kurumi-containerd}
+data=${KURUMIDROID_HOME:-/data/adb/kurumidroid}
 umask 077
 [ -d "$data" ] && [ ! -L "$data" ] || exit 1
 [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ] || exit 0
@@ -16,12 +16,12 @@ done
 while IFS= read -r name || [ -n "$name" ]; do
   case "$name" in ''|'#'*) continue ;; esac
   [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ] || exit 0
-  if timeout 120 sh "$MODDIR/bin/kurumi-containerd" --name "$name" pid; then
+  if timeout 120 sh "$MODDIR/bin/kurumidroid" --name "$name" pid; then
     printf 'Already running: %s\n' "$name"
     continue
   fi
   printf 'Starting: %s\n' "$name"
-  if ! timeout 120 sh "$MODDIR/bin/kurumi-containerd" --name "$name" start; then
+  if ! timeout 120 sh "$MODDIR/bin/kurumidroid" --name "$name" start; then
     printf 'Startup failed: %s (check configuration and foreground = false)\n' "$name"
   fi
 done < "$data/autostart.txt"

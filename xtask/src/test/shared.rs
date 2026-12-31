@@ -13,7 +13,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use kurumi_containerd_abi::process::effective_uid;
+use kurumidroid_abi::process::effective_uid;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uds::UnixStreamExt;
@@ -60,7 +60,7 @@ pub(super) fn writable_hierarchy() -> Result<bool> {
         println!("SKIP: shared PID/IPC needs cgroup v2");
         return Ok(false);
     }
-    let probe = root.join(format!("kurumi-probe-{}", process::id()));
+    let probe = root.join(format!("kurumidroid-probe-{}", process::id()));
     if let Err(error) = fs::create_dir(&probe).and_then(|()| fs::remove_dir(&probe)) {
         println!("SKIP: shared PID/IPC needs a writable cgroup v2 subtree: {error}");
         return Ok(false);
@@ -121,7 +121,7 @@ impl Container {
         cli.name = Some(name.clone());
         let config = json!({"name": name, "rootfs": root, "init": "/supervisor",
             "isolation": "shared-pid-ipc", "network": "host"});
-        let group = Path::new("/sys/fs/cgroup/kurumi-containerd").join(&name);
+        let group = Path::new("/sys/fs/cgroup/kurumidroid").join(&name);
         let container = Self {
             cli,
             config,

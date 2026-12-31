@@ -1,4 +1,4 @@
-# Contributing to KurumiContainerd
+# Contributing to Kurumidroid
 
 Contributions are welcome: bug reports, fixes, features, tests, and documentation. This guide describes the project layout and the workflow for preparing a change. For user-facing setup and usage, start with the [README](README.md); for development and platform-specific commands, see [Development and verification](docs/en/development.md).
 
@@ -13,7 +13,7 @@ Bug reports are most useful when they include:
 - The Git revision, Linux distribution or Android environment, kernel version, architecture, and whether the command ran as root.
 - For runtime issues, the rootfs type and relevant namespace, cgroup, mount, or networking capabilities. Redact credentials and other sensitive data.
 
-KurumiContainerd is a privileged container runtime, **not a security sandbox**. Do not use untrusted root filesystems or commands to reproduce an issue on a host containing sensitive data.
+Kurumidroid is a privileged container runtime, **not a security sandbox**. Do not use untrusted root filesystems or commands to reproduce an issue on a host containing sensitive data.
 
 ## Development setup
 
@@ -27,7 +27,7 @@ cargo xtask build --release --with-tui
 cargo xtask dist --target x86_64-unknown-linux-gnu --release
 ```
 
-Direct Cargo builds are useful for focused development. The CLI package and binary are named `kurumi-containerd`. Optional CLI features are disabled by default: `tui` enables the terminal manager, and `servicectl` enables shared PID/IPC support. See [Development and verification](docs/en/development.md#features-and-builds) for feature combinations, cross-compilation, and packaging.
+Direct Cargo builds are useful for focused development. The CLI package and binary are named `kurumidroid`. Optional CLI features are disabled by default: `tui` enables the terminal manager, and `servicectl` enables shared PID/IPC support. See [Development and verification](docs/en/development.md#features-and-builds) for feature combinations, cross-compilation, and packaging.
 
 ## Project layout
 
@@ -35,20 +35,20 @@ The workspace is organized by responsibility. Keep policy in its owning crate an
 
 | Crate or path | Responsibility |
 | --- | --- |
-| `crates/kurumi-containerd-cli` | CLI parsing, command dispatch, and terminal-facing output; package/binary name `kurumi-containerd` |
-| `crates/kurumi-containerd-tui` | Terminal UI, its state, and subprocess presentation |
-| `crates/kurumi-containerd-daemon` | Local transport, daemon lifecycle, request dispatch, and in-memory runtime registry |
-| `crates/kurumi-containerd-api` | Optional HTTP API served by the daemon |
-| `crates/kurumi-containerd-runtime` | Container lifecycle, isolation policy, execution, and runtime state coordination |
-| `crates/kurumi-containerd-host` | Host resources, rootfs installation and archives, networking, and logging |
-| `crates/kurumi-containerd-fs` | Filesystem images, loop-backed mounts, and volatile OverlayFS preparation |
-| `crates/kurumi-containerd-config` | Strict JSON configuration, path resolution, validation, and migration |
-| `crates/kurumi-containerd-abi` | Linux/Android syscall and ABI wrappers |
-| `crates/kurumi-containerd-error` | Shared configuration/runtime errors and context helpers |
+| `crates/kurumidroid-cli` | CLI parsing, command dispatch, and terminal-facing output; package/binary name `kurumidroid` |
+| `crates/kurumidroid-tui` | Terminal UI, its state, and subprocess presentation |
+| `crates/kurumidroid-daemon` | Local transport, daemon lifecycle, request dispatch, and in-memory runtime registry |
+| `crates/kurumidroid-api` | Optional HTTP API served by the daemon |
+| `crates/kurumidroid-runtime` | Container lifecycle, isolation policy, execution, and runtime state coordination |
+| `crates/kurumidroid-host` | Host resources, rootfs installation and archives, networking, and logging |
+| `crates/kurumidroid-fs` | Filesystem images, loop-backed mounts, and volatile OverlayFS preparation |
+| `crates/kurumidroid-config` | Strict JSON configuration, path resolution, validation, and migration |
+| `crates/kurumidroid-abi` | Linux/Android syscall and ABI wrappers |
+| `crates/kurumidroid-error` | Shared configuration/runtime errors and context helpers |
 | `xtask` | Development builds and packaging orchestration |
 | `xtask/src/test/` | Linux integration checks and lifecycle benchmarks under `cargo xtask test` |
 
-The repository guide in [AGENTS.md](AGENTS.md) records detailed ownership and runtime invariants. In particular, keep raw OS calls and FFI in `kurumi-containerd-abi`; do not add `nix` or `rustix`. Keep configuration independent of runtime/host state, and keep runtime independent of host-owned resource implementations.
+The repository guide in [AGENTS.md](AGENTS.md) records detailed ownership and runtime invariants. In particular, keep raw OS calls and FFI in `kurumidroid-abi`; do not add `nix` or `rustix`. Keep configuration independent of runtime/host state, and keep runtime independent of host-owned resource implementations.
 
 ## Implementation guidelines
 
@@ -73,9 +73,9 @@ cargo test --workspace
 Examples of focused checks:
 
 ```sh
-cargo test -p kurumi-containerd-config
-cargo test -p kurumi-containerd-runtime configured_environment_overrides_session_environment
-cargo test -p kurumi-containerd-api
+cargo test -p kurumidroid-config
+cargo test -p kurumidroid-runtime configured_environment_overrides_session_environment
+cargo test -p kurumidroid-api
 ```
 
 When changing optional features, check the affected feature combination, for example:
@@ -89,8 +89,8 @@ Do not claim privileged or platform coverage from unit tests. Runtime acceptance
 
 ```sh
 cargo xtask build --release
-sudo target/release/kurumi-containerd check
-sudo target/debug/xtask test p1-runtime target/release/kurumi-containerd
+sudo target/release/kurumidroid check
+sudo target/debug/xtask test p1-runtime target/release/kurumidroid
 ```
 
 The runtime script requires root, namespace/mount support, a static-link-capable C toolchain, and suitable cgroup v2 controllers; missing controllers are reported as `SKIP`, not verified coverage. Follow [Development and verification](docs/en/development.md#privileged-integration) for additional lifecycle, shared-isolation, Android, and daemon API checks. Report commands run and any checks that could not be run in the pull request.

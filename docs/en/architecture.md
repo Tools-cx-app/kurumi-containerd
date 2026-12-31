@@ -4,7 +4,7 @@
 
 [Documentation](README.md)
 
-KurumiContainerd separates command presentation, container policy, and host
+Kurumidroid separates command presentation, container policy, and host
 resources across ten application crates. This page describes those boundaries,
 resource ownership, daemon communication, and in-memory process identity checks.
 
@@ -12,19 +12,19 @@ resource ownership, daemon communication, and in-memory process identity checks.
 
 ```text
 crates/
-  kurumi-containerd-cli/      command parsing and output
-  kurumi-containerd-api/      Axum HTTP routes, file transfers, tasks and SSE
-  kurumi-containerd-config/   strict JSON schema, path resolution, and validation
-  kurumi-containerd-error/    shared error types, result aliases, and context
-  kurumi-containerd-daemon/   UDS/Binder transport, autostart, and request dispatch
-  kurumi-containerd-abi/   target-aware Linux and Android syscall wrappers
-  kurumi-containerd-fs/       filesystem image and OverlayFS mounts
-  kurumi-containerd-host/     host resources and platform integration
-  kurumi-containerd-runtime/  lifecycle, isolation, and state
-  kurumi-containerd-tui/      ratatui manager and CLI action dispatch
+  kurumidroid-cli/      command parsing and output
+  kurumidroid-api/      Axum HTTP routes, file transfers, tasks and SSE
+  kurumidroid-config/   strict JSON schema, path resolution, and validation
+  kurumidroid-error/    shared error types, result aliases, and context
+  kurumidroid-daemon/   UDS/Binder transport, autostart, and request dispatch
+  kurumidroid-abi/   target-aware Linux and Android syscall wrappers
+  kurumidroid-fs/       filesystem image and OverlayFS mounts
+  kurumidroid-host/     host resources and platform integration
+  kurumidroid-runtime/  lifecycle, isolation, and state
+  kurumidroid-tui/      ratatui manager and CLI action dispatch
 ```
 
-The CLI package and executable are named `kurumi-containerd`; the other crates
+The CLI package and executable are named `kurumidroid`; the other crates
 provide internal implementation boundaries. Dependencies run toward lower-level
 services: CLI uses API, TUI, daemon, runtime output types, configuration, and host; TUI uses daemon, runtime output types, and
 configuration; daemon uses runtime, configuration, helper, and error; runtime uses fs, host, configuration, helper, and error; host uses
@@ -33,7 +33,7 @@ not depend on other workspace crates. Host never imports runtime lifecycle state
 or init-family policy. Runtime passes shared ownership records and shutdown callbacks.
 
 The CLI's `tui` feature is disabled by default. Building
-`cargo build -p kurumi-containerd` leaves out the optional TUI dependency and its
+`cargo build -p kurumidroid` leaves out the optional TUI dependency and its
 terminal dependencies; `--features tui` includes them and the `tui` subcommand.
 The TUI is still a workspace member, so workspace-wide builds and tests include it.
 
@@ -72,7 +72,7 @@ src/
   registry.rs     configuration registry loading and selection
 ```
 
-Callers use the public `kurumi_containerd_config` API without depending on this private layout.
+Callers use the public `kurumidroid_config` API without depending on this private layout.
 
 ## Lifecycle
 
@@ -126,7 +126,7 @@ mount/UTS and runtime directories but sees host PIDs and shares SysV IPC/POSIX
 message queues. Both init and entered workloads receive reboot syscall denial.
 SIGHUP is terminal for a shared supervisor; it is not a namespace reboot request.
 The [service-stack example](servicectl.md) owns Dinit/s6 startup and shutdown in
-the rootfs, with no Go dependency in Kurumi's Cargo graph.
+the rootfs, with no Go dependency in Kurumidroid's Cargo graph.
 
 
 ## Runtime modules
@@ -230,8 +230,8 @@ it creates two additional filesystem instances:
 
 | Mount | Flags |
 | --- | --- |
-| `/run/kurumi-containerd/proc` | Writable procfs with `nosuid,nodev,noexec` |
-| `/run/kurumi-containerd/sys` | Read-only sysfs with `ro,nosuid,nodev,noexec` |
+| `/run/kurumidroid/proc` | Writable procfs with `nosuid,nodev,noexec` |
+| `/run/kurumidroid/sys` | Read-only sysfs with `ro,nosuid,nodev,noexec` |
 
 The regular `/proc` and `/sys` retain their configured hardening and masks.
 The additional instances satisfy kernel visibility requirements when Docker,
@@ -241,9 +241,9 @@ option only for trusted containers; it is not a hostile-workload boundary.
 
 ## State and trust
 
-The CLI and TUI use the client in `kurumi-containerd-daemon`. Linux uses the
-root-only socket `/var/kurumi/socket.sock`. On Android a separate daemon child
-registers `kurumi.containerd` with ServiceManager through `rsbinder`, keeping
+The CLI and TUI use the client in `kurumidroid-daemon`. Linux uses the
+root-only socket `/var/kurumidroid/socket.sock`. On Android a separate daemon child
+registers `kurumidroid` with ServiceManager through `rsbinder`, keeping
 Binder threads out of the process that forks workers. The service requires a
 kernel Binder caller with UID 0. Before transferring data, the client verifies
 the service's UID through a synchronous Binder callback and obtains the owner PID.
@@ -281,6 +281,6 @@ executes namespace and fork operations in dedicated single-threaded processes.
 The runtime installs a classic-BPF seccomp filter and can protect kernel views
 with read-only mounts and bind masks. Container root still retains its
 capabilities, and privileged container mechanisms share the host kernel. These
-controls do not turn KurumiContainerd into a sandbox for hostile workloads.
+controls do not turn Kurumidroid into a sandbox for hostile workloads.
 Use trusted root filesystems and commands, and review the
 [current limitations](status.md#current-limitations) before deployment.

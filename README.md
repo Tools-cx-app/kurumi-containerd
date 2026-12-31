@@ -1,19 +1,19 @@
-# KurumiContainerd
+# Kurumidroid
 
 [[zh](README_CN.md) / [en](README.md)]
 
-KurumiContainerd is a privileged Linux container runtime and command-line tool written
+Kurumidroid is a privileged Linux container runtime and command-line tool written
 in Rust. It manages lightweight system containers with Linux namespaces,
 mounts, cgroups, networking, and a persistent JSON configuration.
 
-The name comes from **Kurumi**, the Japanese romanization of 胡桃
-(“walnut”), combined with **containerd** to reflect the project's purpose.
+The name **Kurumidroid** combines the Japanese romanization of 胡桃 (“walnut”)
+with “droid”, reflecting the project's Linux and Android focus.
 
 This repository contains the CLI and runtime only. It does not contain an
 Android application. The runtime can still expose optional Android host
 resources when compiled for and executed on Android.
 
-> KurumiContainerd is a container runtime, not a security sandbox. Run only root
+> Kurumidroid is a container runtime, not a security sandbox. Run only root
 > filesystems and commands you trust.
 
 ## Features
@@ -46,7 +46,7 @@ resources when compiled for and executed on Android.
 Run the host capability checks before starting a container:
 
 ```bash
-sudo cargo run --release -p kurumi-containerd --features servicectl -- check
+sudo cargo run --release -p kurumidroid --features servicectl -- check
 ```
 
 ## Build
@@ -63,7 +63,7 @@ cargo xtask dist --target x86_64-unknown-linux-gnu --release
 
 `build` defaults to debug; `--release` also enables `servicectl` for shared PID/IPC
 support. `--with-tui` enables the terminal manager on Linux. A host build writes
-`target/release/kurumi-containerd`; `--target` selects a Linux triple or Android
+`target/release/kurumidroid`; `--target` selects a Linux triple or Android
 triple/ABI, with output under `target/<triple>/<profile>/`.
 
 `dist` builds and packages into `dist/`. `package` accepts the same options and
@@ -84,8 +84,8 @@ disabled by default and Cargo profiles alone do not enable them.
 Run the benchmarks without root:
 
 ```bash
-cargo bench -p kurumi-containerd-host --bench archive
-cargo bench -p kurumi-containerd-config --bench config --features servicectl
+cargo bench -p kurumidroid-host --bench archive
+cargo bench -p kurumidroid-config --bench config --features servicectl
 ```
 
 The archive suite measures directory rootfs installation (format detection,
@@ -114,9 +114,9 @@ Each job also writes mean timings and throughput directly to the Actions Summary
 To compare changes on the same host:
 
 ```bash
-cargo bench -p kurumi-containerd-host --bench archive -- --save-baseline before
+cargo bench -p kurumidroid-host --bench archive -- --save-baseline before
 # Make the change, then compare against the saved baseline.
-cargo bench -p kurumi-containerd-host --bench archive -- --baseline before
+cargo bench -p kurumidroid-host --bench archive -- --baseline before
 ```
 
 ### PID/IPC lifecycle comparison
@@ -126,8 +126,8 @@ isolated supervisor, a shared supervisor and the shared built-in init:
 
 ```bash
 cargo xtask build --release
-sudo target/release/kurumi-containerd check
-sudo target/debug/xtask test shared-pid-ipc-bench target/release/kurumi-containerd --iterations 20
+sudo target/release/kurumidroid check
+sudo target/debug/xtask test shared-pid-ipc-bench target/release/kurumidroid --iterations 20
 ```
 
 After one warmup per mode, the benchmark rotates the order and reports median and
@@ -163,7 +163,7 @@ Pull requests and runs missing either secret skip notifications.
 
 Archives contain the executable, license, READMEs and example configuration.
 Debian/RPM packages install the executable into `/usr/bin` and documentation
-and the example configuration into `/usr/share/doc/kurumi-containerd`.
+and the example configuration into `/usr/share/doc/kurumidroid`.
 GNU packages require the libc version used by the build toolchain or newer;
 use the musl archives when a portable Linux binary is needed.
 
@@ -172,7 +172,7 @@ use the musl archives when a portable Linux binary is needed.
 Create a configuration from the example and update the rootfs path:
 
 ```bash
-sudo -H sh -c 'mkdir -p "$HOME/.kurumi-containerd" && exec vi "$HOME/.kurumi-containerd/config.json"'
+sudo -H sh -c 'mkdir -p "$HOME/.kurumidroid" && exec vi "$HOME/.kurumidroid/config.json"'
 ```
 
 Save all settings in this file, using [config.example.json](config.example.json) as a reference. Set your rootfs path:
@@ -183,22 +183,22 @@ Save all settings in this file, using [config.example.json](config.example.json)
   "containers": [
     {
       "runtime": {},
-      "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs"}
+      "container": {"name": "debian", "rootfs": "/srv/kurumidroid/debian/rootfs"}
     }
   ]
 }
 ```
 
 ```bash
-sudo -H ./target/release/kurumi-containerd install ./rootfs.tar.zst
-sudo -H ./target/release/kurumi-containerd start
-sudo -H ./target/release/kurumi-containerd info
-sudo -H ./target/release/kurumi-containerd enter
-sudo -H ./target/release/kurumi-containerd stop
+sudo -H ./target/release/kurumidroid install ./rootfs.tar.zst
+sudo -H ./target/release/kurumidroid start
+sudo -H ./target/release/kurumidroid info
+sudo -H ./target/release/kurumidroid enter
+sudo -H ./target/release/kurumidroid stop
 ```
 
 For interactive management of all registered containers, run
-`sudo -H ./target/release/kurumi-containerd tui`. Select a running container and press
+`sudo -H ./target/release/kurumidroid tui`. Select a running container and press
 `s` to manage its systemd or OpenRC services in the current terminal.
 See [CLI usage](docs/en/usage.md) and [service controls](docs/en/usage.md#manage-container-services).
 
@@ -210,7 +210,7 @@ automatic fallback. This trusted mode shares host-visible PIDs and IPC, requires
 cgroup v2 (not `cgroup.kill`), and does not support a normal systemd system instance.
 The [deployable Dinit + s6/servicectl example](docs/en/servicectl.md) includes pinned
 upstream prerequisites, bootstrap/rollback, a demo unit and smoke commands. Go is
-only used to build the rootfs tools, never added to Kurumi's Rust dependencies.
+only used to build the rootfs tools, never added to Kurumidroid's Rust dependencies.
 Actual isolation is recorded in daemon memory per running generation; editing config does not
 change `run`, `enter`, `info`, `stop` or validation `scan`. `check` remains
 HOME/config-independent and reports each mode's requirements.
@@ -221,17 +221,17 @@ The JSON configuration format and path rules are documented in
 `-c/--config` entry points, see the [migration guide](docs/en/migration-config-pointer.md).
 
 Back up a stopped container with
-`sudo -H ./target/release/kurumi-containerd backup debian ./debian.zst`, or select
+`sudo -H ./target/release/kurumidroid backup debian ./debian.zst`, or select
 Backup in the TUI. The ID is the same `container.name` used by the runtime and TUI.
 See [backup and restore](docs/en/usage.md#back-up-a-container) for metadata limits
 and configuration files that must be saved separately.
 
-To move the rootfs and configuration together, use `export debian ./debian.kurumi`.
-On the destination, `import ./debian.kurumi --inspect` lists the external paths to map.
+To move the rootfs and configuration together, use `export debian ./debian.kurumidroid`.
+On the destination, `import ./debian.kurumidroid --inspect` lists the external paths to map.
 The CLI and TUI both support [portable package import](docs/en/usage.md#portable-packages).
 
 The CLI starts a detached daemon automatically when absent. Linux uses
-`/var/kurumi/socket.sock`. Android uses the `kurumi.containerd` Binder service
+`/var/kurumidroid/socket.sock`. Android uses the `kurumidroid` Binder service
 through `rsbinder`, with no socket fallback. The API keeps logs in memory until restart.
 Read daemon and CLI diagnostics at `/api/v1/logs/daemon` and background console output at
 `/api/v1/logs/boot` for all containers or `/api/v1/logs/{container}/boot` for one.
@@ -239,10 +239,10 @@ Runtime state and recovery metadata
 stay in memory. Daemon exit terminates tracked containers and triggers cleanup.
 
 The daemon also launches the built-in [HTTP API](docs/en/api.md) at `127.0.0.1:8080/api/v1`.
-All requests require a Bearer token. The default token file is `/var/kurumi/api.token`
-on Linux and `/dev/kurumi/api.token` on Android.
-The API uses the daemon's startup `HOME`. Set `KURUMI_API_READ_ONLY=true` or change
-`KURUMI_API_LISTEN` to another loopback address before starting the daemon.
+All requests require a Bearer token. The default token file is `/var/kurumidroid/api.token`
+on Linux and `/dev/kurumidroid/api.token` on Android.
+The API uses the daemon's startup `HOME`. Set `KURUMIDROID_API_READ_ONLY=true` or change
+`KURUMIDROID_API_LISTEN` to another loopback address before starting the daemon.
 
 ## Commands
 
@@ -295,6 +295,6 @@ Special thanks to the following projects and their contributors:
 
 ## License
 
-KurumiContainerd is licensed under the GNU General Public License v3.0 only
+Kurumidroid is licensed under the GNU General Public License v3.0 only
 (`GPL-3.0-only`). See
 [LICENSE](LICENSE).

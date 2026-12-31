@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-v3-only
 
 [app]
-name = "Kurumi Containerd"
-identifier = "app.kurumi.containerd"
+name = "Kurumidroid"
+identifier = "app.kurumidroid"
 icon = "icon.svg"
 
 [assets]

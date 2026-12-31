@@ -1,10 +1,10 @@
-# KurumiContainerd 使用文档
+# Kurumidroid 使用文档
 
 [简体中文](../zh/README.md) | [English](../en/README.md)
 
 [项目概览](../../README_CN.md) · [语言选择](../README.md)
 
-KurumiContainerd 在 Linux 和 Android 上管理特权 Linux 系统容器。运行容器需要
+Kurumidroid 在 Linux 和 Android 上管理特权 Linux 系统容器。运行容器需要
 root、匹配主机架构的 rootfs，以及相应内核功能。容器共享主机内核，root 保留
 capabilities；请使用可信的 rootfs 和命令。
 
@@ -28,6 +28,6 @@ Android root 模块用户可直接从 [Android 部署](android-module.md)开始�
 | [开发与验证](development.md) | 本地检查、feature 构建、跨平台编译、特权测试和基准 |
 | [实现状态与限制](status.md) | 当前能力、部署前提与尚未覆盖的场景 |
 
-文档中的 `kurumi-containerd` 假定程序已加入 PATH；源码构建可替换为
-`./target/release/kurumi-containerd`。Linux 示例统一使用 `sudo -H`，因此配置位于
+文档中的 `kurumidroid` 假定程序已加入 PATH；源码构建可替换为
+`./target/release/kurumidroid`。Linux 示例统一使用 `sudo -H`，因此配置位于
 root 的 HOME。备份 rootfs 时，请另行保存 `config.json` 和 bind mount 源数据。

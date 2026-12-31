@@ -15,24 +15,24 @@ esac
 timeout_path=$(command -v timeout 2>/dev/null)
 [ -n "$timeout_path" ] && [ -x "$timeout_path" ] || abort "Missing timeout command."
 if [ -d "$MODPATH/binaries" ]; then
-  [ -f "$MODPATH/binaries/$abi/kurumi-containerd" ] || abort "Missing binary: $abi"
-  mv "$MODPATH/binaries/$abi/kurumi-containerd" "$MODPATH/bin/kurumi-containerd.bin" || abort "Cannot install binary."
+  [ -f "$MODPATH/binaries/$abi/kurumidroid" ] || abort "Missing binary: $abi"
+  mv "$MODPATH/binaries/$abi/kurumidroid" "$MODPATH/bin/kurumidroid.bin" || abort "Cannot install binary."
   rm -rf "$MODPATH/binaries"
 fi
-[ -f "$MODPATH/bin/kurumi-containerd.bin" ] || abort "Missing runtime binary."
-set_perm "$MODPATH/bin/kurumi-containerd.bin" 0 0 0755
-set_perm "$MODPATH/bin/kurumi-containerd" 0 0 0755
-set_perm "$MODPATH/system/bin/kurumi-containerd" 0 0 0755
+[ -f "$MODPATH/bin/kurumidroid.bin" ] || abort "Missing runtime binary."
+set_perm "$MODPATH/bin/kurumidroid.bin" 0 0 0755
+set_perm "$MODPATH/bin/kurumidroid" 0 0 0755
+set_perm "$MODPATH/system/bin/kurumidroid" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
-data=${KURUMI_CONTAINERD_HOME:-/data/adb/kurumi-containerd}
+data=${KURUMIDROID_HOME:-/data/adb/kurumidroid}
 umask 077
 [ ! -L "$data" ] || abort "Persistent directory must not be a symlink."
-[ ! -L "$data/.kurumi-containerd" ] || abort "Persistent state directory must not be a symlink."
-mkdir -p "$data/.kurumi-containerd" || abort "Cannot create persistent directory."
+[ ! -L "$data/.kurumidroid" ] || abort "Persistent state directory must not be a symlink."
+mkdir -p "$data/.kurumidroid" || abort "Cannot create persistent directory."
 set_perm "$data" 0 0 0700
-set_perm "$data/.kurumi-containerd" 0 0 0700
+set_perm "$data/.kurumidroid" 0 0 0700
 if [ ! -e "$data/autostart.txt" ]; then
   printf '# One registered container name per line. Use foreground = false.\n' > "$data/autostart.txt"
 fi
 ui_print "Installed $abi. Persistent HOME: $data"
-ui_print "Configure .kurumi-containerd/config.json and autostart.txt under that HOME."
+ui_print "Configure .kurumidroid/config.json and autostart.txt under that HOME."

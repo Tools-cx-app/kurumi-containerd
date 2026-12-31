@@ -1,0 +1,12 @@
+[Unit]
+Description=Kurumidroid
+After=local-fs.target
+
+[Service]
+Type=simple
+Environment=HOME=/root
+ExecStart=/usr/bin/kurumidroid --name debian start --foreground
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

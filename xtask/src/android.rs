@@ -17,7 +17,7 @@ use crate::{build::ANDROID_ABIS, validate_version, workspace};
 
 #[derive(Args)]
 pub struct ModuleArgs {
-    /// Artifact root containing kurumi-containerd-android-<abi>/kurumi-containerd.
+    /// Artifact root containing kurumidroid-android-<abi>/kurumidroid.
     #[arg(long)]
     pub binaries: PathBuf,
     /// Destination directory, relative to the workspace root.
@@ -38,8 +38,8 @@ pub fn package(args: &ModuleArgs) -> Result<()> {
     let mut payloads = Vec::new();
     for abi in ANDROID_ABIS {
         let binary = binaries
-            .join(format!("kurumi-containerd-android-{abi}"))
-            .join("kurumi-containerd");
+            .join(format!("kurumidroid-android-{abi}"))
+            .join("kurumidroid");
         ensure!(
             binary.is_file() && binary.metadata()?.len() > 0,
             "Missing or empty binary: {}",
@@ -54,8 +54,8 @@ pub fn package(args: &ModuleArgs) -> Result<()> {
     archive.start_file("module.prop", options(0o644))?;
     write!(
         archive,
-        "id=kurumi-containerd\nname=KurumiContainerd\nversion={}\nversionCode={}\n\
-         author=KurumiContainerd contributors\n\
+        "id=kurumidroid\nname=Kurumidroid\nversion={}\nversionCode={}\n\
+         author=Kurumidroid contributors\n\
          description=Linux containers with configurable boot startup\n",
         args.version, args.version_code
     )?;
@@ -65,7 +65,7 @@ pub fn package(args: &ModuleArgs) -> Result<()> {
         append_file(
             &mut archive,
             &binary,
-            &format!("binaries/{abi}/kurumi-containerd"),
+            &format!("binaries/{abi}/kurumidroid"),
             0o755,
         )?;
     }
@@ -73,10 +73,7 @@ pub fn package(args: &ModuleArgs) -> Result<()> {
         append_file(&mut archive, &workspace().join(document), document, 0o644)?;
     }
     archive.finish()?;
-    let destination = output.join(format!(
-        "kurumi-containerd-{}-android-module.zip",
-        args.version
-    ));
+    let destination = output.join(format!("kurumidroid-{}-android-module.zip", args.version));
     temporary.persist(&destination)?;
     println!("{}", destination.display());
     Ok(())

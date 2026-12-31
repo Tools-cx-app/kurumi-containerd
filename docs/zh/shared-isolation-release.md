@@ -46,13 +46,13 @@ network namespace。启动时仍会检查实际配置、init 兼容性、安全�
 共享模式仅适用于可信服务。它会暴露宿主可见的 PID，并共享 SysV IPC/POSIX 消息队列。
 私有 `/dev/shm`、cgroup 和 seccomp 都不能提供 PID/IPC 隔离。普通 systemd 系统实例和
 依赖 PID 1 特性的 init 不受支持。自定义 supervisor 必须以前台运行，并避免触发宿主关机、
-全局信号和共享 IPC 清理。Kurumi 不会删除共享 IPC 对象。如果所有 supervisor 同时遭到
+全局信号和共享 IPC 清理。Kurumidroid 不会删除共享 IPC 对象。如果所有 supervisor 同时遭到
 SIGKILL、宿主关机或内核故障，用户态程序无法保证自动清理。
 
 ## 部署指南与验收证据
 
 [servicectl 指南](servicectl.md)固定了检查过的上游提交，并提供 rootfs 资源、运行依赖和
-具体命令。Dinit/s6/servicectl 仍是 rootfs 中的外部程序；Kurumi 的 Rust 依赖不包含 Go。
+具体命令。Dinit/s6/servicectl 仍是 rootfs 中的外部程序；Kurumidroid 的 Rust 依赖不包含 Go。
 这里只支持 servicectl 已实现的 unit 解析语义，不等同完整的 systemd 隔离能力。
 
 主机集成工作流会运行 `xtask test shared-isolation`。该命令只有在实际观察到断言成立时才报告

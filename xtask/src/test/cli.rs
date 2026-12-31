@@ -14,7 +14,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use kurumi_containerd_abi::{
+use kurumidroid_abi::{
     process::pidfd_open,
     signal::{Signal, kill},
     terminal::{PollEvents, poll},
@@ -168,11 +168,11 @@ impl Cli {
     fn configure(&self, mut command: Command, args: &[&str]) -> Command {
         command.env("HOME", &self.home).env("NO_COLOR", "1");
         for (key, _) in env::vars_os() {
-            if key.as_encoded_bytes().starts_with(b"KURUMI_API_") {
+            if key.as_encoded_bytes().starts_with(b"KURUMIDROID_API_") {
                 command.env_remove(key);
             }
         }
-        command.env("KURUMI_API_LISTEN", self.listen.to_string());
+        command.env("KURUMIDROID_API_LISTEN", self.listen.to_string());
         if let Some(name) = &self.name {
             command.arg("--name").arg(name);
         }

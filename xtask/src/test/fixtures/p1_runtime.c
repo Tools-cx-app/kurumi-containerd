@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "exec-check") == 0) return 0;
     const char *mode = getenv("MODE");
     if (strcmp(mode, "credentials") == 0) {
-        if (access("/run/systemd/system/systemd-journald.service.d/kurumi-containerd.conf", F_OK) == 0)
+        if (access("/run/systemd/system/systemd-journald.service.d/kurumidroid.conf", F_OK) == 0)
             goto wait;
         if (mkdir("/run/credential-propagation", 0700) < 0) goto wait;
         pid_t child = fork();

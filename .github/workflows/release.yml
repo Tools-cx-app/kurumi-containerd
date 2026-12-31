@@ -12,7 +12,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  KURUMI_WEBUI_PREBUILT: prebuilt/webui
+  KURUMIDROID_WEBUI_PREBUILT: prebuilt/webui
 
 jobs:
   validate:
@@ -119,8 +119,8 @@ jobs:
         if: matrix.platform == 'android'
         uses: actions/upload-artifact@v7
         with:
-          name: kurumi-containerd-android-${{ matrix.abi }}
-          path: target/${{ matrix.target }}/release/kurumi-containerd
+          name: kurumidroid-android-${{ matrix.abi }}
+          path: target/${{ matrix.target }}/release/kurumidroid
           if-no-files-found: error
       - name: Upload release artifact
         uses: actions/upload-artifact@v7
@@ -196,13 +196,13 @@ jobs:
       - name: Generate checksums
         working-directory: dist
         run: |
-          sha256sum -- kurumi-containerd-* > SHA256SUMS
+          sha256sum -- kurumidroid-* > SHA256SUMS
           sha256sum --check SHA256SUMS
       - name: Create release
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            dist/kurumi-containerd-*
+            dist/kurumidroid-*
             dist/SHA256SUMS
           body_path: /tmp/changelog.md
           prerelease: ${{ contains(needs.validate.outputs.version, '-') }}
@@ -224,7 +224,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir dist \
-            --pattern 'kurumi-containerd-*' --pattern SHA256SUMS
+            --pattern 'kurumidroid-*' --pattern SHA256SUMS
           cd dist
           sha256sum --check SHA256SUMS
       - name: Send release packages and checksums to Telegram
@@ -233,10 +233,10 @@ jobs:
         with:
           bot-token: ${{ secrets.BOT_TOKEN }}
           chat-id: ${{ secrets.CHAT_ID }}
-          tags: containerd
+          tags: kurumidroid
           is-release: "true"
           path: |
-            dist/kurumi-containerd-*
+            dist/kurumidroid-*
             dist/SHA256SUMS
 
   module:
@@ -248,7 +248,7 @@ jobs:
       - name: Download Android binaries
         uses: actions/download-artifact@v8
         with:
-          pattern: kurumi-containerd-android-*
+          pattern: kurumidroid-android-*
           path: artifacts
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable

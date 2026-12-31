@@ -1,0 +1,37 @@
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
+[package]
+name = "kurumidroid-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+servicectl = [
+  "kurumidroid-config/servicectl",
+  "kurumidroid-host/servicectl",
+]
+
+[dependencies]
+kurumidroid-config = { path = "../kurumidroid-config" }
+fs2.workspace = true
+kurumidroid-error = { workspace = true, features = ["runtime"] }
+kurumidroid-host.workspace = true
+kurumidroid-fs.workspace = true
+kurumidroid-abi.workspace = true
+libc.workspace = true
+procfs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shlex.workspace = true
+toml.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

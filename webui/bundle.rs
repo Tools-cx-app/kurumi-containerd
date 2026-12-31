@@ -71,8 +71,8 @@ pub fn validate(directory: &Path) -> Result<()> {
         "app/icon-180.png",
         "app/icon-192.png",
         "app/icon-512.png",
-        "pkg-web/kurumi_webui.js",
-        "pkg-web/kurumi_webui_bg.wasm",
+        "pkg-web/kurumidroid_webui.js",
+        "pkg-web/kurumidroid_webui_bg.wasm",
     ] {
         let path = directory.join(file);
         ensure!(
@@ -82,7 +82,7 @@ pub fn validate(directory: &Path) -> Result<()> {
         );
         eprintln!("WebUI {file}: {} bytes", path.metadata()?.len());
     }
-    let assets = directory.join("tessera/kurumi-webui");
+    let assets = directory.join("tessera/kurumidroid-webui");
     let mut fonts = Vec::new();
     for version in fs::read_dir(assets)? {
         for hash in fs::read_dir(version?.path())? {

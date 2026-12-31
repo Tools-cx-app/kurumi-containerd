@@ -20,7 +20,7 @@ use crate::components::tr;
 #[wasm_bindgen]
 extern "C" {
     type Terminal;
-    #[wasm_bindgen(js_namespace = kurumi, js_name = openTerminal, catch)]
+    #[wasm_bindgen(js_namespace = kurumidroid, js_name = openTerminal, catch)]
     async fn open_terminal(
         name: &str,
         close: &str,

@@ -5,16 +5,16 @@
 [文档目录](README.md)
 
 本文介绍如何选择已配置的容器、安装 rootfs、管理生命周期，以及导出和恢复容器。
-KurumiContainerd 需要执行特权主机操作；请只运行可信的 rootfs 和命令。
+Kurumidroid 需要执行特权主机操作；请只运行可信的 rootfs 和命令。
 
 <a id="invocation"></a>
 ## 调用与容器选择
 
 ```text
-kurumi-containerd [--name NAME] [--verbose] COMMAND
+kurumidroid [--name NAME] [--verbose] COMMAND
 ```
 
-登记文件为 `$HOME/.kurumi-containerd/config.json`，内容是非空 JSON 列表，各项包含完整配置，
+登记文件为 `$HOME/.kurumidroid/config.json`，内容是非空 JSON 列表，各项包含完整配置，
 且 `container.name` 必须唯一。大多数命令在只有一项时自动选择该项。存在多项时，
 在命令之前传入 `--name NAME`；名称必须完全匹配，区分大小写。
 `backup` 和 `export` 使用位置参数 `CONTAINER_ID` 选择 `container.name`。`import` 的 `--name`
@@ -53,7 +53,7 @@ tui
 命令结果和成功提示以纯文本输出到 stdout，不带时间戳或日志级别。`pid` 只输出 init PID 和换行：
 
 ```bash
-pid=$(sudo -H kurumi-containerd pid)
+pid=$(sudo -H kurumidroid pid)
 ```
 
 debug 构建将诊断日志写入 stdout，release 构建写入 stderr。默认级别是 INFO；
@@ -76,7 +76,7 @@ daemon 自动启动 [HTTP API](api.md)，默认监听 `127.0.0.1:8080`，使用�
 在路径后加 `/stream` 可实时跟踪日志。前台控制台以及 `run`、`enter` 会话的输出发送给调用方。
 长行或分次写出的行可能拆成多条记录。
 
-升级正在运行的 daemon 时，`sudo kurumi-containerd daemon-reload` 会加载新二进制并停止它管理的容器。
+升级正在运行的 daemon 时，`sudo kurumidroid daemon-reload` 会加载新二进制并停止它管理的容器。
 重新在后台启动容器后，即可查看控制台日志。仅升级兼容的主进程时，可使用[热升级](#live-reload)。
 
 <a id="terminal-manager"></a>
@@ -85,8 +85,8 @@ daemon 自动启动 [HTTP API](api.md)，默认监听 `127.0.0.1:8080`，使用�
 `tui` Cargo feature 默认关闭。构建时启用它以包含管理界面及其依赖：
 
 ```bash
-cargo build --release -p kurumi-containerd --features tui,servicectl
-sudo -H kurumi-containerd tui
+cargo build --release -p kurumidroid --features tui,servicectl
+sudo -H kurumidroid tui
 ```
 
 未启用该 feature 时不存在 `tui` 子命令。ratatui 管理界面列出 HOME 登记文件中的所有项，
@@ -117,7 +117,7 @@ Enter 对话框提供可选的 Shell command 字段：填写 `/bin/ash` 或 `/bi
 可指定 Alpine 登录 shell，留空则使用默认登录方式。
 
 在 Linux 上，交互和前台命令会打开独立图形终端，依次检测 `xterm`、`kitty`、`alacritty`。
-可将 `KURUMI_CONTAINERD_TERMINAL` 设置为其中一个可执行文件名或其路径，覆盖自动检测。
+可将 `KURUMIDROID_TERMINAL` 设置为其中一个可执行文件名或其路径，覆盖自动检测。
 终端会保持打开以便阅读结果，完成后手动关闭。在无图形环境的 Linux 和 Android 上，
 这些操作不可用，其他非交互操作仍可使用。若某项配置为 `container.foreground: true`，
 普通 start/restart 操作也会使用独立终端。
@@ -130,12 +130,12 @@ Enter 对话框提供可选的 Shell command 字段：填写 `/bin/ash` 或 `/bi
 所选配置项使用目录目标时：
 
 ```bash
-sudo -H kurumi-containerd install ./debian-rootfs.tar.zst
+sudo -H kurumidroid install ./debian-rootfs.tar.zst
 ```
 
 登记文件不存在、列表为空，或 `--name NAME` 指定的项不存在时，`install` 会先保存
 默认配置。新项以 NAME 命名；未指定名称且登记为空时使用 `default`。
-默认目录为 `$HOME/.kurumi-containerd/NAME.rootfs`；传入 `--size` 时改用
+默认目录为 `$HOME/.kurumidroid/NAME.rootfs`；传入 `--size` 时改用
 `NAME.img` 镜像。已有项保留原配置，多项时仍必须指定 `--name`，非法 JSON 不会被覆盖。
 配置先于解包保存，因此安装失败后仍可修改配置或重试。
 
@@ -143,7 +143,7 @@ sudo -H kurumi-containerd install ./debian-rootfs.tar.zst
 支持 `M`、`G`、`MiB`、`GiB` 等二进制容量后缀：
 
 ```bash
-sudo -H kurumi-containerd install ./debian-rootfs.tar.zst --size 8G
+sudo -H kurumidroid install ./debian-rootfs.tar.zst --size 8G
 ```
 
 容器必须已停止。现有目标需要 `--force`；替换内容会先暂存，只有提取及 init 校验成功后
@@ -160,8 +160,8 @@ ZIP 无法可靠保留 UID/GID 或设备节点。系统 rootfs 归档推荐使�
 导出前先停止源容器：
 
 ```bash
-sudo -H kurumi-containerd --name debian stop
-sudo -H kurumi-containerd backup debian ./debian.zst
+sudo -H kurumidroid --name debian stop
+sudo -H kurumidroid backup debian ./debian.zst
 ```
 
 `CONTAINER_ID` 是 JSON 中精确匹配、区分大小写的 `container.name`，不是 UUID。
@@ -196,7 +196,7 @@ ZIP 保留普通权限及安全的相对符号链接，但丢失所有权、时�
 恢复时选择目标配置项，再使用 `install`：
 
 ```bash
-sudo -H kurumi-containerd --name restored install ./debian.zst
+sudo -H kurumidroid --name restored install ./debian.zst
 ```
 
 镜像目标仍需 `--size`，现有目标仍需 `--force`。当前安装器只恢复普通文件的 tar xattr，
@@ -210,10 +210,10 @@ sudo -H kurumi-containerd --name restored install ./debian.zst
 在源设备停止容器并导出，在目标设备预览包。预览只读，无需 root 或已有配置。
 
 ```sh
-sudo -H kurumi-containerd --name debian stop
-sudo -H kurumi-containerd export debian ./debian.kurumi
+sudo -H kurumidroid --name debian stop
+sudo -H kurumidroid export debian ./debian.kurumidroid
 # 将文件复制到目标设备后执行
-kurumi-containerd import ./debian.kurumi --inspect
+kurumidroid import ./debian.kurumidroid --inspect
 ```
 
 预览会列出每个外部路径的键、源设备路径，以及绑定挂载的容器路径和读写模式。
@@ -221,15 +221,15 @@ kurumi-containerd import ./debian.kurumi --inspect
 例如，预览列出了 `mount.0` 和 `environment_file` 时，可执行以下命令。
 
 ```sh
-sudo -H kurumi-containerd --name debian-copy import ./debian.kurumi \
-  --map 'mount.0=/srv/new data' --map environment_file=/etc/kurumi/debian.env
+sudo -H kurumidroid --name debian-copy import ./debian.kurumidroid \
+  --map 'mount.0=/srv/new data' --map environment_file=/etc/kurumidroid/debian.env
 ```
 
 `mount.0` 对应第一项绑定挂载，后续依次编号。跨架构解释器使用 `binfmt.interpreter`。
 默认沿用包中的名称，导入会生成新 UUID，在注册表旁的私有目录安装 rootfs，再登记为已停止的容器。
 同名条目会被拒绝。使用 `--size 8G` 可将目标改为稀疏 ext4 镜像。导入期间需为压缩归档和安装后的 rootfs 同时预留空间。
 
-`.kurumi` v1 是 tar 容器，内含 `rootfs.tar.zst`、`manifest.json` 和 `manifest.sha256`。
+`.kurumidroid` v1 是 tar 容器，内含 `rootfs.tar.zst`、`manifest.json` 和 `manifest.sha256`。
 清单携带所选容器的配置和压缩 rootfs 的 SHA-256。预览验证清单，安装前再验证 rootfs。
 请只导入可信来源的包。配置中内联的环境变量会随包迁移。宿主环境文件和挂载源的内容需单独保存。
 rootfs 元数据、子挂载和易失性改动遵循本页的备份限制。
@@ -242,10 +242,10 @@ rootfs 元数据、子挂载和易失性改动遵循本页的备份限制。
 ## 生命周期
 
 ```bash
-sudo -H kurumi-containerd start
-sudo -H kurumi-containerd start --foreground
-sudo -H kurumi-containerd restart
-sudo -H kurumi-containerd stop
+sudo -H kurumidroid start
+sudo -H kurumidroid start --foreground
+sudo -H kurumidroid restart
+sudo -H kurumidroid stop
 ```
 
 后台 start 会脱离一个 monitor 进程。前台 start 将容器控制台连接到当前终端；
@@ -282,20 +282,20 @@ Alpine 使用 BusyBox 作为 PID 1 时，即使服务由 OpenRC 管理，也会�
 ```
 
 适用示例包括 Docker userns-remap、Podman、Flatpak 和 Bubblewrap。运行时保留常规
-`/proc` 和 `/sys` 挂载，并额外挂载新的 `/run/kurumi-containerd/proc`（可写）和
-`/run/kurumi-containerd/sys`（只读）视图。额外的 proc 视图可能暴露主机内核 sysctl，
+`/proc` 和 `/sys` 挂载，并额外挂载新的 `/run/kurumidroid/proc`（可写）和
+`/run/kurumidroid/sys`（只读）视图。额外的 proc 视图可能暴露主机内核 sysctl，
 降低隔离程度。仅应为可信容器启用此选项。
 
 <a id="enter-and-run"></a>
 ## 进入容器与执行命令
 
 ```bash
-sudo -H kurumi-containerd enter
-sudo -H kurumi-containerd enter developer
-sudo -H kurumi-containerd --name alpine enter --shell /bin/ash
-sudo -H kurumi-containerd --name alpine enter --shell '/bin/busybox ash'
-sudo -H kurumi-containerd run uname -a
-sudo -H kurumi-containerd run sh -c 'id && mount'
+sudo -H kurumidroid enter
+sudo -H kurumidroid enter developer
+sudo -H kurumidroid --name alpine enter --shell /bin/ash
+sudo -H kurumidroid --name alpine enter --shell '/bin/busybox ash'
+sudo -H kurumidroid run uname -a
+sudo -H kurumidroid run sh -c 'id && mount'
 ```
 
 `enter` 以指定用户打开交互式登录，默认用户为 `root`。`run` 直接执行其余参数。
@@ -323,19 +323,19 @@ Linux 上可运行 `cargo xtask test exec-interposition`，通过预加载的 `e
 ## 查看与恢复状态
 
 ```bash
-sudo -H kurumi-containerd info
-sudo -H kurumi-containerd pid
-sudo -H kurumi-containerd show
-sudo -H kurumi-containerd scan
+sudo -H kurumidroid info
+sudo -H kurumidroid pid
+sudo -H kurumidroid show
+sudo -H kurumidroid scan
 ```
 
 `info` 显示容器身份、实际隔离模式、init 与 monitor PID、init 系统、运行时长、内存用量、
 进程数、代次、rootfs 和 UUID。`pid` 返回 init PID。共享模式统计专属 cgroup 的递归成员，
 而不是宿主总量。`show` 列出 daemon 内存中跟踪的容器，`scan` 校验这些记录的进程身份。
 运行状态与恢复元数据均保存在内存。CLI 在 daemon 不存在时自动拉起它。
-Linux 使用 `/var/kurumi/socket.sock`，Android 使用 `kurumi.containerd` Binder 服务。
+Linux 使用 `/var/kurumidroid/socket.sock`，Android 使用 `kurumidroid` Binder 服务。
 通过 `/api/v1/logs/daemon` 查看请求日志。daemon 脱离终端并由 PID 1 收养。
-执行 `sudo kurumi-containerd daemon-reload` 会重启 daemon。旧 daemon 并行请求所有容器正常关机，
+执行 `sudo kurumidroid daemon-reload` 会重启 daemon。旧 daemon 并行请求所有容器正常关机，
 各容器的 monitor 在 `runtime.stop_timeout_seconds` 到期后强制终止仍在运行的 init。
 旧 daemon 最多等待 25 秒让 monitor 完成清理，随后退出。此时仍在运行的容器会被强制终止。
 新 daemon 使用空注册表。若 daemon 尚未运行，此命令会直接启动它。命令在新 daemon 响应后返回。
@@ -347,8 +347,8 @@ Linux 使用 `/var/kurumi/socket.sock`，Android 使用 `kurumi.containerd` Bind
 在 daemon 冷启动时的原安装位置用 rename 原子替换可执行文件，再通过新安装的 CLI 执行：
 
 ```bash
-sudo kurumi-containerd daemon-reload --live --check
-sudo kurumi-containerd daemon-reload --live
+sudo kurumidroid daemon-reload --live --check
+sudo kurumidroid daemon-reload --live
 ```
 
 两条命令都要求正在运行的 daemon 已支持交接，不会自动启动或降级到冷重启。旧版需要先在维护窗口
@@ -370,7 +370,7 @@ API 令牌和 Android Binder 前端保持不变。更新前端或修改启动设
 ## 主机能力检查
 
 ```bash
-sudo kurumi-containerd check
+sudo kurumidroid check
 ```
 
 `check` 独立于 HOME 和配置文件运行。它探测 namespace、seccomp、PTY、Unix 套接字、

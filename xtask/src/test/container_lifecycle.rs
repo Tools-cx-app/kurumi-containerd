@@ -37,39 +37,39 @@ impl Init {
                 let wants = units.join("multi-user.target.wants");
                 fs::create_dir_all(&wants)?;
                 fs::write(
-                    units.join("kurumi-lifecycle.service"),
+                    units.join("kurumidroid-lifecycle.service"),
                     "[Unit]
-Description=Kurumi lifecycle shutdown witness
+Description=Kurumidroid lifecycle shutdown witness
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/touch /var/lib/kurumi-lifecycle/ready
-ExecStop=/bin/touch /var/lib/kurumi-lifecycle/stopped
+ExecStart=/bin/touch /var/lib/kurumidroid-lifecycle/ready
+ExecStop=/bin/touch /var/lib/kurumidroid-lifecycle/stopped
 [Install]
 WantedBy=multi-user.target
 ",
                 )?;
                 symlink(
-                    "../kurumi-lifecycle.service",
-                    wants.join("kurumi-lifecycle.service"),
+                    "../kurumidroid-lifecycle.service",
+                    wants.join("kurumidroid-lifecycle.service"),
                 )?;
             }
             Self::Openrc => {
-                let service = root.join("etc/init.d/kurumi-lifecycle");
+                let service = root.join("etc/init.d/kurumidroid-lifecycle");
                 fs::write(
                     &service,
                     "#!/sbin/openrc-run
 depend() { after localmount; }
-start() { touch /var/lib/kurumi-lifecycle/ready; }
-stop() { touch /var/lib/kurumi-lifecycle/stopped; }
+start() { touch /var/lib/kurumidroid-lifecycle/ready; }
+stop() { touch /var/lib/kurumidroid-lifecycle/stopped; }
 ",
                 )?;
                 fs::set_permissions(service, fs::Permissions::from_mode(0o755))?;
                 let runlevel = root.join("etc/runlevels/default");
                 fs::create_dir_all(&runlevel)?;
                 symlink(
-                    "/etc/init.d/kurumi-lifecycle",
-                    runlevel.join("kurumi-lifecycle"),
+                    "/etc/init.d/kurumidroid-lifecycle",
+                    runlevel.join("kurumidroid-lifecycle"),
                 )?;
             }
             Self::Builtin => {}
@@ -115,8 +115,8 @@ impl Lifecycle {
             r#"
             test "$(hostname)" = "$1"
             test "$(awk '/^Pid:/ {print $2}' /proc/1/status)" = 1
-            test "$2" = builtin || test -f /var/lib/kurumi-lifecycle/ready
-            printf lifecycle-exec > /var/lib/kurumi-lifecycle/exec
+            test "$2" = builtin || test -f /var/lib/kurumidroid-lifecycle/ready
+            printf lifecycle-exec > /var/lib/kurumidroid-lifecycle/exec
         "#,
             "sh",
             &self.name,
@@ -169,7 +169,7 @@ impl Lifecycle {
             self.cli.output(&["pid"])?.failed()?;
             ensure!(!self.cli.run(&["show"])?.contains(&self.name));
             ensure!(
-                !Path::new("/sys/fs/cgroup/kurumi-containerd")
+                !Path::new("/sys/fs/cgroup/kurumidroid")
                     .join(&self.name)
                     .try_exists()?
             );
@@ -193,7 +193,7 @@ impl Lifecycle {
 }
 
 pub(super) fn run(binary: &Path, archive: &Path, init: Init) -> Result<()> {
-    let directory = super::temporary("kurumi-lifecycle-")?;
+    let directory = super::temporary("kurumidroid-lifecycle-")?;
     let root = directory.path().join("rootfs");
     let name = format!("lifecycle-{}-{}", init.name(), process::id());
     let mut container = json!({"name": name, "hostname": name, "rootfs": root, "network": "none"});
@@ -209,7 +209,7 @@ pub(super) fn run(binary: &Path, archive: &Path, init: Init) -> Result<()> {
     write_registry(&cli.home, &container, 30)?;
     cli.run(&["install", &archive.to_string_lossy()])?;
     fs::write(root.join("etc/hostname"), format!("{name}\n"))?;
-    let markers = root.join("var/lib/kurumi-lifecycle");
+    let markers = root.join("var/lib/kurumidroid-lifecycle");
     fs::create_dir_all(&markers)?;
     init.install_service(&root)?;
     let case = Lifecycle {

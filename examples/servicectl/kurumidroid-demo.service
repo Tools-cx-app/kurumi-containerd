@@ -1,0 +1,11 @@
+[Unit]
+Description=Kurumidroid shared PID/IPC lifecycle demonstrator
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/kurumidroid-demo
+Restart=no
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,36 @@
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
+[package]
+name = "kurumidroid-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+arc-swap.workspace = true
+axum.workspace = true
+futures-util.workspace = true
+kurumidroid-abi.workspace = true
+kurumidroid-config = { path = "../kurumidroid-config" }
+kurumidroid-daemon = { path = "../kurumidroid-daemon" }
+kurumidroid-error = { workspace = true, features = ["runtime"] }
+kurumidroid-host.workspace = true
+rust-embed = { version = "8.14.0", features = ["debug-embed", "include-exclude", "interpolate-folder-path"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[build-dependencies]
+anyhow.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+
+[lints]
+workspace = true

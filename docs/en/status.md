@@ -4,7 +4,7 @@
 
 [Documentation](README.md)
 
-KurumiContainerd is an early Rust implementation for privileged Linux and Android
+Kurumidroid is an early Rust implementation for privileged Linux and Android
 system containers. The core lifecycle is functional, but operators should evaluate
 it on disposable systems before relying on it. It shares the host kernel and
 expects trusted root filesystems and commands.

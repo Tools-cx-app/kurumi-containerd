@@ -57,7 +57,7 @@ Shared mode is only for trusted services. It exposes host-visible PIDs and
 shares SysV IPC/POSIX message queues. Private `/dev/shm`, cgroups and seccomp do
 not create PID/IPC isolation. Normal systemd system instances and PID-1-dependent
 inits are unsupported. Custom supervisors must remain foreground and avoid host
-shutdown, global signals and shared IPC cleanup. Kurumi does not erase shared IPC
+shutdown, global signals and shared IPC cleanup. Kurumidroid does not erase shared IPC
 objects. Simultaneous SIGKILL of every supervising process, host shutdown and
 kernel failure cannot have a user-space automatic-cleanup guarantee.
 
@@ -65,7 +65,7 @@ kernel failure cannot have a user-space automatic-cleanup guarantee.
 
 The [servicectl guide](servicectl.md) pins the inspected upstream commit and
 provides rootfs assets, runtime prerequisites and exact commands. Dinit/s6/
-servicectl remain external rootfs programs; no Go dependency enters Kurumi Rust.
+servicectl remain external rootfs programs; no Go dependency enters Kurumidroid Rust.
 Only implemented unit parser semantics apply, not full systemd isolation.
 
 `xtask test shared-isolation` is wired into the host integration workflow. It

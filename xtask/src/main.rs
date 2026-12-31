@@ -15,7 +15,7 @@ use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(about = "Build, package and test KurumiContainerd", version)]
+#[command(about = "Build, package and test Kurumidroid", version)]
 struct Cli {
     #[command(subcommand)]
     command: Task,

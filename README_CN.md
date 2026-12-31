@@ -1,17 +1,17 @@
-# KurumiContainerd
+# Kurumidroid
 
 [[zh](README_CN.md) / [en](README.md)]
 
-KurumiContainerd 是一个使用 Rust 编写的特权 Linux 容器运行时和命令行工具。它通过
+Kurumidroid 是一个使用 Rust 编写的特权 Linux 容器运行时和命令行工具。它通过
 Linux namespace、挂载、cgroup、网络及持久化 JSON 配置管理轻量级系统容器。
 
-项目名中的 **Kurumi** 是日语“胡桃”（くるみ）的罗马字，后缀
-**Containerd** 表明它是一个容器运行时项目。
+项目名 **Kurumidroid** 结合了日语“胡桃”（くるみ）的罗马字和 “droid”，
+体现项目同时面向 Linux 与 Android。
 
 本仓库只包含 CLI 和运行时，不包含 Android App。运行时在 Android 目标上编译
 和执行时，仍可按配置暴露部分 Android 主机资源。
 
-> KurumiContainerd 是容器运行时，不是安全沙箱。请只运行可信的 rootfs 和命令。
+> Kurumidroid 是容器运行时，不是安全沙箱。请只运行可信的 rootfs 和命令。
 
 ## 主要能力
 
@@ -43,7 +43,7 @@ Linux namespace、挂载、cgroup、网络及持久化 JSON 配置管理轻量�
 启动容器前可检查主机能力：
 
 ```bash
-sudo cargo run --release -p kurumi-containerd --features servicectl -- check
+sudo cargo run --release -p kurumidroid --features servicectl -- check
 ```
 
 ## 构建
@@ -59,7 +59,7 @@ cargo xtask dist --target x86_64-unknown-linux-gnu --release
 
 `build` 默认构建 debug；`--release` 同时启用支持共享 PID/IPC 的 `servicectl`。
 `--with-tui` 为 Linux 构建加入终端管理界面。宿主构建的二进制位于
-`target/release/kurumi-containerd`；`--target` 接受 Linux triple 或 Android
+`target/release/kurumidroid`；`--target` 接受 Linux triple 或 Android
 triple/ABI，产物位于 `target/<triple>/<profile>/`。
 
 `dist` 编译后打包到 `dist/`；`package` 接受相同选项，仅打包已有二进制，
@@ -78,8 +78,8 @@ Android 产物使用 NDK 覆盖四种 CI ABI，且不含 TUI。Linux 仅提供 r
 无需 root 即可运行基准测试：
 
 ```bash
-cargo bench -p kurumi-containerd-host --bench archive
-cargo bench -p kurumi-containerd-config --bench config --features servicectl
+cargo bench -p kurumidroid-host --bench archive
+cargo bench -p kurumidroid-config --bench config --features servicectl
 ```
 
 归档基准通过实际 `Rootfs` 接口测量 tar、gzip、xz、zstd、ZIP 的目录 rootfs 安装
@@ -101,9 +101,9 @@ cargo bench -p kurumi-containerd-config --bench config --features servicectl
 在同一台主机上对比修改前后的性能：
 
 ```bash
-cargo bench -p kurumi-containerd-host --bench archive -- --save-baseline before
+cargo bench -p kurumidroid-host --bench archive -- --save-baseline before
 # 修改代码后，与保存的基线对比。
-cargo bench -p kurumi-containerd-host --bench archive -- --baseline before
+cargo bench -p kurumidroid-host --bench archive -- --baseline before
 ```
 
 ### PID/IPC 生命周期对比
@@ -113,8 +113,8 @@ supervisor、共享模式的 supervisor 和共享模式的内置 init：
 
 ```bash
 cargo xtask build --release
-sudo target/release/kurumi-containerd check
-sudo target/debug/xtask test shared-pid-ipc-bench target/release/kurumi-containerd --iterations 20
+sudo target/release/kurumidroid check
+sudo target/debug/xtask test shared-pid-ipc-bench target/release/kurumidroid --iterations 20
 ```
 
 每种模式先预热一轮，之后轮换执行顺序，输出 `start`、`run`、`restart` 和 `stop` 的
@@ -145,13 +145,13 @@ Telegram 直接下载这些文件。Pull Request 或缺少任一 secret 时跳�
 
 压缩包包含可执行文件、许可证、README 和示例配置。
 Debian/RPM 包将程序安装到 `/usr/bin`，文档和示例配置安装到
-`/usr/share/doc/kurumi-containerd`。GNU 包要求系统 libc 不低于构建工具链使用的版本；
+`/usr/share/doc/kurumidroid`。GNU 包要求系统 libc 不低于构建工具链使用的版本；
 需要便携 Linux 程序时可使用 musl 压缩包。
 
 ## 快速开始
 
 ```bash
-sudo -H sh -c 'mkdir -p "$HOME/.kurumi-containerd" && exec vi "$HOME/.kurumi-containerd/config.json"'
+sudo -H sh -c 'mkdir -p "$HOME/.kurumidroid" && exec vi "$HOME/.kurumidroid/config.json"'
 ```
 
 参考 [config.example.json](config.example.json)，将所有配置写入这个文件，并修改 rootfs 路径：
@@ -162,43 +162,43 @@ sudo -H sh -c 'mkdir -p "$HOME/.kurumi-containerd" && exec vi "$HOME/.kurumi-con
   "containers": [
     {
       "runtime": {},
-      "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs"}
+      "container": {"name": "debian", "rootfs": "/srv/kurumidroid/debian/rootfs"}
     }
   ]
 }
 ```
 
 ```bash
-sudo -H ./target/release/kurumi-containerd install ./rootfs.tar.zst
-sudo -H ./target/release/kurumi-containerd start
-sudo -H ./target/release/kurumi-containerd info
-sudo -H ./target/release/kurumi-containerd enter
-sudo -H ./target/release/kurumi-containerd stop
+sudo -H ./target/release/kurumidroid install ./rootfs.tar.zst
+sudo -H ./target/release/kurumidroid start
+sudo -H ./target/release/kurumidroid info
+sudo -H ./target/release/kurumidroid enter
+sudo -H ./target/release/kurumidroid stop
 ```
 
-使用 `sudo -H ./target/release/kurumi-containerd tui` 可打开 ratatui 管理界面，
+使用 `sudo -H ./target/release/kurumidroid tui` 可打开 ratatui 管理界面，
 浏览所有已登记容器并执行现有 CLI 命令。按键、配置选择和终端要求见
 [CLI 使用](docs/zh/usage.md)。JSON 配置格式和路径规则见[配置参考](docs/zh/configuration.md)；
 从已删除的 `-c/--config` 入口迁移时，参阅[配置入口迁移指南](docs/zh/migration-config-pointer.md)。
 
-备份示例：`sudo -H ./target/release/kurumi-containerd backup debian ./debian.zst`。
+备份示例：`sudo -H ./target/release/kurumidroid backup debian ./debian.zst`。
 先停止容器；`debian` 统一使用 JSON 中的 `container.name`，与运行时、TUI 一致。
 TUI 选择容器后使用 Backup 输入输出路径；备份不包含 config.json，ZIP 有元数据限制，
 详见[备份与恢复说明](docs/zh/usage.md#back-up-a-container)。
 
-换设备时，使用 `export debian ./debian.kurumi` 打包所选配置和 rootfs。在目标设备运行
-`import ./debian.kurumi --inspect` 查看需要映射的外部路径。CLI 和 TUI 都支持导入。
+换设备时，使用 `export debian ./debian.kurumidroid` 打包所选配置和 rootfs。在目标设备运行
+`import ./debian.kurumidroid --inspect` 查看需要映射的外部路径。CLI 和 TUI 都支持导入。
 详见[迁移容器到另一台设备](docs/zh/usage.md#portable-packages)。
 
-CLI 在 daemon 不存在时自动拉起它。Linux 使用 `/var/kurumi/socket.sock`，Android 通过
-`rsbinder` 访问 `kurumi.containerd` Binder 服务，不回退到 Unix socket。
+CLI 在 daemon 不存在时自动拉起它。Linux 使用 `/var/kurumidroid/socket.sock`，Android 通过
+`rsbinder` 访问 `kurumidroid` Binder 服务，不回退到 Unix socket。
 日志只保存在内存中，重启后清空。`/api/v1/logs/daemon` 返回 daemon 和客户端诊断，
 `/api/v1/logs/boot` 返回所有容器的启动日志，`/api/v1/logs/{container}/boot` 返回指定容器的启动日志。
 
 daemon 同时拉起内置的 [Axum HTTP API](docs/zh/api.md)，默认地址为 `127.0.0.1:8080/api/v1`。
-Bearer 令牌默认保存在 Linux 的 `/var/kurumi/api.token` 或 Android 的 `/dev/kurumi/api.token`，仅限 root 使用。无需单独启动或启用 Cargo feature。
-API 使用 daemon 启动时的 `HOME`。启动前可设置 `KURUMI_API_READ_ONLY=true`，
-也可用 `KURUMI_API_LISTEN` 指定其他回环地址。
+Bearer 令牌默认保存在 Linux 的 `/var/kurumidroid/api.token` 或 Android 的 `/dev/kurumidroid/api.token`，仅限 root 使用。无需单独启动或启用 Cargo feature。
+API 使用 daemon 启动时的 `HOME`。启动前可设置 `KURUMIDROID_API_READ_ONLY=true`，
+也可用 `KURUMIDROID_API_LISTEN` 指定其他回环地址。
 
 缺少 PID/IPC namespace 的内核可显式设置 `"isolation": "shared-pid-ipc"`，
 省略 `init` 即可用内置进程保持容器运行，再通过 `run` 或 `enter` 执行命令。
@@ -207,7 +207,7 @@ API 使用 daemon 启动时的 `HOME`。启动前可设置 `KURUMI_API_READ_ONLY
 和 IPC，仅供可信工作负载，必须有 cgroup v2，但不要求 `cgroup.kill`。不支持普通
 systemd 系统实例。[Dinit + s6/servicectl 部署示例](docs/zh/servicectl.md)提供固定上游
 提交、运行依赖、完整启动/回滚、最小业务 unit 和验收命令。Go 仅用于构建 rootfs
-服务工具，不加入 Kurumi 的 Rust 依赖。运行代际持久化实际隔离模式，修改 JSON
+服务工具，不加入 Kurumidroid 的 Rust 依赖。运行代际持久化实际隔离模式，修改 JSON
 不会改变现有实例的 run/enter/info/stop/scan 行为。`check` 不读取 HOME 或配置，
 分项报告两种模式的能力要求；启动时仍检查选定模式的实际前提。
 
@@ -263,5 +263,5 @@ check                   检查主机能力
 
 ## 许可证
 
-KurumiContainerd 使用 GNU 通用公共许可证第 3 版（仅限此版本，`GPL-3.0-only`），详见
+Kurumidroid 使用 GNU 通用公共许可证第 3 版（仅限此版本，`GPL-3.0-only`），详见
 [LICENSE](LICENSE)。

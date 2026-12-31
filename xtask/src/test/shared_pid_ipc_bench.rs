@@ -122,7 +122,7 @@ fn measure(modes: &mut [Mode], iterations: usize) -> Result<()> {
 }
 
 pub(super) fn run(binary: &Path, iterations: usize) -> Result<()> {
-    let temp = super::temporary("kurumi-shared-bench-")?;
+    let temp = super::temporary("kurumidroid-shared-bench-")?;
     let directory = temp.path();
     if !preflight(directory)? || !writable_hierarchy()? || !build_init(directory)? {
         return Ok(());

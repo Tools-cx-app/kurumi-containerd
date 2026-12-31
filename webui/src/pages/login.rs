@@ -63,7 +63,7 @@ pub fn login(app: App, mobile: bool) {
                                     include_bytes!("../../icon.svg"),
                                 ));
                             gap(12.0);
-                            text("Kurumi Containerd")
+                            text("Kurumidroid")
                                 .modifier(Modifier::new().weight(1.0))
                                 .style(style(17.0, 650));
                             language_button();

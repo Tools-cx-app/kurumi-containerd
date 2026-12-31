@@ -16,16 +16,16 @@ API 使用 daemon 启动时的 `HOME` 查找容器配置，不能通过请求切
 登录表单和管理页面由 Tessera 在 WebAssembly 中渲染。
 
 `/api/v1` 下的所有接口（包括事件流）都需要 `Authorization: Bearer <token>`。
-Linux 默认令牌路径是 `/var/kurumi/api.token`，
-Android 是 `/dev/kurumi/api.token`。首次启动自动创建，文件权限为 `0600`。请将令牌视作 root 管理权限，
+Linux 默认令牌路径是 `/var/kurumidroid/api.token`，
+Android 是 `/dev/kurumidroid/api.token`。首次启动自动创建，文件权限为 `0600`。请将令牌视作 root 管理权限，
 仅在可信设备上使用，不要通过代理公开端口。仅安装或导入可信归档，容器不是安全沙箱。
 
 以下示例在 Linux root shell 中执行，使用标准输入向 curl 传递认证头：
 
 ```sh
-kurumi-containerd show
+kurumidroid show
 api() {
-  printf 'Authorization: Bearer %s\n' "$(cat /var/kurumi/api.token)" |
+  printf 'Authorization: Bearer %s\n' "$(cat /var/kurumidroid/api.token)" |
     curl -sS --noproxy '*' -H @- "$@"
 }
 base=http://127.0.0.1:8080/api/v1
@@ -40,11 +40,11 @@ api -N "$base/containers/debian/stats/stream"
 
 | 变量 | 默认值及约束 |
 | --- | --- |
-| `KURUMI_API_LISTEN` | `127.0.0.1:8080`，仅允许回环 IP |
-| `KURUMI_API_TOKEN_FILE` | 不设置时自动生成；自定义文件需已存在、root 私有、单硬链接、32 至 1024 字节可打印非空白 ASCII |
-| `KURUMI_API_READ_ONLY` | `false`；设为 `true` 时仅允许 GET 和 HEAD |
-| `KURUMI_API_MAX_CONNECTIONS` | `64`，范围 1 至 1024，包括 SSE |
-| `KURUMI_API_MAPPINGS` | 预先批准的导入路径别名，如 `data=/srv/data,env=/etc/example.env` |
+| `KURUMIDROID_API_LISTEN` | `127.0.0.1:8080`，仅允许回环 IP |
+| `KURUMIDROID_API_TOKEN_FILE` | 不设置时自动生成；自定义文件需已存在、root 私有、单硬链接、32 至 1024 字节可打印非空白 ASCII |
+| `KURUMIDROID_API_READ_ONLY` | `false`；设为 `true` 时仅允许 GET 和 HEAD |
+| `KURUMIDROID_API_MAX_CONNECTIONS` | `64`，范围 1 至 1024，包括 SSE |
+| `KURUMIDROID_API_MAPPINGS` | 预先批准的导入路径别名，如 `data=/srv/data,env=/etc/example.env` |
 
 ## 路由
 
@@ -61,7 +61,7 @@ api -N "$base/containers/debian/stats/stream"
 | GET / DELETE | `/files/{id}` | 下载二进制文件或删除文件（204） |
 | POST | `/containers/{name}/install` | `{"file_id":"UUID","force":false}`，镜像安装另传 `size_bytes` |
 | POST | `/containers/{name}/backup` | 备份已停止容器，`{"format":"zst"}`，也支持 `xz`、`tar`、`zip` |
-| POST | `/containers/{name}/export` | 导出已停止容器的配置及 rootfs 为 `.kurumi` |
+| POST | `/containers/{name}/export` | 导出已停止容器的配置及 rootfs 为 `.kurumidroid` |
 | POST | `/containers/import/inspect` | `{"file_id":"UUID"}`，校验清单并列出所需映射键 |
 | POST | `/containers/import` | `{"file_id":"UUID","name":"copy","mappings":{"mount.0":"data"}}`，可选 `size_bytes`；映射值只能使用预设别名 |
 | GET | `/tasks`、`/tasks/{id}`、`/tasks/{id}/stream` | 任务列表、详情和任务 SSE |
@@ -120,7 +120,7 @@ api -T rootfs.tar.zst -X POST "$base/files"
 api -H 'Content-Type: application/json' -d '{"file_id":"上传返回的 UUID"}' "$base/containers/debian/install"
 api -N "$base/tasks/任务UUID/stream"
 api -X POST "$base/containers/debian/export"
-api -o debian.kurumi "$base/files/导出任务返回的文件UUID"
+api -o debian.kurumidroid "$base/files/导出任务返回的文件UUID"
 ```
 
 安装、备份、导入、导出返回 `202` 和 `data.id`。监听 `task.updated`、`task.completed`、`task.failed` 或轮询详情。

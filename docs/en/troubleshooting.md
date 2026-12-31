@@ -8,8 +8,8 @@ Keep the full error chain and enable `--verbose` for diagnostics. These Linux
 examples assume the executable is on PATH:
 
 ```sh
-sudo kurumi-containerd check
-sudo -H kurumi-containerd --name debian --verbose info
+sudo kurumidroid check
+sudo -H kurumidroid --name debian --verbose info
 ```
 
 Release diagnostics go to stderr; debug diagnostics go to stdout. Ordinary
@@ -40,7 +40,7 @@ restricted outer container may lack namespace or mount privileges.
 
 For limits, verify controller availability and writable hierarchy access. Cgroup
 v2 requires requested controllers in both the hierarchy root and the
-`kurumi-containerd` parent's `cgroup.subtree_control`; preserve existing settings
+`kurumidroid` parent's `cgroup.subtree_control`; preserve existing settings
 while diagnosing. Shared mode always needs an exclusive writable cgroup v2
 subtree and cgroup namespaces, even without limits. It does not require `cgroup.kill`.
 
@@ -81,8 +81,8 @@ rootfs archive created with `backup`. See [Migrate a container to another host](
 
 | Symptom | Check and action |
 | --- | --- |
-| Missing, unknown or duplicate mapping | Run `kurumi-containerd import ./debian.kurumi --inspect`. Supply exactly one `--map KEY=/absolute/path` for each listed key, using an existing path on the destination host. |
-| `container 'debian' already exists` | Choose an unused destination name, for example `sudo -H kurumi-containerd --name debian-copy import ./debian.kurumi`, and include any required mappings. |
+| Missing, unknown or duplicate mapping | Run `kurumidroid import ./debian.kurumidroid --inspect`. Supply exactly one `--map KEY=/absolute/path` for each listed key, using an existing path on the destination host. |
+| `container 'debian' already exists` | Choose an unused destination name, for example `sudo -H kurumidroid --name debian-copy import ./debian.kurumidroid`, and include any required mappings. |
 | Manifest or rootfs SHA-256 mismatch | Copy the package again from the trusted source, or export a fresh copy. Inspection checks the manifest checksum. Import also checks the compressed rootfs before installation. |
 
 ## Recovery and Android startup

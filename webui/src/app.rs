@@ -35,9 +35,9 @@ use crate::{
 
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(js_namespace = kurumi, js_name = displayChanged)]
+    #[wasm_bindgen(js_namespace = kurumidroid, js_name = displayChanged)]
     async fn display_changed();
-    #[wasm_bindgen(js_namespace = kurumi)]
+    #[wasm_bindgen(js_namespace = kurumidroid)]
     fn language(zh: bool);
 }
 
@@ -136,9 +136,9 @@ fn header(app: App, mobile: bool) {
                 .tint(colors.primary);
             gap(10.0);
             text(if mobile {
-                "Kurumi"
+                "Kurumidroid"
             } else {
-                "Kurumi Containerd"
+                "Kurumidroid"
             })
             .style(style(19.0, 650))
             .modifier(Modifier::new().weight(1.0))

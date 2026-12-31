@@ -11,7 +11,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use kurumi_containerd_abi::{
+use kurumidroid_abi::{
     fs::{MountFlags, mount, unmount},
     terminal::open_pty,
 };
@@ -257,7 +257,7 @@ fn mounted(args: &Args, directory: &Path, registry: &Path) -> Result<()> {
 pub(super) fn run(mut args: Args) -> Result<()> {
     args.binary = resolve(&args.binary)?;
     crate::run(Command::new(&args.binary).arg("check"))?;
-    let temp = super::temporary("kurumi-binfmt-")?;
+    let temp = super::temporary("kurumidroid-binfmt-")?;
     let registry = temp.path().join("registry");
     fs::create_dir(&registry)?;
     mount(

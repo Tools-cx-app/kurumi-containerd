@@ -36,17 +36,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-运行 `cargo test -p kurumi-containerd-api` 可在无特权下验证 HTTP、文件传输、监控和 SSE。
+运行 `cargo test -p kurumidroid-api` 可在无特权下验证 HTTP、文件传输、监控和 SSE。
 主机能力检查通过后，在 Linux 使用 release 二进制运行
-`sudo python3 crates/kurumi-containerd-api/tests/daemon.py target/release/kurumi-containerd`，
+`sudo python3 crates/kurumidroid-api/tests/daemon.py target/release/kurumidroid`，
 在独立挂载和 PID 命名空间内验证 API 自动启动、认证、重载和关闭。
 
-缩小测试范围可使用 `cargo test -p kurumi-containerd-config`，或在包名后追加
+缩小测试范围可使用 `cargo test -p kurumidroid-config`，或在包名后追加
 测试名称子串。不要在 Cargo 命令中添加 `--locked`。
 
 ## Feature 与构建
 
-CLI 包名为 `kurumi-containerd`，默认不启用可选 feature：
+CLI 包名为 `kurumidroid`，默认不启用可选 feature：
 
 | 构建选项 | 行为 |
 | --- | --- |
@@ -80,8 +80,8 @@ cargo xtask build
 ```
 
 使用 `cargo xtask webui --release` 可单独构建前端。Tessera 将产物写入
-`webui/target/browser/<profile>/gen/web/`。设置 `KURUMI_WEBUI_PREBUILT=1` 可复用对应 profile 的产物。
-CI 在每次工作流中构建一次，其余任务设置 `KURUMI_WEBUI_PREBUILT=prebuilt/webui`，
+`webui/target/browser/<profile>/gen/web/`。设置 `KURUMIDROID_WEBUI_PREBUILT=1` 可复用对应 profile 的产物。
+CI 在每次工作流中构建一次，其余任务设置 `KURUMIDROID_WEBUI_PREBUILT=prebuilt/webui`，
 从相对于工作区根目录的指定路径读取下载的产物。
 
 ## 内嵌 QEMU
@@ -92,8 +92,8 @@ Linux、TUI 和 Android 共用相同主机架构的产物。构建脚本固定�
 和 [tonistiigi/binfmt 构建配方及补丁](https://github.com/tonistiigi/binfmt/tree/e29e7d72c9672c8c8bf846655ab149b50e1a62bd)。
 
 本地使用 Git 和 Docker Buildx。构建容器安装目标架构的开发包时跳过安装脚本，
-无需预先注册 QEMU；`llvm-strip` 也在容器内运行。先指定**运行 Kurumi 的主机架构**
-（`x86_64`、`aarch64`、`arm`、`x86` 或 `riscv64`），再构建 Kurumi。例如：
+无需预先注册 QEMU；`llvm-strip` 也在容器内运行。先指定**运行 Kurumidroid 的主机架构**
+（`x86_64`、`aarch64`、`arm`、`x86` 或 `riscv64`），再构建 Kurumidroid。例如：
 
 ```sh
 bash xtask/qemu-user.sh aarch64
@@ -139,7 +139,7 @@ cargo xtask android-module --binaries artifacts --version-code 42
 查找产物，也支持自定义 target 目录。所有相对路径从 workspace 根目录解析。
 
 模块打包要求四个 ABI 的非空 release 文件都位于
-`artifacts/kurumi-containerd-android-<abi>/kurumi-containerd`。
+`artifacts/kurumidroid-android-<abi>/kurumidroid`。
 模块保留安装、启动脚本，并加入版本信息、许可证和示例配置。
 `--version-code` 必须是正的 32 位整数。
 
@@ -156,7 +156,7 @@ GNU Linux 目标还会生成 Debian/RPM 包，需要 `readelf`、`dpkg-deb`、`r
 
 ```sh
 cargo xtask build
-cargo xtask test config-pointer target/debug/kurumi-containerd
+cargo xtask test config-pointer target/debug/kurumidroid
 cargo xtask test exec-interposition
 ```
 
@@ -168,10 +168,10 @@ cargo xtask test exec-interposition
 
 ```sh
 cargo xtask build --release
-sudo target/release/kurumi-containerd check
-sudo target/debug/xtask test daemon target/release/kurumi-containerd
-sudo target/debug/xtask test p1-runtime target/release/kurumi-containerd
-sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
+sudo target/release/kurumidroid check
+sudo target/debug/xtask test daemon target/release/kurumidroid
+sudo target/debug/xtask test p1-runtime target/release/kurumidroid
+sudo target/debug/xtask test shared-isolation target/release/kurumidroid
 ```
 
 `p1-runtime` 检查 credential 挂载传播、控制台、1 MiB 后台 PTY 输出和 cgroup v2
@@ -179,7 +179,7 @@ sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
 报告 SKIP。生命周期测试另需匹配主机架构的 LXC rootfs。
 
 ```sh
-sudo target/debug/xtask test container-lifecycle target/release/kurumi-containerd ./rootfs.tar.xz systemd
+sudo target/debug/xtask test container-lifecycle target/release/kurumidroid ./rootfs.tar.xz systemd
 # Alpine 使用 openrc，共享 PID/IPC 的内置 init 使用 builtin。
 ```
 
@@ -192,8 +192,8 @@ SKIP 表示未验证该项，不能记为通过。
 无需 root 的基准：
 
 ```sh
-cargo bench -p kurumi-containerd-host --bench archive
-cargo bench -p kurumi-containerd-config --bench config --features servicectl
+cargo bench -p kurumidroid-host --bench archive
+cargo bench -p kurumidroid-config --bench config --features servicectl
 ```
 
 结果位于 `target/criterion/`，比较前后版本时保持同一主机和工具链。

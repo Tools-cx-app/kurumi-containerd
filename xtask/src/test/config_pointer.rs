@@ -27,16 +27,15 @@ pub(super) fn run(binary: &Path) -> Result<()> {
     missing.failed()?;
     ensure!(missing.text().contains("HOME"), "{}", missing.text());
 
-    let home = super::temporary("kurumi-json-")?;
-    let registry = home.path().join(".kurumi-containerd");
+    let home = super::temporary("kurumidroid-json-")?;
+    let registry = home.path().join(".kurumidroid");
     let path = registry.join("config.json");
     let reject = |args: &[&str], expected: &str| -> Result<String> {
         let mut command = Command::new(binary);
         command.env("NO_COLOR", "1").args(args);
-        command.env("HOME", home.path()).env(
-            "KURUMI_CONTAINERD_CONFIG",
-            home.path().join("obsolete.toml"),
-        );
+        command
+            .env("HOME", home.path())
+            .env("KURUMIDROID_CONFIG", home.path().join("obsolete.toml"));
         let result = output(&mut command, 20)?;
         result.failed()?;
         let text = result.text();

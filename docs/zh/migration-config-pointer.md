@@ -6,9 +6,9 @@
 
 ## 变更内容
 
-全部容器设置保存在 `$HOME/.kurumi-containerd/config.json` 中，顶层是由完整配置对象
+全部容器设置保存在 `$HOME/.kurumidroid/config.json` 中，顶层是由完整配置对象
 组成的非空列表。不再支持旧的外层 `name`/`file` 指针或独立 TOML 加载。
-CLI `-c/--config` 和 `KURUMI_CONTAINERD_CONFIG` 也不受支持。
+CLI `-c/--config` 和 `KURUMIDROID_CONFIG` 也不受支持。
 
 `container.name` 统一用于 CLI 选择、备份、TUI 和 Android 自启动。
 运行时状态格式保持不变。
@@ -20,7 +20,7 @@ CLI `-c/--config` 和 `KURUMI_CONTAINERD_CONFIG` 也不受支持。
    JSON 列表。Python 3.11 或更高版本可以转换单份 TOML，不修改源文件：
 
 ```sh
-python3 - /srv/kurumi/debian/kurumi-containerd.toml > /tmp/kurumi-config.json <<'PYTHON'
+python3 - /srv/kurumidroid/debian/kurumidroid.toml > /tmp/kurumidroid-config.json <<'PYTHON'
 import json, sys, tomllib
 with open(sys.argv[1], "rb") as source:
     print(json.dumps([tomllib.load(source)], indent=2))
@@ -37,7 +37,7 @@ PYTHON
    所使用的 HOME。使用 root 时，编辑和运行都应一致地使用 `sudo -H`：
 
 ```sh
-sudo -H sh -c 'mkdir -p "$HOME/.kurumi-containerd"; exec vi "$HOME/.kurumi-containerd/config.json"'
+sudo -H sh -c 'mkdir -p "$HOME/.kurumidroid"; exec vi "$HOME/.kurumidroid/config.json"'
 ```
 
 结果结构如下；请保留实际 UUID 和设置：
@@ -48,7 +48,7 @@ sudo -H sh -c 'mkdir -p "$HOME/.kurumi-containerd"; exec vi "$HOME/.kurumi-conta
   "containers": [
     {
       "runtime": {"stop_timeout_seconds": 15},
-      "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs", "init": "/sbin/init"}
+      "container": {"name": "debian", "rootfs": "/srv/kurumidroid/debian/rootfs", "init": "/sbin/init"}
     }
   ]
 }
@@ -59,8 +59,8 @@ sudo -H sh -c 'mkdir -p "$HOME/.kurumi-containerd"; exec vi "$HOME/.kurumi-conta
 列表包含多个条目时，将 `--name NAME` 写在子命令前：
 
 ```sh
-sudo -H kurumi-containerd --name debian info
-sudo -H kurumi-containerd check
+sudo -H kurumidroid --name debian info
+sudo -H kurumidroid check
 ```
 
 `info` 加载并校验选中配置；容器停止时仍可能报告容器未运行。

@@ -13,26 +13,26 @@ use crate::state::{Page, Task};
 
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(js_namespace = kurumi, catch)]
+    #[wasm_bindgen(js_namespace = kurumidroid, catch)]
     async fn choose(
         operation: &str,
         target: &str,
         manifest: &str,
         signal: &AbortSignal,
     ) -> std::result::Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_namespace = kurumi, catch)]
+    #[wasm_bindgen(js_namespace = kurumidroid, catch)]
     async fn upload(
         file: JsValue,
         authorization: &str,
         signal: &AbortSignal,
     ) -> std::result::Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_namespace = kurumi, catch)]
+    #[wasm_bindgen(js_namespace = kurumidroid, catch)]
     async fn save(
         response: Response,
         name: &str,
         signal: &AbortSignal,
     ) -> std::result::Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_namespace = kurumi)]
+    #[wasm_bindgen(js_namespace = kurumidroid)]
     fn finish();
 }
 
@@ -144,7 +144,7 @@ async fn download(client: &Client, file: &str, name: &str, signal: &AbortSignal)
         .next()
         .unwrap_or_default();
     let extension = match extension {
-        "zst" | "xz" | "tar" | "zip" | "kurumi" => extension,
+        "zst" | "xz" | "tar" | "zip" | "kurumidroid" => extension,
         _ => "archive",
     };
     save(response, &format!("{name}.{extension}"), signal)

@@ -1,0 +1,19 @@
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
+[package]
+name = "kurumidroid-fs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kurumidroid-abi.workspace = true
+kurumidroid-error = { workspace = true, features = ["runtime"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

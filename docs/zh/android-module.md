@@ -7,7 +7,7 @@
 ## 要求与安装
 
 通过 Magisk、KernelSU 或 APatch Manager 安装
-`kurumi-containerd-<version>-android-module.zip`，然后重启。
+`kurumidroid-<version>-android-module.zip`，然后重启。
 要求 Android 10（API 29）或更高版本，以及可用的 `timeout` 命令。
 ZIP 包含 `arm64-v8a`、`armeabi-v7a`、`x86_64`、`x86` 二进制，
 安装时自动选择设备架构。
@@ -15,10 +15,10 @@ ZIP 包含 `arm64-v8a`、`armeabi-v7a`、`x86_64`、`x86` 二进制，
 模块提供特权 CLI 和启动脚本。容器操作仍要求内核支持其使用的 namespace、挂载和资源
 管理功能。请只运行可信的 rootfs 和命令。
 
-CLI 通过 `rsbinder` 访问 `kurumi.containerd` 服务。root 所在的 SELinux 域需要能使用
+CLI 通过 `rsbinder` 访问 `kurumidroid` 服务。root 所在的 SELinux 域需要能使用
 Binder、向 Android ServiceManager 注册和查询该服务，并传递文件描述符。这与是否将
-Binder 设备暴露给容器无关。以 root 执行 `kurumi-containerd show` 后，可用
-`service check kurumi.containerd` 确认注册状态。注册失败时检查 CLI 诊断
+Binder 设备暴露给容器无关。以 root 执行 `kurumidroid show` 后，可用
+`service check kurumidroid` 确认注册状态。注册失败时检查 CLI 诊断
 和 SELinux 拒绝记录。从旧版 Unix socket daemon 升级时请重启设备，让旧实例释放锁。
 
 ## 持久化文件与命令
@@ -26,8 +26,8 @@ Binder 设备暴露给容器无关。以 root 执行 `kurumi-containerd show` �
 模块将持久化数据放在模块安装目录之外：
 
 ```text
-/data/adb/kurumi-containerd/
-├── .kurumi-containerd/config.json
+/data/adb/kurumidroid/
+├── .kurumidroid/config.json
 ├── autostart.txt
 └── tmp/
 ```
@@ -39,14 +39,14 @@ Binder 设备暴露给容器无关。以 root 执行 `kurumi-containerd show` �
 在 root shell 中使用包装命令：
 
 ```sh
-/data/adb/modules/kurumi-containerd/bin/kurumi-containerd check
-/data/adb/modules/kurumi-containerd/bin/kurumi-containerd --name debian info
+/data/adb/modules/kurumidroid/bin/kurumidroid check
+/data/adb/modules/kurumidroid/bin/kurumidroid --name debian info
 ```
 
-包装脚本设置 `HOME=/data/adb/kurumi-containerd`，并将 `TMP`、`TMPDIR` 指向其下的
-`tmp` 目录。`KURUMI_CONTAINERD_HOME` 可覆盖包装脚本和启动脚本使用的持久化根目录；
+包装脚本设置 `HOME=/data/adb/kurumidroid`，并将 `TMP`、`TMPDIR` 指向其下的
+`tmp` 目录。`KURUMIDROID_HOME` 可覆盖包装脚本和启动脚本使用的持久化根目录；
 编辑配置时必须使用相同目录。root 管理器支持 system 挂载时可使用
-`system/bin/kurumi-containerd` 便捷入口，否则使用上面的模块完整路径。
+`system/bin/kurumidroid` 便捷入口，否则使用上面的模块完整路径。
 
 ## 开机启动
 
@@ -71,7 +71,7 @@ API 运行期间，可通过 `/api/v1/logs/daemon` 查看自启动调用的 `pid
 在 root shell 中停止容器：
 
 ```sh
-/data/adb/modules/kurumi-containerd/bin/kurumi-containerd --name debian stop
+/data/adb/modules/kurumidroid/bin/kurumidroid --name debian stop
 ```
 
 从 `autostart.txt` 删除对应行会影响后续开机启动。在 root 管理器中禁用模块会禁用

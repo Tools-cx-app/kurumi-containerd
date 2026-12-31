@@ -1,10 +1,10 @@
-# KurumiContainerd user guide
+# Kurumidroid user guide
 
 [简体中文](../zh/README.md) | [English](../en/README.md)
 
 [Project overview](../../README.md) · [Language selection](../README.md)
 
-KurumiContainerd manages privileged Linux system containers on Linux and Android.
+Kurumidroid manages privileged Linux system containers on Linux and Android.
 Running a container requires root, a rootfs matching the host architecture, and
 the relevant kernel facilities. Containers share the host kernel and retain root
 capabilities; use trusted root filesystems and commands.
@@ -31,7 +31,7 @@ first. Android root-module users can start with [Android deployment](android-mod
 | [Development and verification](development.md) | Local checks, feature builds, cross-compilation, privileged tests and benchmarks |
 | [Implementation status and limits](status.md) | Available behavior, deployment requirements and remaining gaps |
 
-Commands written as `kurumi-containerd` assume the executable is on PATH. For a
-source build, substitute `./target/release/kurumi-containerd`. Linux examples use
+Commands written as `kurumidroid` assume the executable is on PATH. For a
+source build, substitute `./target/release/kurumidroid`. Linux examples use
 `sudo -H`, so configuration is read from root's HOME. Save `config.json` and bind
 mount sources separately when backing up a rootfs.

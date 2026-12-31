@@ -4,26 +4,26 @@
 
 [文档目录](README.md)
 
-KurumiContainerd 用十个应用 crate 分别承担命令呈现、容器策略和宿主资源管理。
+Kurumidroid 用十个应用 crate 分别承担命令呈现、容器策略和宿主资源管理。
 本文说明各层边界、资源归属、daemon 通讯和内存状态的进程身份校验。
 
 ## 工作区边界
 
 ```text
 crates/
-  kurumi-containerd-cli/      command parsing and output
-  kurumi-containerd-api/      Axum HTTP routes, file transfers, tasks and SSE
-  kurumi-containerd-config/   strict JSON schema, path resolution, and validation
-  kurumi-containerd-error/    shared error types, result aliases, and context
-  kurumi-containerd-daemon/   UDS/Binder transport, autostart, and request dispatch
-  kurumi-containerd-abi/   target-aware Linux and Android syscall wrappers
-  kurumi-containerd-fs/       filesystem image and OverlayFS mounts
-  kurumi-containerd-host/     host resources and platform integration
-  kurumi-containerd-runtime/  lifecycle, isolation, and state
-  kurumi-containerd-tui/      ratatui manager and CLI action dispatch
+  kurumidroid-cli/      command parsing and output
+  kurumidroid-api/      Axum HTTP routes, file transfers, tasks and SSE
+  kurumidroid-config/   strict JSON schema, path resolution, and validation
+  kurumidroid-error/    shared error types, result aliases, and context
+  kurumidroid-daemon/   UDS/Binder transport, autostart, and request dispatch
+  kurumidroid-abi/   target-aware Linux and Android syscall wrappers
+  kurumidroid-fs/       filesystem image and OverlayFS mounts
+  kurumidroid-host/     host resources and platform integration
+  kurumidroid-runtime/  lifecycle, isolation, and state
+  kurumidroid-tui/      ratatui manager and CLI action dispatch
 ```
 
-CLI 的包名和可执行文件名均为 `kurumi-containerd`，其他 crate 则划分内部实现职责。
+CLI 的包名和可执行文件名均为 `kurumidroid`，其他 crate 则划分内部实现职责。
 依赖指向较低层服务：CLI 使用 API、TUI、daemon、runtime 输出类型、configuration 和 host；TUI 使用 daemon、runtime
 输出类型和 configuration；daemon 使用 runtime、configuration、helper 和 error；runtime 使用 fs、host、configuration、helper 和 error；host 使用
 fs、configuration、helper 和 error；fs 使用 ABI 和 error；configuration 使用 error。helper 和 error 不依赖其他
@@ -35,7 +35,7 @@ CLI 始终包含 [HTTP API](api.md)。daemon 在独立子进程中启动它，�
 校验 root 对端和父进程 PID，不能反向拉起替代 daemon。API 进程仅保留任务、临时文件句柄
 和采样快照，唯一的运行时注册表仍由 daemon 管理。
 
-CLI 默认关闭 `tui` feature。执行 `cargo build -p kurumi-containerd` 时不会引入可选
+CLI 默认关闭 `tui` feature。执行 `cargo build -p kurumidroid` 时不会引入可选
 TUI 依赖及其终端依赖；添加 `--features tui` 才会包含它们及 `tui` 子命令。
 TUI 仍然是工作区成员，因此面向整个工作区的构建和测试仍会包含它。
 
@@ -69,7 +69,7 @@ src/
   registry.rs     configuration registry loading and selection
 ```
 
-调用方使用 `kurumi_containerd_config` 的公共 API，不依赖这一私有布局。
+调用方使用 `kurumidroid_config` 的公共 API，不依赖这一私有布局。
 
 ## 生命周期
 
@@ -106,7 +106,7 @@ monitor 和 worker 位于外部。worker 是 child subreaper，持有 cgroup 目
 共享 rootfs 只看到委派的 cgroup 子树，保留私有 mount/UTS 和运行目录，但能看到宿主 PID，
 并共享 SysV IPC/POSIX 消息队列。init 和进入容器的命令均禁止 reboot syscall。
 共享 supervisor 的 SIGHUP 表示退出，不表示 namespace reboot。
-[服务栈示例](servicectl.md)在 rootfs 内管理 Dinit/s6，不向 Kurumi 引入 Go 依赖。
+[服务栈示例](servicectl.md)在 rootfs 内管理 Dinit/s6，不向 Kurumidroid 引入 Go 依赖。
 
 ## 运行时模块
 
@@ -187,8 +187,8 @@ stdout/stderr，使用有损 UTF-8 解码。临时文件与轮询 I/O 错误向�
 
 | 挂载点 | 标志 |
 | --- | --- |
-| `/run/kurumi-containerd/proc` | 可写 procfs，带 `nosuid,nodev,noexec` |
-| `/run/kurumi-containerd/sys` | 只读 sysfs，带 `ro,nosuid,nodev,noexec` |
+| `/run/kurumidroid/proc` | 可写 procfs，带 `nosuid,nodev,noexec` |
+| `/run/kurumidroid/sys` | 只读 sysfs，带 `ro,nosuid,nodev,noexec` |
 
 常规 `/proc` 和 `/sys` 仍保留配置的加固和遮罩。这些额外实例用于满足内核可见性要求，
 使 Docker、Podman 或其他嵌套沙箱能够从非特权用户命名空间挂载 procfs/sysfs。未遮罩的
@@ -197,9 +197,9 @@ proc 视图可能暴露宿主内核 sysctl。只对可信容器启用该选项�
 
 ## 状态与信任
 
-CLI 和 TUI 使用 `kurumi-containerd-daemon` 中的客户端。Linux 使用仅 root 可访问的
-`/var/kurumi/socket.sock`。Android 由独立子进程通过 `rsbinder` 向 ServiceManager 注册
-`kurumi.containerd`，避免在 fork worker 的进程内启动 Binder 线程。服务只接受内核 Binder
+CLI 和 TUI 使用 `kurumidroid-daemon` 中的客户端。Linux 使用仅 root 可访问的
+`/var/kurumidroid/socket.sock`。Android 由独立子进程通过 `rsbinder` 向 ServiceManager 注册
+`kurumidroid`，避免在 fork worker 的进程内启动 Binder 线程。服务只接受内核 Binder
 确认的 UID 0 调用方。客户端在传递数据前通过同步 Binder 回调验证服务端 UID 并获得 daemon PID。
 Binder 传递包含请求帧的 memfd、可选的标准流描述符，并返回用于响应和取消的私有双向通道。
 这样无需大体积 Binder 事务就能保留 4 MiB 帧上限，Android 也不再创建文件系统 socket。
@@ -226,5 +226,5 @@ CLI 交互操作通过 `request_with_stdio` 使用 UDS 或 Binder 传递终端�
 
 运行时安装 classic-BPF seccomp 过滤器，也可以通过只读挂载和绑定遮罩保护内核视图。
 容器 root 仍保留其 capabilities，特权容器机制仍共享宿主内核。这些控制措施不会让
-KurumiContainerd 成为面向恶意工作负载的沙箱。请使用可信 rootfs 和命令，并在部署前阅读
+Kurumidroid 成为面向恶意工作负载的沙箱。请使用可信 rootfs 和命令，并在部署前阅读
 [当前限制](status.md#当前限制)。

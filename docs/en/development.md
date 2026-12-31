@@ -43,18 +43,18 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-Run `cargo test -p kurumi-containerd-api` for unprivileged HTTP, file transfer,
+Run `cargo test -p kurumidroid-api` for unprivileged HTTP, file transfer,
 monitoring and SSE tests. After the host capability check, run
-`sudo python3 crates/kurumi-containerd-api/tests/daemon.py target/release/kurumi-containerd`
+`sudo python3 crates/kurumidroid-api/tests/daemon.py target/release/kurumidroid`
 on Linux with a release binary to test automatic API startup, authentication,
 reload and shutdown in private mount and PID namespaces.
 
-Use `cargo test -p kurumi-containerd-config` for one package, or append a test-name
+Use `cargo test -p kurumidroid-config` for one package, or append a test-name
 substring to narrow the run. Do not add `--locked` to Cargo commands.
 
 ## Features and builds
 
-The CLI package is `kurumi-containerd`. Optional features default to off:
+The CLI package is `kurumidroid`. Optional features default to off:
 
 | Build option | Behavior |
 | --- | --- |
@@ -89,8 +89,8 @@ cargo xtask build
 ```
 
 Use `cargo xtask webui --release` for a standalone browser build. Tessera writes the bundle to
-`webui/target/browser/<profile>/gen/web/`. Set `KURUMI_WEBUI_PREBUILT=1` to reuse the bundle
-for the selected profile. CI builds once per workflow and sets `KURUMI_WEBUI_PREBUILT=prebuilt/webui`
+`webui/target/browser/<profile>/gen/web/`. Set `KURUMIDROID_WEBUI_PREBUILT=1` to reuse the bundle
+for the selected profile. CI builds once per workflow and sets `KURUMIDROID_WEBUI_PREBUILT=prebuilt/webui`
 to use the downloaded bundle relative to the workspace root.
 
 ## Embedding QEMU
@@ -103,8 +103,8 @@ and the [tonistiigi/binfmt build recipe and patches](https://github.com/tonistii
 For a local build, install Git and Docker Buildx. The build container skips
 target package scripts so it needs no preinstalled QEMU emulators. It also
 runs `llvm-strip` before exporting the binaries. Select the **host that
-will run Kurumi** (`x86_64`, `aarch64`, `arm`, `x86` or `riscv64`), then build
-Kurumi. For example:
+will run Kurumidroid** (`x86_64`, `aarch64`, `arm`, `x86` or `riscv64`), then build
+Kurumidroid. For example:
 
 ```sh
 bash xtask/qemu-user.sh aarch64
@@ -157,7 +157,7 @@ resolved through Cargo metadata, including custom target-directory settings.
 All relative paths are resolved from the workspace root.
 
 The module task requires all four nonempty release payloads at
-`artifacts/kurumi-containerd-android-<abi>/kurumi-containerd`. It preserves module
+`artifacts/kurumidroid-android-<abi>/kurumidroid`. It preserves module
 scripts and adds version metadata, the license and the example configuration.
 `--version-code` must be a positive 32-bit integer.
 
@@ -177,7 +177,7 @@ descriptor execution checks run as an ordinary user.
 
 ```sh
 cargo xtask build
-cargo xtask test config-pointer target/debug/kurumi-containerd
+cargo xtask test config-pointer target/debug/kurumidroid
 cargo xtask test exec-interposition
 ```
 
@@ -190,10 +190,10 @@ check and privileged commands with sudo.
 
 ```sh
 cargo xtask build --release
-sudo target/release/kurumi-containerd check
-sudo target/debug/xtask test daemon target/release/kurumi-containerd
-sudo target/debug/xtask test p1-runtime target/release/kurumi-containerd
-sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
+sudo target/release/kurumidroid check
+sudo target/debug/xtask test daemon target/release/kurumidroid
+sudo target/debug/xtask test p1-runtime target/release/kurumidroid
+sudo target/debug/xtask test shared-isolation target/release/kurumidroid
 ```
 
 `p1-runtime` checks credential mount propagation, consoles, 1 MiB of background
@@ -202,7 +202,7 @@ linking and a writable cgroup hierarchy. Missing controllers produce SKIP.
 The lifecycle check also needs an LXC rootfs matching the host architecture.
 
 ```sh
-sudo target/debug/xtask test container-lifecycle target/release/kurumi-containerd ./rootfs.tar.xz systemd
+sudo target/debug/xtask test container-lifecycle target/release/kurumidroid ./rootfs.tar.xz systemd
 # Use openrc for Alpine or builtin for the shared PID/IPC init.
 ```
 
@@ -215,8 +215,8 @@ Android acceptance requirements. SKIP means unverified coverage.
 Run benchmarks without root:
 
 ```sh
-cargo bench -p kurumi-containerd-host --bench archive
-cargo bench -p kurumi-containerd-config --bench config --features servicectl
+cargo bench -p kurumidroid-host --bench archive
+cargo bench -p kurumidroid-config --bench config --features servicectl
 ```
 
 Results are under `target/criterion/`. Keep the host and toolchain constant for

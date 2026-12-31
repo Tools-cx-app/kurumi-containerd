@@ -15,15 +15,15 @@ Linux and Android containers use the running host kernel. When configuring a ker
 | Daemon and runtime state | `CONFIG_NET`, `CONFIG_UNIX`, `CONFIG_SHMEM`, `CONFIG_FILE_LOCKING` | Android additionally requires `CONFIG_ANDROID_BINDER_IPC` for the daemon service, even without container Binder devices. Workers use socket pairs. State files use `memfd_create` and `flock`. Check `CONFIG_MEMFD_CREATE` on kernels that expose it. |
 | Process management | `pidfd_open`, `pidfd_send_signal`, `CONFIG_EPOLL` | Identify and signal processes and wait for exit via pidfds. Upstream Linux provides both syscalls from 5.3. Vendor kernels may backport them. |
 | Host network handle | `/proc/self/ns/net` (upstream `CONFIG_NET_NS`) | The monitor opens this handle in every network mode. Only non-`host` modes call `unshare` to create a new network namespace. |
-| Native executables | `CONFIG_BINFMT_ELF` | Run Kurumi and native ELF programs. An init or command implemented as a `#!` script also needs `CONFIG_BINFMT_SCRIPT` and its interpreter. |
+| Native executables | `CONFIG_BINFMT_ELF` | Run Kurumidroid and native ELF programs. An init or command implemented as a `#!` script also needs `CONFIG_BINFMT_SCRIPT` and its interpreter. |
 
 ## Configuration-specific requirements
 
 | Configuration or workload | Additional requirements |
 | --- | --- |
 | Default `isolated` mode | `CONFIG_PID_NS` and `CONFIG_IPC_NS`. Satisfy the target kernel's IPC dependencies, such as `CONFIG_SYSVIPC` or `CONFIG_POSIX_MQUEUE`. |
-| `shared-pid-ipc` | Build Kurumi with `servicectl`. The kernel needs `CONFIG_CGROUPS`, cgroup namespaces (`CLONE_NEWCGROUP`) and a mounted, writable, dedicated cgroup v2 subtree. PIDs and IPC are shared with the host. `cgroup.kill` is optional. |
-| systemd or `resources` | `CONFIG_CGROUPS` and a writable hierarchy. `memory_bytes` uses `CONFIG_MEMCG`, `pids` uses `CONFIG_CGROUP_PIDS`, and `cpu_quota` uses `CONFIG_CGROUP_SCHED`, `CONFIG_FAIR_GROUP_SCHED` and `CONFIG_CFS_BANDWIDTH`. On v2 the requested controllers must be available to enable at the root and the `kurumi-containerd` parent. On v1, systemd uses `pids` when no limits are configured. |
+| `shared-pid-ipc` | Build Kurumidroid with `servicectl`. The kernel needs `CONFIG_CGROUPS`, cgroup namespaces (`CLONE_NEWCGROUP`) and a mounted, writable, dedicated cgroup v2 subtree. PIDs and IPC are shared with the host. `cgroup.kill` is optional. |
+| systemd or `resources` | `CONFIG_CGROUPS` and a writable hierarchy. `memory_bytes` uses `CONFIG_MEMCG`, `pids` uses `CONFIG_CGROUP_PIDS`, and `cpu_quota` uses `CONFIG_CGROUP_SCHED`, `CONFIG_FAIR_GROUP_SCHED` and `CONFIG_CFS_BANDWIDTH`. On v2 the requested controllers must be available to enable at the root and the `kurumidroid` parent. On v1, systemd uses `pids` when no limits are configured. |
 | `network: "none"` | `CONFIG_NET_NS` for a separate network namespace. |
 | `nat`, `gateway`, `dhcp` | `CONFIG_NET_NS`, `CONFIG_INET`, `CONFIG_VETH`, `CONFIG_BRIDGE`, and `ip` on the host and in the rootfs. `gateway` and `dhcp` attach to an existing bridge. `dhcp` also needs a client in the rootfs and packet sockets (`CONFIG_PACKET`) for clients that use them. |
 | `nat` and port forwarding | Writable `net.ipv4.ip_forward`, host `iptables` and its kernel backend. Rules use IPv4 filtering, conntrack, comments and MASQUERADE. Port mappings also use DNAT. See the backend options below. |
@@ -40,7 +40,7 @@ Common `nat` kernel options include `CONFIG_NETFILTER`, `CONFIG_NF_CONNTRACK` an
 
 ## Inspect the running host
 
-Run `kurumi-containerd check` with the privileges used to start containers (`sudo` on Linux or a root shell on Android). It probes namespaces and seccomp in disposable child processes. Filesystem results reflect the types currently registered in `/proc/filesystems`. Controller results reflect visible cgroup mounts. Applying resource limits also needs write access.
+Run `kurumidroid check` with the privileges used to start containers (`sudo` on Linux or a root shell on Android). It probes namespaces and seccomp in disposable child processes. Filesystem results reflect the types currently registered in `/proc/filesystems`. Controller results reflect visible cgroup mounts. Applying resource limits also needs write access.
 
 To distinguish build settings from access restrictions, read `/proc/config.gz` on kernels that export their configuration (`CONFIG_IKCONFIG_PROC`). Linux distributions may also install `/boot/config-$(uname -r)`. For example, inspect the settings for default isolation and seccomp with the following command.
 

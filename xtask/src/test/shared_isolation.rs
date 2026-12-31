@@ -15,7 +15,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use kurumi_containerd_abi::{
+use kurumidroid_abi::{
     fs::{MountFlags, mount, unmount},
     process::pidfd_open,
     signal::{Signal, pidfd_send_signal},
@@ -101,7 +101,7 @@ impl Container {
 
     fn check_cgroup(&self, pid: i32, membership: &str) -> Result<()> {
         ensure!(
-            membership.ends_with(&format!("/kurumi-containerd/{}", self.name)),
+            membership.ends_with(&format!("/kurumidroid/{}", self.name)),
             "{membership}"
         );
         ensure!(
@@ -115,7 +115,7 @@ impl Container {
         );
         let root = Path::new(&format!("/proc/{pid}/root")).join("sys/fs/cgroup");
         let actual = fs::metadata(&root)?;
-        let expected = fs::metadata(self.group.join("kurumi-init"))?;
+        let expected = fs::metadata(self.group.join("kurumidroid-init"))?;
         ensure!(
             (actual.dev(), actual.ino()) == (expected.dev(), expected.ino()),
             "incorrect cgroup root"
@@ -137,7 +137,7 @@ impl Container {
             .filter(|mount| mount.mount_point == Path::new("/sys/fs/cgroup"))
             .collect();
         ensure!(
-            mounts.len() == 1 && mounts[0].root == format!("{membership}/kurumi-init"),
+            mounts.len() == 1 && mounts[0].root == format!("{membership}/kurumidroid-init"),
             "{mounts:?}"
         );
         let result = self.cli.run(&["run", "/init", "cgroup-check"])?;
@@ -456,11 +456,11 @@ fn lifecycle(a: &mut Container, b: &Container, directory: &Path, vm_probe: bool)
 pub(super) fn run(binary: &Path, mut vm_probe: bool) -> Result<()> {
     if vm_probe {
         ensure!(
-            env::var("KURUMI_DISPOSABLE_VM").as_deref() == Ok("1"),
+            env::var("KURUMIDROID_DISPOSABLE_VM").as_deref() == Ok("1"),
             "requires disposable VM acknowledgement"
         );
     }
-    let temp = super::temporary("kurumi-shared-")?;
+    let temp = super::temporary("kurumidroid-shared-")?;
     let directory = temp.path();
     if !preflight(directory)? {
         return Ok(());
@@ -485,7 +485,7 @@ pub(super) fn run(binary: &Path, mut vm_probe: bool) -> Result<()> {
             .status()?;
         if baseline.success() {
             println!(
-                "SKIP: VM already denies reboot without Kurumi; filter denial cannot be attributed"
+                "SKIP: VM already denies reboot without Kurumidroid; filter denial cannot be attributed"
             );
             vm_probe = false;
         } else {

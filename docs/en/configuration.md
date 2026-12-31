@@ -6,7 +6,7 @@
 
 ## File location and container selection
 
-CLI and TUI read `$HOME/.kurumi-containerd/config.json`. `HOME` must be absolute
+CLI and TUI read `$HOME/.kurumidroid/config.json`. `HOME` must be absolute
 and belongs to the running process; `sudo -H` normally selects root's HOME.
 Most commands require an existing registry. Both `install` and `import` can
 create one. `install` saves a missing entry before extraction. `import` adds its
@@ -27,7 +27,7 @@ The top level is an object with global `listen` settings and a nonempty
       "runtime": {},
       "container": {
         "name": "debian",
-        "rootfs": "/srv/kurumi/debian/rootfs"
+        "rootfs": "/srv/kurumidroid/debian/rootfs"
       }
     }
   ]
@@ -44,7 +44,7 @@ The TUI lists all entries. `check` and `import PACKAGE --inspect` work without
 HOME or a registry.
 
 There are no outer `name`/`file` pointers, standalone TOML loading,
-`-c/--config`, or `KURUMI_CONTAINERD_CONFIG`. See the
+`-c/--config`, or `KURUMIDROID_CONFIG`. See the
 [migration guide](migration-config-pointer.md) for older installations.
 
 ## Paths and persistent identity
@@ -69,7 +69,7 @@ Keep the configuration file private to root when setting `listen.token`.
 | `listen` field | Default | Meaning and validation |
 | --- | --- | --- |
 | `port` | `8080` | TCP port on the loopback address; must be greater than zero |
-| `token` | Generated `/var/kurumi/api.token` or `/dev/kurumi/api.token` | The API uses the configured string verbatim as the Bearer token. Omitting it or setting it to an empty string selects the default file. |
+| `token` | Generated `/var/kurumidroid/api.token` or `/dev/kurumidroid/api.token` | The API uses the configured string verbatim as the Bearer token. Omitting it or setting it to an empty string selects the default file. |
 
 ## Runtime settings
 
@@ -77,8 +77,8 @@ Keep the configuration file private to root when setting `listen.token`.
 | --- | --- | --- |
 | `stop_timeout_seconds` | `15` | Graceful-shutdown timeout in seconds; must be greater than zero |
 
-Runtime files live in `/run/kurumi-containerd` on Linux and
-`$TMP/kurumi-containerd` on Android. The directory must be root-owned, must not
+Runtime files live in `/run/kurumidroid` on Linux and
+`$TMP/kurumidroid` on Android. The directory must be root-owned, must not
 be group/world writable, and must not be a symlink. There is no configurable
 work-directory field.
 
@@ -130,7 +130,7 @@ For example, on an ARM64 Linux/Android host with a static x86-64 QEMU user emula
 ```
 
 Omit `interpreter` or set it to `null` to use the embedded static musl QEMU user
-emulator. Kurumi decompresses only the selected guest emulator into an anonymous
+emulator. Kurumidroid decompresses only the selected guest emulator into an anonymous
 memory file. The host must permit executable memfds. If the build lacks that
 emulator, startup reports that an explicit path is required.
 
@@ -160,7 +160,7 @@ The monitor registers ELF magic/mask rules with `OCF`: the interpreter stays ope
 across root changes, the kernel supplies the executable descriptor and credentials,
 and QEMU receives its normal argument layout. This covers init and subsequent
 `run`/`enter` commands, including across container reboots. Each monitor owns a
-unique `kurumi-*` entry and unregisters it after shutdown or startup failure.
+unique `kurumidroid-*` entry and unregisters it after shutdown or startup failure.
 Existing entries are preserved, and the registry is never globally cleared or enabled.
 
 Rules are shared within the host user namespace, including on kernels without
@@ -176,8 +176,8 @@ or failed boot. On an ARM64 host with the corresponding QEMU and cross compiler:
 
 ```sh
 cargo xtask build --release
-sudo target/release/kurumi-containerd check
-sudo target/debug/xtask test binfmt target/release/kurumi-containerd \
+sudo target/release/kurumidroid check
+sudo target/debug/xtask test binfmt target/release/kurumidroid \
   /usr/bin/qemu-x86_64-static x86_64 x86_64-linux-gnu-gcc
 ```
 
@@ -190,7 +190,7 @@ options can be supplied as repeatable `--cflag=OPTION` arguments.
 `servicectl` Cargo feature also accept `shared-pid-ipc`; CI enables this feature
 only for release artifacts. Local builds require `--features servicectl`, independently of the build profile.
 Unknown values are rejected. There is no automatic fallback when namespace
-creation fails. Shared mode inherits the PID/IPC spaces of Kurumi's execution
+creation fails. Shared mode inherits the PID/IPC spaces of Kurumidroid's execution
 environment, including an outer container if one exists. Mount and UTS namespaces,
 private `/run`, `/dev` and `/dev/shm`, procfs and existing security filters remain
 required. `network: "host"` uses the existing `/proc/self/ns/net` handle without creating a new network namespace.
@@ -203,7 +203,7 @@ required. `network: "host"` uses the existing `/proc/self/ns/net` handle without
       "runtime": {},
       "container": {
         "name": "debian-services",
-        "rootfs": "/srv/kurumi/debian/rootfs",
+        "rootfs": "/srv/kurumidroid/debian/rootfs",
         "isolation": "shared-pid-ipc"
       }
     }
@@ -212,18 +212,18 @@ required. `network: "host"` uses the existing `/proc/self/ns/net` handle without
 ```
 
 Omit `init` in shared mode to keep the container running with a built-in process
-(`builtin` in `info`). Kurumi does not execute `/sbin/init` even if it exists.
+(`builtin` in `info`). Kurumidroid does not execute `/sbin/init` even if it exists.
 No supervisor is needed. The built-in process does not start or restart services.
 This example only needs `/bin/sh` in the rootfs:
 
 ```sh
-sudo -H kurumi-containerd --name debian-services start
-sudo -H kurumi-containerd --name debian-services run /bin/sh -c 'echo ready'
-sudo -H kurumi-containerd --name debian-services stop
+sudo -H kurumidroid --name debian-services start
+sudo -H kurumidroid --name debian-services run /bin/sh -c 'echo ready'
+sudo -H kurumidroid --name debian-services stop
 ```
 
 Shared mode always requires a writable, exclusively owned cgroup v2 subtree and
-the ability to create a cgroup namespace rooted at its init leaf. Kurumi creates
+the ability to create a cgroup namespace rooted at its init leaf. Kurumidroid creates
 an empty namespace root, mounts cgroup v2 there, and runs the built-in process or supervisor in its
 `bootstrap` child. cgroup v1 is unsupported in this mode. Old kernels without
 `cgroup.kill` use repeated membership enumeration and trusted process handles;
@@ -233,19 +233,19 @@ resource limits. A missing PID/IPC namespace procfs interface is allowed.
 This is a trusted-workload mode, not a security sandbox. Host processes are
 visible through procfs, and SysV IPC and POSIX message queues are shared. Private
 `/dev/shm` does not provide IPC namespace isolation. Services must clean only their
-own IPC objects; Kurumi never globally deletes shared IPC resources.
+own IPC objects; Kurumidroid never globally deletes shared IPC resources.
 
 Normal systemd system instances and other PID-1-dependent init programs are
 unsupported. To use a service manager from the rootfs, set `init` explicitly,
-for example to `/usr/local/sbin/kurumi-services`.
+for example to `/usr/local/sbin/kurumidroid-services`.
 A custom entry must remain a foreground supervisor, handle SIGTERM
 and exit after graceful cleanup. It must never call host shutdown/reboot tools,
 `kill(-1)`, global `killall`, or global IPC cleanup. Arbitrary scripts cannot be
 fully inspected for these operations. Init and exec/login inherit a reboot syscall
-denial policy. Restart with Kurumi `restart`, not namespace reboot or SIGHUP.
+denial policy. Restart with Kurumidroid `restart`, not namespace reboot or SIGHUP.
 
 Use the deployable [Dinit + s6/servicectl example](servicectl.md). Its dependencies
-live in the rootfs; Kurumi has no Go runtime/build dependency on servicectl.
+live in the rootfs; Kurumidroid has no Go runtime/build dependency on servicectl.
 Only supported unit directives are translated: `PrivateIPC=` and full systemd
 distribution boot semantics are not promised.
 
@@ -273,7 +273,7 @@ and reports mode prerequisites separately; `start` checks the selected workload.
       "address": "172.28.0.2",
       "gateway": "172.28.0.1",
       "prefix": 16,
-      "bridge": "kurumi-br0",
+      "bridge": "kurumidroid-br0",
       "gateway_bridge": "",
       "dns": ["1.1.1.1", "8.8.8.8"],
       "ports": [{"host": 8080, "container": 80, "protocol": "tcp"}]
@@ -331,7 +331,7 @@ In isolated mode resource limits use cgroup v2 when available and otherwise fall
 Enable the latter only for trusted workloads needing unprivileged user
 namespaces, such as Docker userns-remap, Podman, Flatpak or Bubblewrap. The
 normal hardened `/proc` and `/sys` remain, alongside fresh mounts at
-`/run/kurumi-containerd/proc` (writable) and `/run/kurumi-containerd/sys`
+`/run/kurumidroid/proc` (writable) and `/run/kurumidroid/sys`
 (read-only). The extra proc view can expose host kernel sysctls and weakens
 isolation. Container root retains capabilities; this is not a hostile-workload
 security boundary.

@@ -1367,24 +1367,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a4933f3f57a8e9d9da04db23fb153356ecaf00cbd14aee46279c33dc80925c37"
 
 [[package]]
-name = "kurumi-containerd"
+name = "kurumidroid"
 version = "1.1.1"
 dependencies = [
  "clap",
- "kurumi-containerd-abi",
- "kurumi-containerd-api",
- "kurumi-containerd-config",
- "kurumi-containerd-daemon",
- "kurumi-containerd-error",
- "kurumi-containerd-host",
- "kurumi-containerd-runtime",
- "kurumi-containerd-tui",
+ "kurumidroid-abi",
+ "kurumidroid-api",
+ "kurumidroid-config",
+ "kurumidroid-daemon",
+ "kurumidroid-error",
+ "kurumidroid-host",
+ "kurumidroid-runtime",
+ "kurumidroid-tui",
  "tracing",
  "tracing-subscriber",
 ]
 
 [[package]]
-name = "kurumi-containerd-abi"
+name = "kurumidroid-abi"
 version = "1.1.1"
 dependencies = [
  "bitflags 2.13.2",
@@ -1394,18 +1394,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurumi-containerd-api"
+name = "kurumidroid-api"
 version = "1.1.1"
 dependencies = [
  "anyhow",
  "arc-swap",
  "axum",
  "futures-util",
- "kurumi-containerd-abi",
- "kurumi-containerd-config",
- "kurumi-containerd-daemon",
- "kurumi-containerd-error",
- "kurumi-containerd-host",
+ "kurumidroid-abi",
+ "kurumidroid-config",
+ "kurumidroid-daemon",
+ "kurumidroid-error",
+ "kurumidroid-host",
  "rust-embed",
  "serde",
  "serde_json",
@@ -1419,12 +1419,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurumi-containerd-config"
+name = "kurumidroid-config"
 version = "1.1.1"
 dependencies = [
  "criterion",
  "fs2",
- "kurumi-containerd-error",
+ "kurumidroid-error",
  "libc",
  "serde",
  "serde_json",
@@ -1434,17 +1434,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurumi-containerd-daemon"
+name = "kurumidroid-daemon"
 version = "1.1.1"
 dependencies = [
  "arc-swap",
  "fs2",
  "hex",
- "kurumi-containerd-abi",
- "kurumi-containerd-config",
- "kurumi-containerd-error",
- "kurumi-containerd-host",
- "kurumi-containerd-runtime",
+ "kurumidroid-abi",
+ "kurumidroid-config",
+ "kurumidroid-error",
+ "kurumidroid-host",
+ "kurumidroid-runtime",
  "rsbinder",
  "serde",
  "serde_json",
@@ -1455,7 +1455,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurumi-containerd-error"
+name = "kurumidroid-error"
 version = "1.1.1"
 dependencies = [
  "procfs",
@@ -1467,17 +1467,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurumi-containerd-fs"
+name = "kurumidroid-fs"
 version = "1.1.1"
 dependencies = [
- "kurumi-containerd-abi",
- "kurumi-containerd-error",
+ "kurumidroid-abi",
+ "kurumidroid-error",
  "tempfile",
  "tracing",
 ]
 
 [[package]]
-name = "kurumi-containerd-host"
+name = "kurumidroid-host"
 version = "1.1.1"
 dependencies = [
  "anstyle-parse",
@@ -1487,10 +1487,10 @@ dependencies = [
  "flate2",
  "fs2",
  "hex",
- "kurumi-containerd-abi",
- "kurumi-containerd-config",
- "kurumi-containerd-error",
- "kurumi-containerd-fs",
+ "kurumidroid-abi",
+ "kurumidroid-config",
+ "kurumidroid-error",
+ "kurumidroid-fs",
  "libc",
  "mio",
  "procfs",
@@ -1510,15 +1510,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurumi-containerd-runtime"
+name = "kurumidroid-runtime"
 version = "1.1.1"
 dependencies = [
  "fs2",
- "kurumi-containerd-abi",
- "kurumi-containerd-config",
- "kurumi-containerd-error",
- "kurumi-containerd-fs",
- "kurumi-containerd-host",
+ "kurumidroid-abi",
+ "kurumidroid-config",
+ "kurumidroid-error",
+ "kurumidroid-fs",
+ "kurumidroid-host",
  "libc",
  "procfs",
  "serde",
@@ -1531,14 +1531,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurumi-containerd-tui"
+name = "kurumidroid-tui"
 version = "1.1.1"
 dependencies = [
  "crossterm",
- "kurumi-containerd-config",
- "kurumi-containerd-daemon",
- "kurumi-containerd-error",
- "kurumi-containerd-runtime",
+ "kurumidroid-config",
+ "kurumidroid-daemon",
+ "kurumidroid-error",
+ "kurumidroid-runtime",
  "ratatui",
  "shlex",
  "tempfile",
@@ -3619,7 +3619,7 @@ dependencies = [
  "anyhow",
  "clap",
  "const_format",
- "kurumi-containerd-abi",
+ "kurumidroid-abi",
  "procfs",
  "serde",
  "serde_json",

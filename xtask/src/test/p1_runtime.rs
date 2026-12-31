@@ -73,7 +73,7 @@ fn case(binary: &Path, directory: &Path, mode: &str) -> Result<()> {
     let mut cli = Cli::new(binary, directory.join(format!("{mode}-home")));
     cli.timeout = 20;
     write_registry(&cli.home, &container, 1)?;
-    let group = Path::new("/sys/fs/cgroup/kurumi-containerd").join(name);
+    let group = Path::new("/sys/fs/cgroup/kurumidroid").join(name);
     let result = check_running(&cli, mode, &root, &group);
     let stopped = cli.run(&["stop"]);
     result?;
@@ -91,7 +91,7 @@ fn case(binary: &Path, directory: &Path, mode: &str) -> Result<()> {
 }
 
 pub(super) fn run(binary: &Path) -> Result<()> {
-    let temp = super::temporary("kurumi-p1-")?;
+    let temp = super::temporary("kurumidroid-p1-")?;
     compile(
         include_str!("fixtures/p1_runtime.c"),
         &temp.path().join("init"),

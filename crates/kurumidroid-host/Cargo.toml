@@ -1,0 +1,50 @@
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
+[package]
+name = "kurumidroid-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+servicectl = ["kurumidroid-config/servicectl"]
+
+[dependencies]
+anstyle-parse = { version = "1.0.1", default-features = false }
+arc-swap.workspace = true
+const_format.workspace = true
+kurumidroid-config = { path = "../kurumidroid-config" }
+kurumidroid-error = { workspace = true, features = ["runtime"] }
+kurumidroid-abi.workspace = true
+kurumidroid-fs.workspace = true
+fs2.workspace = true
+flate2.workspace = true
+hex.workspace = true
+libc.workspace = true
+mio.workspace = true
+procfs.workspace = true
+rust-embed = { version = "8.14.0", features = ["compression", "debug-embed", "interpolate-folder-path"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+xz2.workspace = true
+zip.workspace = true
+zstd.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+xattr = "1.7.0"
+
+[dev-dependencies]
+criterion.workspace = true
+toml.workspace = true
+
+[[bench]]
+name = "archive"
+harness = false
+
+[lints]
+workspace = true

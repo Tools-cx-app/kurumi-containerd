@@ -4,7 +4,7 @@
 # Remote repository configuration
 [remote.github]
 owner = "Tools-cx-app"
-repo = "kurumi-containerd"
+repo = "kurumidroid"
 
 [changelog]
 # A Tera template to be rendered for each release in the changelog.

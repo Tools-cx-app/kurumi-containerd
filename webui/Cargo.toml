@@ -5,14 +5,14 @@
 resolver = "3"
 
 [package]
-name = "kurumi-webui"
+name = "kurumidroid-webui"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
 
 [lib]
-name = "kurumi_webui"
+name = "kurumidroid_webui"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

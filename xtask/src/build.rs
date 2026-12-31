@@ -111,7 +111,7 @@ pub fn build(target: Option<Target>, flags: &BuildFlags) -> Result<()> {
     }
     command.arg("build");
     if flags.with_tui {
-        command.args(["--package", "kurumi-containerd"]);
+        command.args(["--package", "kurumidroid"]);
     } else {
         command.args(["--workspace", "--exclude", "xtask"]);
     }
@@ -119,10 +119,10 @@ pub fn build(target: Option<Target>, flags: &BuildFlags) -> Result<()> {
         command.args(["--target", target.triple]);
     }
     if flags.release {
-        command.args(["--release", "--features", "kurumi-containerd/servicectl"]);
+        command.args(["--release", "--features", "kurumidroid/servicectl"]);
     }
     if flags.with_tui {
-        command.args(["--features", "kurumi-containerd/tui"]);
+        command.args(["--features", "kurumidroid/tui"]);
     }
     if flags.verbose {
         command.arg("--verbose");

@@ -1,0 +1,30 @@
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
+[package]
+name = "kurumidroid-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+servicectl = [
+  "kurumidroid-config/servicectl",
+  "kurumidroid-runtime/servicectl",
+]
+
+[dependencies]
+kurumidroid-error = { workspace = true, features = ["runtime"] }
+crossterm = "0.29"
+kurumidroid-config = { path = "../kurumidroid-config" }
+kurumidroid-daemon = { path = "../kurumidroid-daemon" }
+kurumidroid-runtime = { path = "../kurumidroid-runtime" }
+ratatui = "0.30.2"
+shlex.workspace = true
+tempfile.workspace = true
+which.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

@@ -1,2 +1,0 @@
-#!/system/bin/sh
-exec /data/adb/modules/kurumi-containerd/bin/kurumi-containerd "$@"

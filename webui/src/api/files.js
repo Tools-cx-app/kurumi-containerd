@@ -68,7 +68,7 @@ export function choose(operation, target, manifest, signal) {
     let file, name, size, force, format;
     const aliases = new Map();
     if (operation === "install" || inspect) {
-        file = field(inspect ? ".kurumi" : label("Rootfs archive", "Rootfs 归档"), "file");
+        file = field(inspect ? ".kurumidroid" : label("Rootfs archive", "Rootfs 归档"), "file");
     }
     if (operation === "install" || manifest) {
         name = field(label("Container name", "容器名称"));
@@ -94,7 +94,7 @@ export function choose(operation, target, manifest, signal) {
         format = field(label("Archive format", "归档格式"), "select");
         for (const value of ["zst", "xz", "tar", "zip"]) format.add(new Option(value, value));
     }
-    if (operation === "export") fields.append(element("p", label("Configuration + rootfs", "配置与 rootfs") + " · .kurumi"));
+    if (operation === "export") fields.append(element("p", label("Configuration + rootfs", "配置与 rootfs") + " · .kurumidroid"));
     return new Promise(resolve => {
         dialog.onclose = () => resolve(null);
         form.onsubmit = event => {

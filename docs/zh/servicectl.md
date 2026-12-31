@@ -27,11 +27,11 @@
   符号链接。`s6-svscan`、`s6-svscanctl` 和 `s6-rc-init` 也必须位于 PATH 中。
 - 固定版本源码中的 servicectl、`sys-notifyd`、`sys-cgroupd`、`sys-dbusd`、`sys-logd`、
   `sys-propertyd`、`sysvisiond` 和 `sys-orchestrd`。提供的安装器需要构建主机上的 Go >=1.22，
-  并以 rootfs 的架构为目标编译。Go 不需要加入 Kurumi，也不需要放进部署后的 rootfs。
+  并以 rootfs 的架构为目标编译。Go 不需要加入 Kurumidroid，也不需要放进部署后的 rootfs。
 
 宿主需要 root、mount/UTS/cgroup namespace、procfs、seccomp、cgroup namespace，以及独占且
 可写的 cgroup v2 子树。不强制要求 `cgroup.kill` 或启用所有资源 controller；仅请求资源
-限制时才需要相应的 controller。Kurumi 会创建一个空的 `kurumi-init` cgroup namespace
+限制时才需要相应的 controller。Kurumidroid 会创建一个空的 `kurumidroid-init` cgroup namespace
 根目录，并在其 `bootstrap` 子组中运行 supervisor。安装资源时 rootfs 必须已停止。不要将
 此安装器用于宿主根目录，也不要把宿主 `/run`、D-Bus、Dinit、servicectl socket 或宿主
 cgroup 根目录 bind mount 进该 rootfs。可选的 D-Bus 激活需要单独配置私有 bus；示例不依赖它。
@@ -39,11 +39,11 @@ cgroup 根目录 bind mount 进该 rootfs。可选的 D-Bus 激活需要单独�
 
 ## 构建运行时
 
-共享模式要求 Kurumi 使用可选 Cargo feature `servicectl` 构建。CI 和标签发布产物会在
+共享模式要求 Kurumidroid 使用可选 Cargo feature `servicectl` 构建。CI 和标签发布产物会在
 release profile 中启用它；本地 debug 构建不启用。本地构建命令如下：
 
 ```sh
-cargo build --release -p kurumi-containerd --features servicectl
+cargo build --release -p kurumidroid --features servicectl
 ```
 
 该 feature 默认关闭。Cargo 不会因指定 `--release` 而自动启用它。未启用时，配置解析会
@@ -52,12 +52,12 @@ cargo build --release -p kurumi-containerd --features servicectl
 ## 安装
 
 准备架构匹配的 Linux rootfs，并先安装 Python/Dinit/s6/s6-rc/execline 软件包。软件包是否
-可用取决于发行版；安装器不会调用发行版的软件包管理器。在 Kurumi 仓库的构建主机上执行：
+可用取决于发行版；安装器不会调用发行版的软件包管理器。在 Kurumidroid 仓库的构建主机上执行：
 
 ```sh
 git clone https://github.com/NEURAX-FX/servicectl.git /tmp/servicectl-src
 git -C /tmp/servicectl-src checkout --detach 9bc7e99a4406a62b5dd745dac2f45472f6ed0b9a
-sudo -E sh examples/servicectl/install.sh /srv/kurumi/debian/rootfs /tmp/servicectl-src
+sudo -E sh examples/servicectl/install.sh /srv/kurumidroid/debian/rootfs /tmp/servicectl-src
 ```
 
 交叉编译时传入对应的 Go target，例如：
@@ -75,8 +75,8 @@ sudo -E sh examples/servicectl/install.sh /srv/kurumi/debian/rootfs /tmp/service
       "runtime": {"stop_timeout_seconds": 90},
       "container": {
         "name": "debian-services",
-        "rootfs": "/srv/kurumi/debian/rootfs",
-        "init": "/usr/local/sbin/kurumi-services",
+        "rootfs": "/srv/kurumidroid/debian/rootfs",
+        "init": "/usr/local/sbin/kurumidroid-services",
         "isolation": "shared-pid-ipc",
         "network": "host"
       }
@@ -86,7 +86,7 @@ sudo -E sh examples/servicectl/install.sh /srv/kurumi/debian/rootfs /tmp/service
 ```
 
 90 秒的停止时限用于覆盖正在运行的启动命令和示例中有界的回滚步骤。若服务关闭钩子耗时更久，
-请相应增加该值。Kurumi 启动成功只代表入口程序已执行，不代表应用已就绪；请等待 ready 标记。
+请相应增加该值。Kurumidroid 启动成功只代表入口程序已执行，不代表应用已就绪；请等待 ready 标记。
 
 ## 冒烟命令
 
@@ -95,30 +95,30 @@ sudo -E sh examples/servicectl/install.sh /srv/kurumi/debian/rootfs /tmp/service
 以下基于断言的 runner 会创建临时 HOME 配置，并在准备好的临时 rootfs 中运行相同服务栈：
 
 ```sh
-sudo python3 examples/servicectl/smoke.py target/release/kurumi-containerd /srv/kurumi/debian/rootfs
+sudo python3 examples/servicectl/smoke.py target/release/kurumidroid /srv/kurumidroid/debian/rootfs
 ```
 
-它会验证服务重启/停止钩子、持久化启用状态、Kurumi 重启和正常关机。脚本可能修改传入
+它会验证服务重启/停止钩子、持久化启用状态、Kurumidroid 重启和正常关机。脚本可能修改传入
 rootfs 中的启用状态及示例标记。
 
 ```sh
-sudo -H kurumi-containerd --name debian-services start
-sudo -H kurumi-containerd --name debian-services run python3 -c \
-  'import pathlib,time; p=pathlib.Path("/run/kurumi-services/ready"); end=time.monotonic()+60
+sudo -H kurumidroid --name debian-services start
+sudo -H kurumidroid --name debian-services run python3 -c \
+  'import pathlib,time; p=pathlib.Path("/run/kurumidroid-services/ready"); end=time.monotonic()+60
 while not p.exists():
  if time.monotonic()>end: raise SystemExit("bootstrap not ready")
  time.sleep(.1)'
-sudo -H kurumi-containerd --name debian-services run servicectl start kurumi-demo.service
-sudo -H kurumi-containerd --name debian-services run servicectl is-active kurumi-demo.service
-sudo -H kurumi-containerd --name debian-services run servicectl status kurumi-demo.service --json
-sudo -H kurumi-containerd --name debian-services run servicectl restart kurumi-demo.service
-sudo -H kurumi-containerd --name debian-services run servicectl stop kurumi-demo.service
-sudo -H kurumi-containerd --name debian-services run servicectl enable kurumi-demo.service
-sudo -H kurumi-containerd --name debian-services restart
-# 再次等待 /run/kurumi-services/ready，然后查询已启用的 unit。
-sudo -H kurumi-containerd --name debian-services run servicectl is-active kurumi-demo.service
-sudo -H kurumi-containerd --name debian-services run cat /var/lib/kurumi-demo/stopped
-sudo -H kurumi-containerd --name debian-services stop
+sudo -H kurumidroid --name debian-services run servicectl start kurumidroid-demo.service
+sudo -H kurumidroid --name debian-services run servicectl is-active kurumidroid-demo.service
+sudo -H kurumidroid --name debian-services run servicectl status kurumidroid-demo.service --json
+sudo -H kurumidroid --name debian-services run servicectl restart kurumidroid-demo.service
+sudo -H kurumidroid --name debian-services run servicectl stop kurumidroid-demo.service
+sudo -H kurumidroid --name debian-services run servicectl enable kurumidroid-demo.service
+sudo -H kurumidroid --name debian-services restart
+# 再次等待 /run/kurumidroid-services/ready，然后查询已启用的 unit。
+sudo -H kurumidroid --name debian-services run servicectl is-active kurumidroid-demo.service
+sudo -H kurumidroid --name debian-services run cat /var/lib/kurumidroid-demo/stopped
+sudo -H kurumidroid --name debian-services stop
 ```
 
 即使 workload 正在运行，`status` 在汇总健康状态为 degraded/unknown 时也会返回 3。应检查
@@ -127,24 +127,24 @@ JSON 诊断，并使用 `is-active` 确认 workload 状态；不能将失败的 
 
 ## 启动、关闭与失败处理
 
-`kurumi-services` 会以前台进程运行，作为 Kurumi 的生命周期锚点。它使用
+`kurumidroid-services` 会以前台进程运行，作为 Kurumidroid 的生命周期锚点。它使用
 `--system --container` 启动 Dinit，指定私有 `/run/dinitctl` 和服务路径，并验证原生控制连接。
 Dinit 内部 anchor 会在没有应用活动时保持 manager 运行。s6 中的 `dinit` dependency 是空
 bundle，因为该入口已负责启动 Dinit；不要再由 s6 service graph 启动第二个 manager。
 
 入口程序依次编译源码 graph、启动 `s6-svscan`、运行 `s6-rc-init`、启动核心 daemon，最后启动
 包含持久化 enabled-unit bundle 的 `default`。只有这些转换都成功后，才会创建
-`/run/kurumi-services/ready`。每次 Kurumi 代际都需要全新的私有 `/run`。Dinit 和 s6 将日志发送到
+`/run/kurumidroid-services/ready`。每次 Kurumidroid 代际都需要全新的私有 `/run`。Dinit 和 s6 将日志发送到
 容器控制台，后台运行时可通过 `/api/v1/logs/boot` 查看。所有控制
 socket 和运行时状态都留在私有 `/run` 中。`/s6/rc` 下的启用状态/服务定义以及 rootfs 中的
-property 状态会在停止后保留。示例标记位于 `/var/lib/kurumi-demo`。
+property 状态会在停止后保留。示例标记位于 `/var/lib/kurumidroid-demo`。
 
 收到 SIGTERM、SIGINT 或 SIGHUP 时会请求有序关闭：先停止 enabled orchestrator，避免服务被
 重新拉起；再请求 Dinit 关闭并等待业务服务钩子；然后停止剩余 s6-rc 服务，最后终止并回收
 `s6-svscan`。部分启动失败或任一 supervisor 意外退出时也会执行相同回滚。仅在收到关闭请求
 且成功完成时，入口程序才返回 0；启动、manager 丢失或清理错误会返回 1，并将结果写入
-`/run/kurumi-services/stopped`。之后 Kurumi 会依靠独占的 cgroup 所有权处理残留后代，包括
-double-fork/new-session 进程。SIGKILL 无法执行关闭钩子。请使用 Kurumi `restart` 替换运行代际。
+`/run/kurumidroid-services/stopped`。之后 Kurumidroid 会依靠独占的 cgroup 所有权处理残留后代，包括
+double-fork/new-session 进程。SIGKILL 无法执行关闭钩子。请使用 Kurumidroid `restart` 替换运行代际。
 
 monitor 会在 worker 结束并回收所有后代后移除 cgroup。`stop` 会等待这项清理，不会再次删除
 同一个 cgroup。如果 monitor 退出，仍存活的 worker 会先移除 cgroup，再仅清除 PID、启动时间和
@@ -152,12 +152,12 @@ monitor 会在 worker 结束并回收所有后代后移除 cgroup。`stop` 会�
 
 cgroup helper wrapper 总是传入 `--no-auto-mount`，并将根目录限制在
 `/sys/fs/cgroup/servicectl.slice` 之下。cgroup namespace 根是空的 init cgroup；
-`kurumi-services` 及其服务运行在 `bootstrap` 子组中。因此服务创建的 cgroup 保持在委派的
+`kurumidroid-services` 及其服务运行在 `bootstrap` 子组中。因此服务创建的 cgroup 保持在委派的
 根目录之下，无法访问同级目录或宿主层级。上游重新生成 graph 时也会继续调用该 wrapper。
 
 只支持 servicectl parser 已实现的指令。`.service` 文件不提供完整 systemd 语义、
 `PrivateIPC=` 隔离、systemd PID 1 或发行版级启动兼容性。服务和脚本不得触发宿主关机、
-`kill(-1)`、全局 `killall` 或清理共享 IPC。SysV IPC 和 POSIX 消息队列仍是共享的，Kurumi
+`kill(-1)`、全局 `killall` 或清理共享 IPC。SysV IPC 和 POSIX 消息队列仍是共享的，Kurumidroid
 不会删除其中的对象。
 
 <a id="privileged-runtime-acceptance"></a>
@@ -166,8 +166,8 @@ cgroup helper wrapper 总是传入 `--no-auto-mount`，并将根目录限制在
 
 ```sh
 cargo xtask build --release
-sudo target/release/kurumi-containerd check
-sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
+sudo target/release/kurumidroid check
+sudo target/debug/xtask test shared-isolation target/release/kurumidroid
 ```
 
 该命令会构建静态 mini supervisor 和临时 rootfs，并检查
@@ -180,8 +180,8 @@ namespace 共享/缺失接口、run 退出状态、交互式 enter、实际持�
 拒绝行为。该探测不会提交有效的重启请求：
 
 ```sh
-sudo env KURUMI_DISPOSABLE_VM=1 target/debug/xtask test shared-isolation \
-  target/release/kurumi-containerd --vm-reboot-filter-probe
+sudo env KURUMIDROID_DISPOSABLE_VM=1 target/debug/xtask test shared-isolation \
+  target/release/kurumidroid --vm-reboot-filter-probe
 ```
 
 要验证缺少 PID/IPC namespace 的环境，仍需使用真实的 VM/设备内核，并提供

@@ -10,7 +10,7 @@ use super::Daemon;
 use crate::test::Cli;
 
 fn verify_import(cli: &Cli, args: &[&str], name: &str, source: &Value, root: &Path) -> Result<()> {
-    let registry = cli.home.join(".kurumi-containerd/config.json");
+    let registry = cli.home.join(".kurumidroid/config.json");
     let before = fs::read(&registry)?;
     let document: Value = serde_json::from_slice(&before)?;
     let entries = document["containers"]
@@ -57,7 +57,7 @@ fn verify_import(cli: &Cli, args: &[&str], name: &str, source: &Value, root: &Pa
 
 pub(super) fn check(daemon: &Daemon) -> Result<()> {
     let cli = &daemon.cli;
-    let registry = cli.home.join(".kurumi-containerd/config.json");
+    let registry = cli.home.join(".kurumidroid/config.json");
     let mut document: Value = serde_json::from_slice(&fs::read(&registry)?)?;
     let external = cli.home.join("source-data");
     fs::create_dir(&external)?;
@@ -66,7 +66,7 @@ pub(super) fn check(daemon: &Daemon) -> Result<()> {
         "source": external, "target": "/data", "read_only": true
     }]);
     fs::write(&registry, document.to_string())?;
-    let bundle = cli.home.join("export.kurumi");
+    let bundle = cli.home.join("export.kurumidroid");
     let bundle_path = bundle.to_string_lossy();
     let export = ["export", &daemon.name, &bundle_path];
     cli.run(&export)?;
@@ -82,7 +82,7 @@ pub(super) fn check(daemon: &Daemon) -> Result<()> {
         preview.contains("mount.0") && preview.contains("/data (ro)"),
         "{preview}"
     );
-    let registry = destination.home.join(".kurumi-containerd");
+    let registry = destination.home.join(".kurumidroid");
     ensure!(!registry.try_exists()?);
     let name = format!("{}-copy", daemon.name);
     destination
@@ -92,7 +92,7 @@ pub(super) fn check(daemon: &Daemon) -> Result<()> {
     fs::create_dir(&data)?;
     fs::write(data.join("local-marker"), "destination data")?;
     let mapping = format!("mount.0={}", data.display());
-    let damaged = cli.home.join("damaged.kurumi");
+    let damaged = cli.home.join("damaged.kurumidroid");
     let mut bytes = fs::read(&bundle)?;
     *bytes
         .get_mut(525)

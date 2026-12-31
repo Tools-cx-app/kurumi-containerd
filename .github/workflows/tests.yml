@@ -39,7 +39,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  KURUMI_WEBUI_PREBUILT: prebuilt/webui
+  KURUMIDROID_WEBUI_PREBUILT: prebuilt/webui
 
 jobs:
   webui:
@@ -143,40 +143,40 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - package: kurumi-containerd-error
+          - package: kurumidroid-error
             features: minimal
             args: "--no-default-features"
-          - package: kurumi-containerd-error
+          - package: kurumidroid-error
             features: runtime
             args: "--no-default-features --features runtime"
-          - package: kurumi-containerd-config
+          - package: kurumidroid-config
             features: minimal
             args: "--no-default-features"
-          - package: kurumi-containerd-config
+          - package: kurumidroid-config
             features: servicectl
             args: "--no-default-features --features servicectl"
-          - package: kurumi-containerd-fs
+          - package: kurumidroid-fs
             features: minimal
             args: "--no-default-features"
-          - package: kurumi-containerd-host
+          - package: kurumidroid-host
             features: servicectl
             args: "--no-default-features --features servicectl"
-          - package: kurumi-containerd-runtime
+          - package: kurumidroid-runtime
             features: servicectl
             args: "--no-default-features --features servicectl"
-          - package: kurumi-containerd-tui
+          - package: kurumidroid-tui
             features: servicectl
             args: "--no-default-features --features servicectl"
-          - package: kurumi-containerd
+          - package: kurumidroid
             features: minimal
             args: "--no-default-features"
-          - package: kurumi-containerd
+          - package: kurumidroid
             features: servicectl
             args: "--no-default-features --features servicectl"
-          - package: kurumi-containerd
+          - package: kurumidroid
             features: tui
             args: "--no-default-features --features tui"
-          - package: kurumi-containerd
+          - package: kurumidroid
             features: all
             args: "--all-features"
     steps:
@@ -191,7 +191,7 @@ jobs:
       - name: Test independent crate
         run: cargo test -p ${{ matrix.package }} ${{ matrix.args }}
       - name: Check configuration dependency isolation
-        if: matrix.package == 'kurumi-containerd-config' || (matrix.package == 'kurumi-containerd-error' && matrix.features == 'minimal')
+        if: matrix.package == 'kurumidroid-config' || (matrix.package == 'kurumidroid-error' && matrix.features == 'minimal')
         env:
           PACKAGE: ${{ matrix.package }}
         run: |
@@ -226,7 +226,7 @@ jobs:
       - name: Build runtime
         run: cargo xtask build ${{ matrix.args }}
       - name: Test CLI configuration lookup and selection
-        run: cargo xtask test config-pointer target/${{ matrix.profile }}/kurumi-containerd
+        run: cargo xtask test config-pointer target/${{ matrix.profile }}/kurumidroid
 
   exec-interposition:
     name: Descriptor exec interposition
@@ -268,9 +268,9 @@ jobs:
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
-        run: sudo target/release/kurumi-containerd check
+        run: sudo target/release/kurumidroid check
       - name: Test credentials, console, background PTY output and cgroup limits
-        run: sudo target/debug/xtask test p1-runtime target/release/kurumi-containerd
+        run: sudo target/debug/xtask test p1-runtime target/release/kurumidroid
 
   readonly-mounts:
     needs: webui
@@ -286,12 +286,12 @@ jobs:
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
-        run: sudo target/release/kurumi-containerd check
+        run: sudo target/release/kurumidroid check
       - name: Build mount regression test
-        run: cargo test -p kurumi-containerd-runtime --release --features servicectl --lib --no-run --message-format=json > "$RUNNER_TEMP/mount-test-artifacts.jsonl"
+        run: cargo test -p kurumidroid-runtime --release --features servicectl --lib --no-run --message-format=json > "$RUNNER_TEMP/mount-test-artifacts.jsonl"
       - name: Test recursive restrictions and host write access
         run: |
-          test_binary=$(jq -rs 'map(select(.reason == "compiler-artifact" and .target.name == "kurumi_containerd_runtime" and .profile.test and .executable != null)) | if length == 1 then .[0].executable else error("expected one runtime test binary") end' "$RUNNER_TEMP/mount-test-artifacts.jsonl")
+          test_binary=$(jq -rs 'map(select(.reason == "compiler-artifact" and .target.name == "kurumidroid_runtime" and .profile.test and .executable != null)) | if length == 1 then .[0].executable else error("expected one runtime test binary") end' "$RUNNER_TEMP/mount-test-artifacts.jsonl")
           "$test_binary" --exact runtime::boot::tests::recursive_read_only_preserves_flags_and_host_writes \
             --ignored --list | grep -Fx 'runtime::boot::tests::recursive_read_only_preserves_flags_and_host_writes: test'
           sudo unshare --mount --propagation private "$test_binary" \
@@ -314,12 +314,12 @@ jobs:
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
-        run: sudo target/release/kurumi-containerd check
+        run: sudo target/release/kurumidroid check
       - name: Build Btrfs regression test
-        run: cargo test -p kurumi-containerd-host --release --lib --no-run --message-format=json > "$RUNNER_TEMP/btrfs-test-artifacts.jsonl"
+        run: cargo test -p kurumidroid-host --release --lib --no-run --message-format=json > "$RUNNER_TEMP/btrfs-test-artifacts.jsonl"
       - name: Test nested subvolume archives and reject mounted subtrees
         run: |
-          test_binary=$(jq -rs 'map(select(.reason == "compiler-artifact" and .target.name == "kurumi_containerd_host" and .profile.test and .executable != null)) | if length == 1 then .[0].executable else error("expected one host test binary") end' "$RUNNER_TEMP/btrfs-test-artifacts.jsonl")
+          test_binary=$(jq -rs 'map(select(.reason == "compiler-artifact" and .target.name == "kurumidroid_host" and .profile.test and .executable != null)) | if length == 1 then .[0].executable else error("expected one host test binary") end' "$RUNNER_TEMP/btrfs-test-artifacts.jsonl")
           "$test_binary" --exact rootfs::tests::btrfs_images_archive_nested_subvolumes_and_reject_mounts \
             --ignored --list | grep -Fx 'rootfs::tests::btrfs_images_archive_nested_subvolumes_and_reject_mounts: test'
           sudo unshare --mount --propagation private "$test_binary" \
@@ -340,12 +340,12 @@ jobs:
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
-        run: sudo target/release/kurumi-containerd check
+        run: sudo target/release/kurumidroid check
       - name: Build live membership test
-        run: cargo test -p kurumi-containerd-host --release --features servicectl --lib --no-run --message-format=json > "$RUNNER_TEMP/cgroup-test-artifacts.jsonl"
+        run: cargo test -p kurumidroid-host --release --features servicectl --lib --no-run --message-format=json > "$RUNNER_TEMP/cgroup-test-artifacts.jsonl"
       - name: Test membership on a delegated host hierarchy
         run: |
-          test_binary=$(jq -rs 'map(select(.reason == "compiler-artifact" and .target.name == "kurumi_containerd_host" and .profile.test and .executable != null)) | if length == 1 then .[0].executable else error("expected one host test binary") end' "$RUNNER_TEMP/cgroup-test-artifacts.jsonl")
+          test_binary=$(jq -rs 'map(select(.reason == "compiler-artifact" and .target.name == "kurumidroid_host" and .profile.test and .executable != null)) | if length == 1 then .[0].executable else error("expected one host test binary") end' "$RUNNER_TEMP/cgroup-test-artifacts.jsonl")
           sudo target/debug/xtask test cgroup-membership "$test_binary"
 
   binfmt:
@@ -367,9 +367,9 @@ jobs:
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
-        run: sudo target/release/kurumi-containerd check
+        run: sudo target/release/kurumidroid check
       - name: Test foreign boot, exec, enter, reboot and cleanup
-        run: sudo target/debug/xtask test binfmt target/release/kurumi-containerd /usr/bin/qemu-aarch64 aarch64 aarch64-linux-gnu-gcc --embedded
+        run: sudo target/debug/xtask test binfmt target/release/kurumidroid /usr/bin/qemu-aarch64 aarch64 aarch64-linux-gnu-gcc --embedded
 
   daemon:
     needs: webui
@@ -385,14 +385,14 @@ jobs:
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
-        run: sudo target/release/kurumi-containerd check
+        run: sudo target/release/kurumidroid check
       - name: Test daemon transport and lifecycle
-        run: sudo target/debug/xtask test daemon target/release/kurumi-containerd
+        run: sudo target/debug/xtask test daemon target/release/kurumidroid
       - name: Test live handoff between two compatible builds
         run: |
-          cp target/release/kurumi-containerd target/release/kurumi-original
+          cp target/release/kurumidroid target/release/kurumidroid-original
           cargo xtask build --release --with-tui
-          sudo target/debug/xtask test daemon-live-reload target/release/kurumi-original target/release/kurumi-containerd
+          sudo target/debug/xtask test daemon-live-reload target/release/kurumidroid-original target/release/kurumidroid
 
   shared:
     needs: webui
@@ -408,9 +408,9 @@ jobs:
       - name: Build runtime
         run: cargo xtask build --release
       - name: Check host capabilities
-        run: sudo target/release/kurumi-containerd check
+        run: sudo target/release/kurumidroid check
       - name: Test disposable shared rootfs
-        run: sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
+        run: sudo target/debug/xtask test shared-isolation target/release/kurumidroid
 
   container:
     needs: webui
@@ -445,7 +445,7 @@ jobs:
         run: cargo xtask build --release
 
       - name: Check host capabilities
-        run: sudo target/release/kurumi-containerd check
+        run: sudo target/release/kurumidroid check
 
       - name: Download LXC Images rootfs
         env:
@@ -472,4 +472,4 @@ jobs:
           INIT_SYSTEM: ${{ matrix.init }}
         run: |
           sudo target/debug/xtask test container-lifecycle \
-            target/release/kurumi-containerd "$RUNNER_TEMP/rootfs.tar.xz" "$INIT_SYSTEM"
+            target/release/kurumidroid "$RUNNER_TEMP/rootfs.tar.xz" "$INIT_SYSTEM"

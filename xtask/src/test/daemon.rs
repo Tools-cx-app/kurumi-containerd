@@ -16,7 +16,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use kurumi_containerd_abi::{
+use kurumidroid_abi::{
     fs::{MountFlags, mount},
     process::pidfd_open,
     signal::{Signal, pidfd_send_signal},
@@ -77,9 +77,11 @@ fn lifecycle_lock(pid: i32) -> Result<File> {
     let mut paths = Vec::new();
     for entry in fs::read_dir(format!("/proc/{pid}/fd"))? {
         let path = entry?.path();
-        if fs::read_link(&path)
-            .is_ok_and(|target| target.to_string_lossy().contains("memfd:kurumi-lifecycle"))
-        {
+        if fs::read_link(&path).is_ok_and(|target| {
+            target
+                .to_string_lossy()
+                .contains("memfd:kurumidroid-lifecycle")
+        }) {
             paths.push(path);
         }
     }
@@ -219,7 +221,7 @@ impl Daemon {
 
     fn run_commands(&self, init: i32) -> Result<()> {
         let cli = &self.cli;
-        let archive = cli.home.join("running.kurumi");
+        let archive = cli.home.join("running.kurumidroid");
         cli.output(&["export", &self.name, &archive.to_string_lossy()])?
             .failed()?;
         ensure!(!archive.try_exists()?);
@@ -247,7 +249,7 @@ impl Daemon {
         let logs = self.logs("daemon")?;
         ensure!(!logs.contains("command stdout"));
         ensure!(
-            !Path::new("/run/kurumi-containerd/state")
+            !Path::new("/run/kurumidroid/state")
                 .join(format!("{}.json", self.name))
                 .exists()
         );
@@ -432,7 +434,7 @@ impl Daemon {
         wait_for("daemon socket removal", 15, || {
             Ok(!Path::new(SOCKET).try_exists()?)
         })?;
-        fs::remove_file(self.cli.home.join(".kurumi-containerd/config.json"))?;
+        fs::remove_file(self.cli.home.join(".kurumidroid/config.json"))?;
         self.cli.run(&["daemon-reload"])?;
         detached()?;
         println!(
@@ -469,6 +471,6 @@ where
 }
 
 pub(super) fn run(binary: &Path) -> Result<()> {
-    let temp = super::temporary("kurumi-daemon-")?;
+    let temp = super::temporary("kurumidroid-daemon-")?;
     isolated(|| Daemon::new(binary, temp.path())?.exercise())
 }

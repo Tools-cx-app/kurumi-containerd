@@ -10,9 +10,9 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
-use kurumi_containerd_abi::fs::{MountFlags, mount};
-use kurumi_containerd_abi::signal::Signal;
-use kurumi_containerd_abi::terminal::open_pty;
+use kurumidroid_abi::fs::{MountFlags, mount};
+use kurumidroid_abi::signal::Signal;
+use kurumidroid_abi::terminal::open_pty;
 use serde_json::{Value, json};
 
 use super::{
@@ -266,12 +266,12 @@ fn sessions(daemon: &Daemon, original: &Path, replacement: &Path, pid: i32) -> R
 }
 
 pub(crate) fn run(original: &Path, replacement: &Path) -> Result<()> {
-    let temp = super::super::temporary("kurumi-live-")?;
+    let temp = super::super::temporary("kurumidroid-live-")?;
     isolated(|| {
         limit_host_ptys()?;
         let bin = Path::new(SOCKET_DIR).join("bin");
         fs::create_dir(&bin)?;
-        let path = bin.join("kurumi-containerd");
+        let path = bin.join("kurumidroid");
         install(original, &path, 0o755)?;
         let daemon = Daemon::new(&path, temp.path())?;
         daemon.cli.output(LIVE)?.failed()?;

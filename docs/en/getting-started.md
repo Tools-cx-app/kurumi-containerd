@@ -18,8 +18,8 @@ uses the Rust 2024 edition; consult Cargo diagnostics and the CI toolchain for
 the compiler requirements of the selected dependencies.
 
 ```sh
-cargo build --release -p kurumi-containerd
-sudo ./target/release/kurumi-containerd check
+cargo build --release -p kurumidroid
+sudo ./target/release/kurumidroid check
 ```
 
 `check` reads neither HOME nor configuration. It reports namespace, mount, cgroup
@@ -33,11 +33,11 @@ requirements. Add `--features tui` to include the terminal manager, or
 This command assumes the HOME registry has no entry named `debian` yet:
 
 ```sh
-sudo -H ./target/release/kurumi-containerd --name debian install ./rootfs.tar.zst
+sudo -H ./target/release/kurumidroid --name debian install ./rootfs.tar.zst
 ```
 
-Installation creates or extends `$HOME/.kurumi-containerd/config.json`. A new
-entry defaults to `$HOME/.kurumi-containerd/debian.rootfs`, using root's HOME in
+Installation creates or extends `$HOME/.kurumidroid/config.json`. A new
+entry defaults to `$HOME/.kurumidroid/debian.rootfs`, using root's HOME in
 this example. Existing entries retain their settings. Replacing an existing
 rootfs requires explicit `--force`. Configuration is saved before extraction,
 so a failure leaves it available for editing and retry; invalid JSON is never
@@ -54,7 +54,7 @@ configuration is:
       "runtime": {},
       "container": {
         "name": "debian",
-        "rootfs": "/srv/kurumi/debian/rootfs"
+        "rootfs": "/srv/kurumidroid/debian/rootfs"
       }
     }
   ]
@@ -70,16 +70,16 @@ and the [Configuration reference](configuration.md).
 ## 3. Start, verify and stop
 
 ```sh
-sudo -H ./target/release/kurumi-containerd --name debian start
-sudo -H ./target/release/kurumi-containerd --name debian info
-sudo -H ./target/release/kurumi-containerd --name debian run uname -a
-sudo -H ./target/release/kurumi-containerd --name debian enter
+sudo -H ./target/release/kurumidroid --name debian start
+sudo -H ./target/release/kurumidroid --name debian info
+sudo -H ./target/release/kurumidroid --name debian run uname -a
+sudo -H ./target/release/kurumidroid --name debian enter
 ```
 
 Exiting the interactive shell leaves the container running. Stop it when needed:
 
 ```sh
-sudo -H ./target/release/kurumi-containerd --name debian stop
+sudo -H ./target/release/kurumidroid --name debian stop
 ```
 
 `start --foreground` connects the console to the current terminal; press Escape
@@ -92,7 +92,7 @@ For pipes or redirection, explicitly invoke `run sh -c '...'`.
 After stopping, export the rootfs to a new file in an existing output directory:
 
 ```sh
-sudo -H ./target/release/kurumi-containerd backup debian ./debian.zst
+sudo -H ./target/release/kurumidroid backup debian ./debian.zst
 ```
 
 `backup` takes the container name as its first argument. It excludes `config.json`,
@@ -103,10 +103,10 @@ To move `debian` with its configuration, export a portable package while the
 container is stopped.
 
 ```sh
-sudo -H ./target/release/kurumi-containerd export debian ./debian.kurumi
+sudo -H ./target/release/kurumidroid export debian ./debian.kurumidroid
 ```
 
-Copy the package to the destination host and use `import ./debian.kurumi --inspect`
+Copy the package to the destination host and use `import ./debian.kurumidroid --inspect`
 to list any host files or directories you need to provide there. Follow the CLI or
 TUI steps in [Migrate a container to another host](usage.md#portable-packages).
 

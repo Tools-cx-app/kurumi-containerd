@@ -5,16 +5,16 @@
 [Documentation](README.md)
 
 Use this guide to select a configured container, install its rootfs, manage its
-lifecycle, and export or recover it. KurumiContainerd requires privileged host
+lifecycle, and export or recover it. Kurumidroid requires privileged host
 operations; run only root filesystems and commands you trust.
 
 ## Invocation
 
 ```text
-kurumi-containerd [--name NAME] [--verbose] COMMAND
+kurumidroid [--name NAME] [--verbose] COMMAND
 ```
 
-The registry is `$HOME/.kurumi-containerd/config.json`: a nonempty JSON list of
+The registry is `$HOME/.kurumidroid/config.json`: a nonempty JSON list of
 complete configurations with unique `container.name` values. Most commands select
 the only entry automatically. With multiple entries, put `--name NAME` before the
 command. Names are case-sensitive. For `backup` and `export`, omit `--name` and
@@ -56,7 +56,7 @@ Results and success confirmations are plain stdout text without timestamps or
 log levels. `pid` prints just the init PID and a newline:
 
 ```bash
-pid=$(sudo -H kurumi-containerd pid)
+pid=$(sudo -H kurumidroid pid)
 ```
 
 Diagnostic logs use stdout in debug builds and stderr in release builds. INFO is
@@ -83,7 +83,7 @@ Append `/stream` to any path to follow new records. Foreground consoles and `run
 `enter` sessions send output to their caller. Long or partially written console lines
 can span records.
 
-When upgrading a running daemon, `sudo kurumi-containerd daemon-reload` loads
+When upgrading a running daemon, `sudo kurumidroid daemon-reload` loads
 the new binary and stops its containers. Start them again in the background to
 capture their consoles. For a compatible daemon-only upgrade, see [live reload](#live-reload).
 
@@ -93,8 +93,8 @@ The `tui` Cargo feature is disabled by default. Enable it when building to inclu
 the manager and its dependencies:
 
 ```bash
-cargo build --release -p kurumi-containerd --features tui,servicectl
-sudo -H kurumi-containerd tui
+cargo build --release -p kurumidroid --features tui,servicectl
+sudo -H kurumidroid tui
 ```
 
 Without that feature, the `tui` subcommand does not exist. The ratatui manager lists
@@ -126,7 +126,7 @@ The Enter dialog has an optional Shell command field: use `/bin/ash` or
 
 On Linux, interactive and foreground commands open a separate graphical terminal.
 Detection tries `xterm`, `kitty`, then `alacritty`. Set
-`KURUMI_CONTAINERD_TERMINAL` to one of these executable names or its path to
+`KURUMIDROID_TERMINAL` to one of these executable names or its path to
 override detection. The terminal stays open for reading the result; close it when
 finished. These actions are unavailable on headless Linux and Android; other
 noninteractive actions remain usable. An entry with `container.foreground: true`
@@ -162,13 +162,13 @@ gzip-compressed tar, XZ-compressed tar, Zstandard-compressed tar, or ZIP content
 For a directory target configured in the selected entry:
 
 ```bash
-sudo -H kurumi-containerd install ./debian-rootfs.tar.zst
+sudo -H kurumidroid install ./debian-rootfs.tar.zst
 ```
 
 If the registry is missing or empty, or `--name NAME` selects a missing entry,
 `install` first saves a default configuration. New entries use NAME, or `default`
 when no name is supplied and the registry is empty. The default directory is
-`$HOME/.kurumi-containerd/NAME.rootfs`; supplying `--size` instead selects a
+`$HOME/.kurumidroid/NAME.rootfs`; supplying `--size` instead selects a
 `NAME.img` image. Existing entries retain their settings; multiple entries still
 require `--name`, and invalid JSON is never overwritten. Configuration is saved
 before extraction, so a failed installation leaves it available for editing or retry.
@@ -177,7 +177,7 @@ For a new sparse ext4 image, configure `container.rootfs_image` and supply its
 logical size. Binary suffixes include `M`, `G`, `MiB`, and `GiB`:
 
 ```bash
-sudo -H kurumi-containerd install ./debian-rootfs.tar.zst --size 8G
+sudo -H kurumidroid install ./debian-rootfs.tar.zst --size 8G
 ```
 
 The container must be stopped. Existing targets require `--force`; replacement is
@@ -195,8 +195,8 @@ limits in the next section before choosing a backup format.
 Stop the source before exporting it:
 
 ```bash
-sudo -H kurumi-containerd --name debian stop
-sudo -H kurumi-containerd backup debian ./debian.zst
+sudo -H kurumidroid --name debian stop
+sudo -H kurumidroid backup debian ./debian.zst
 ```
 
 `CONTAINER_ID` is the exact, case-sensitive JSON `container.name`, not a UUID.
@@ -239,7 +239,7 @@ Prefer `.zst`, `.xz`, or `.tar` for system rootfs backups.
 Restore by selecting the destination entry and using `install`:
 
 ```bash
-sudo -H kurumi-containerd --name restored install ./debian.zst
+sudo -H kurumidroid --name restored install ./debian.zst
 ```
 
 Image destinations still require `--size`, and existing targets require `--force`.
@@ -258,22 +258,22 @@ outside the rootfs. On the destination host, inspection needs only read access
 to the copied package and works before you create a registry.
 
 ```sh
-sudo -H kurumi-containerd --name debian stop
-sudo -H kurumi-containerd export debian ./debian.kurumi
+sudo -H kurumidroid --name debian stop
+sudo -H kurumidroid export debian ./debian.kurumidroid
 # On the destination after copying the package
-kurumi-containerd import ./debian.kurumi --inspect
+kurumidroid import ./debian.kurumidroid --inspect
 ```
 
 If the preview reports `External host paths: none`, run
-`sudo -H kurumi-containerd import ./debian.kurumi`. Otherwise, the preview lists
+`sudo -H kurumidroid import ./debian.kurumidroid`. Otherwise, the preview lists
 each key and its source path, plus the container target and access mode for bind
 mounts. Transfer bind mount data and environment files separately. Supply one
 `--map` per listed key, even when the destination path matches the original.
 For a package listing `mount.0` and `environment_file`, the command might be
 
 ```sh
-sudo -H kurumi-containerd --name debian-copy import ./debian.kurumi \
-  --map 'mount.0=/srv/new data' --map environment_file=/etc/kurumi/debian.env
+sudo -H kurumidroid --name debian-copy import ./debian.kurumidroid \
+  --map 'mount.0=/srv/new data' --map environment_file=/etc/kurumidroid/debian.env
 ```
 
 Each mapping needs an existing absolute path on the destination. Mount keys start
@@ -281,12 +281,12 @@ at `mount.0` in configuration order. If `binfmt.interpreter` is listed, map it
 to a compatible static emulator on the destination host.
 
 Import uses the name recorded in the package unless you supply `--name` before
-`import`. Choose an unused name. Kurumi creates a fresh UUID, installs the rootfs
+`import`. Choose an unused name. Kurumidroid creates a fresh UUID, installs the rootfs
 in a private directory beside the registry, and registers the container as
 stopped. Add `--size 8G` to install into a sparse ext4 image. Allow space for
 both the compressed archive and the restored filesystem during import.
 
-A v1 `.kurumi` file is a tar containing `rootfs.tar.zst`, `manifest.json` and `manifest.sha256`.
+A v1 `.kurumidroid` file is a tar containing `rootfs.tar.zst`, `manifest.json` and `manifest.sha256`.
 The manifest holds the selected configuration and the SHA-256 of the compressed rootfs.
 Inspection verifies the manifest checksum. Import also verifies the compressed
 rootfs before installation. These checks detect corruption. Obtain the package
@@ -302,10 +302,10 @@ with Enter twice. The container list refreshes after import.
 ## Lifecycle
 
 ```bash
-sudo -H kurumi-containerd start
-sudo -H kurumi-containerd start --foreground
-sudo -H kurumi-containerd restart
-sudo -H kurumi-containerd stop
+sudo -H kurumidroid start
+sudo -H kurumidroid start --foreground
+sudo -H kurumidroid restart
+sudo -H kurumidroid stop
 ```
 
 Background start detaches a monitor. Foreground start connects the container
@@ -333,8 +333,8 @@ Run the disposable shared-mode acceptance check separately.
 
 ```sh
 cargo xtask build --release
-sudo target/release/kurumi-containerd check
-sudo target/debug/xtask test shared-isolation target/release/kurumi-containerd
+sudo target/release/kurumidroid check
+sudo target/debug/xtask test shared-isolation target/release/kurumidroid
 ```
 
 Missing mount/UTS privileges or writable cgroup v2 produce explicit SKIP output.
@@ -360,7 +360,7 @@ Enable this option for workloads that create unprivileged user namespaces:
 
 Examples include Docker userns-remap, Podman, Flatpak, and Bubblewrap. The runtime
 retains its normal `/proc` and `/sys` mounts and adds fresh views at
-`/run/kurumi-containerd/proc` (writable) and `/run/kurumi-containerd/sys`
+`/run/kurumidroid/proc` (writable) and `/run/kurumidroid/sys`
 (read-only). The extra proc view can expose host kernel sysctls, reducing isolation.
 Enable this option only for trusted containers.
 
@@ -371,12 +371,12 @@ isolation mode controls entry; shared mode does not open/join absent PID/IPC
 namespace interfaces. Editing isolation, network or resources in config.json
 takes effect on the next start, not the running generation.
 ```bash
-sudo -H kurumi-containerd enter
-sudo -H kurumi-containerd enter developer
-sudo -H kurumi-containerd --name alpine enter --shell /bin/ash
-sudo -H kurumi-containerd --name alpine enter --shell '/bin/busybox ash'
-sudo -H kurumi-containerd run uname -a
-sudo -H kurumi-containerd run sh -c 'id && mount'
+sudo -H kurumidroid enter
+sudo -H kurumidroid enter developer
+sudo -H kurumidroid --name alpine enter --shell /bin/ash
+sudo -H kurumidroid --name alpine enter --shell '/bin/busybox ash'
+sudo -H kurumidroid run uname -a
+sudo -H kurumidroid run sh -c 'id && mount'
 ```
 
 `enter` opens an interactive login as the specified user, defaulting to `root`.
@@ -405,10 +405,10 @@ On Linux, `cargo xtask test exec-interposition` verifies this with a preloaded
 ## Inspect and recover
 
 ```bash
-sudo -H kurumi-containerd info
-sudo -H kurumi-containerd pid
-sudo -H kurumi-containerd show
-sudo -H kurumi-containerd scan
+sudo -H kurumidroid info
+sudo -H kurumidroid pid
+sudo -H kurumidroid show
+sudo -H kurumidroid scan
 ```
 
 `info` prints container identity, actual isolation, init and monitor PIDs, init system, uptime, memory use, process count, generation, rootfs, and UUID. `pid` returns the init PID. Shared process/memory statistics cover its recursive dedicated cgroup, not host totals.
@@ -416,10 +416,10 @@ sudo -H kurumi-containerd scan
 `show` lists containers tracked by daemon memory. `scan` validates those records
 against process identities. Runtime state and recovery metadata remain in memory.
 The CLI automatically starts the daemon when absent. Linux uses
-`/var/kurumi/socket.sock` and Android uses the `kurumi.containerd` Binder service.
+`/var/kurumidroid/socket.sock` and Android uses the `kurumidroid` Binder service.
 Read request logs at `/api/v1/logs/daemon`.
 The daemon detaches from the terminal and is adopted by PID 1. Run
-`sudo kurumi-containerd daemon-reload` to restart it with an empty registry, or
+`sudo kurumidroid daemon-reload` to restart it with an empty registry, or
 start it if absent. The old daemon requests an orderly shutdown of all containers
 in parallel. Each monitor force-stops its init after `runtime.stop_timeout_seconds`.
 The old daemon waits up to 25 seconds for monitor cleanup before exiting, which
@@ -432,8 +432,8 @@ Atomically replace the executable at the daemon's original installation path
 (install a new file and rename it over the old one). Run the installed new CLI:
 
 ```bash
-sudo kurumi-containerd daemon-reload --live --check
-sudo kurumi-containerd daemon-reload --live
+sudo kurumidroid daemon-reload --live --check
+sudo kurumidroid daemon-reload --live
 ```
 
 Both commands require an existing handoff-capable daemon. There is no autostart
@@ -459,7 +459,7 @@ change startup settings. As before, daemon death triggers container cleanup.
 ## Host checks
 
 ```bash
-sudo kurumi-containerd check
+sudo kurumidroid check
 ```
 
 `check` runs independently of HOME and the registry. It probes namespaces, seccomp,

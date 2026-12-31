@@ -7,8 +7,8 @@
 先保留完整错误链，再使用 `--verbose` 查看诊断。Linux 示例假定运行程序位于 PATH：
 
 ```sh
-sudo kurumi-containerd check
-sudo -H kurumi-containerd --name debian --verbose info
+sudo kurumidroid check
+sudo -H kurumidroid --name debian --verbose info
 ```
 
 release 诊断写入 stderr，debug 诊断写入 stdout。普通结果输出到 stdout。
@@ -36,7 +36,7 @@ rootfs/init，以及选中网络、安全和资源选项所需能力。受限的
 也可能没有 namespace 或 mount 权限。
 
 请求资源限制时，确认 cgroup controller 可用且层级可写。cgroup v2 的 hierarchy root
-和 `kurumi-containerd` 父节点都需启用所请求的 controller；不要清空已有的
+和 `kurumidroid` 父节点都需启用所请求的 controller；不要清空已有的
 `cgroup.subtree_control` 设置来排错。共享模式无论是否配置限制，都需要专属可写的
 cgroup v2 子树及 cgroup namespace；不要求 `cgroup.kill`。
 

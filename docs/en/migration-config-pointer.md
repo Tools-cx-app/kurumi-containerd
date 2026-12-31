@@ -6,10 +6,10 @@
 
 ## What changed
 
-All container settings live in `$HOME/.kurumi-containerd/config.json` as a
+All container settings live in `$HOME/.kurumidroid/config.json` as a
 nonempty list of complete configuration objects. The old outer `name`/`file`
 pointers and standalone TOML loading are no longer supported. CLI
-`-c/--config` and `KURUMI_CONTAINERD_CONFIG` are unsupported.
+`-c/--config` and `KURUMIDROID_CONFIG` are unsupported.
 
 `container.name` is the shared name for CLI selection, backup, TUI and Android
 autostart. Runtime state format is unchanged.
@@ -23,7 +23,7 @@ autostart. Runtime state format is unchanged.
    convert a single TOML without changing the source:
 
 ```sh
-python3 - /srv/kurumi/debian/kurumi-containerd.toml > /tmp/kurumi-config.json <<'PYTHON'
+python3 - /srv/kurumidroid/debian/kurumidroid.toml > /tmp/kurumidroid-config.json <<'PYTHON'
 import json, sys, tomllib
 with open(sys.argv[1], "rb") as source:
     print(json.dumps([tomllib.load(source)], indent=2))
@@ -43,7 +43,7 @@ PYTHON
    consistently when editing and running as root:
 
 ```sh
-sudo -H sh -c 'mkdir -p "$HOME/.kurumi-containerd"; exec vi "$HOME/.kurumi-containerd/config.json"'
+sudo -H sh -c 'mkdir -p "$HOME/.kurumidroid"; exec vi "$HOME/.kurumidroid/config.json"'
 ```
 
 The result has this shape; retain your actual UUIDs and settings:
@@ -54,7 +54,7 @@ The result has this shape; retain your actual UUIDs and settings:
   "containers": [
     {
       "runtime": {"stop_timeout_seconds": 15},
-      "container": {"name": "debian", "rootfs": "/srv/kurumi/debian/rootfs", "init": "/sbin/init"}
+      "container": {"name": "debian", "rootfs": "/srv/kurumidroid/debian/rootfs", "init": "/sbin/init"}
     }
   ]
 }
@@ -65,8 +65,8 @@ The result has this shape; retain your actual UUIDs and settings:
 With multiple entries, put `--name NAME` before the subcommand:
 
 ```sh
-sudo -H kurumi-containerd --name debian info
-sudo -H kurumi-containerd check
+sudo -H kurumidroid --name debian info
+sudo -H kurumidroid check
 ```
 
 `info` loads and validates the selected configuration; a stopped container can

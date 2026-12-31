@@ -1,6 +1,6 @@
 /target/
 /dist/
-/kurumi-containerd.toml
+/kurumidroid.toml
 /var/
 
 *.img

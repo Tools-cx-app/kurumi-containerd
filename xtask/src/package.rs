@@ -65,7 +65,7 @@ pub fn package(args: &PackageArgs) -> Result<()> {
         Path::new(directory)
             .join(args.target.triple)
             .join(args.flags.profile())
-            .join("kurumi-containerd")
+            .join("kurumidroid")
     };
     ensure!(
         binary.is_file() && binary.metadata()?.len() > 0,
@@ -85,7 +85,7 @@ pub fn package(args: &PackageArgs) -> Result<()> {
 
 pub fn artifact_name(args: &PackageArgs) -> String {
     format!(
-        "kurumi-containerd-{}-{}-{}{}{}",
+        "kurumidroid-{}-{}-{}{}{}",
         args.version,
         args.target.platform(),
         args.target,
@@ -98,12 +98,7 @@ fn archive(binary: &Path, destination: &Path, name: &str) -> Result<()> {
     let temporary = NamedTempFile::new_in(destination.parent().context("Missing output parent")?)?;
     let encoder = XzEncoder::new(temporary.reopen()?, 6);
     let mut archive = Builder::new(encoder);
-    append_file(
-        &mut archive,
-        binary,
-        &format!("{name}/kurumi-containerd"),
-        0o755,
-    )?;
+    append_file(&mut archive, binary, &format!("{name}/kurumidroid"), 0o755)?;
     for document in DOCUMENTS {
         append_file(
             &mut archive,
@@ -152,13 +147,11 @@ fn native_packages(
 ) -> Result<()> {
     let work = tempfile::tempdir()?;
     let payload = work.path().join("rpm/SOURCES/payload");
-    install(binary, &payload.join("usr/bin/kurumi-containerd"), 0o755)?;
+    install(binary, &payload.join("usr/bin/kurumidroid"), 0o755)?;
     for document in DOCUMENTS {
         install(
             &workspace().join(document),
-            &payload
-                .join("usr/share/doc/kurumi-containerd")
-                .join(document),
+            &payload.join("usr/share/doc/kurumidroid").join(document),
             0o644,
         )?;
     }
@@ -169,9 +162,9 @@ fn native_packages(
     fs::write(
         control.join("control"),
         format!(
-            "Package: kurumi-containerd\nVersion: {version}\nSection: admin\n\
+            "Package: kurumidroid\nVersion: {version}\nSection: admin\n\
              Priority: optional\nArchitecture: {deb_arch}\n\
-             Maintainer: KurumiContainerd contributors <noreply@kurumi-containerd.invalid>\n\
+             Maintainer: Kurumidroid contributors <noreply@kurumidroid.invalid>\n\
              Depends: {depends}\n\
              Description: Privileged Linux container runtime and command-line tool\n"
         ),
@@ -192,22 +185,22 @@ fn native_packages(
     for directory in ["BUILD", "BUILDROOT", "RPMS", "SPECS", "SRPMS"] {
         fs::create_dir_all(rpm_top.join(directory))?;
     }
-    let spec = rpm_top.join("SPECS/kurumi-containerd.spec");
+    let spec = rpm_top.join("SPECS/kurumidroid.spec");
     fs::write(
         &spec,
         format!(
-            "Name: kurumi-containerd\nVersion: {version}\nRelease: 1\n\
+            "Name: kurumidroid\nVersion: {version}\nRelease: 1\n\
              Summary: Privileged Linux container runtime and command-line tool\n\
              License: GPL-3.0-only\n\n%description\n\
              Privileged Linux container runtime and command-line tool.\n\n\
              %prep\n%build\n%install\nmkdir -p %{{buildroot}}\n\
              cp -a %{{_sourcedir}}/payload/. %{{buildroot}}/\n\n%files\n\
-             %attr(0755,root,root) /usr/bin/kurumi-containerd\n\
-             %dir %attr(0755,root,root) /usr/share/doc/kurumi-containerd\n\
-             %license %attr(0644,root,root) /usr/share/doc/kurumi-containerd/LICENSE\n\
-             %doc %attr(0644,root,root) /usr/share/doc/kurumi-containerd/README.md\n\
-             %doc %attr(0644,root,root) /usr/share/doc/kurumi-containerd/README_CN.md\n\
-             %doc %attr(0644,root,root) /usr/share/doc/kurumi-containerd/config.example.json\n"
+             %attr(0755,root,root) /usr/bin/kurumidroid\n\
+             %dir %attr(0755,root,root) /usr/share/doc/kurumidroid\n\
+             %license %attr(0644,root,root) /usr/share/doc/kurumidroid/LICENSE\n\
+             %doc %attr(0644,root,root) /usr/share/doc/kurumidroid/README.md\n\
+             %doc %attr(0644,root,root) /usr/share/doc/kurumidroid/README_CN.md\n\
+             %doc %attr(0644,root,root) /usr/share/doc/kurumidroid/config.example.json\n"
         ),
     )?;
     // Preserve Cargo output: host strip/debug tools cannot process every target.

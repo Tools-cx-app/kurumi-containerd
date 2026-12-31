@@ -15,15 +15,15 @@ Linux 和 Android 容器使用宿主正在运行的内核。编译内核时，�
 | 守护进程与运行状态 | `CONFIG_NET`、`CONFIG_UNIX`、`CONFIG_SHMEM`、`CONFIG_FILE_LOCKING` | Android 的 daemon 服务还需要 `CONFIG_ANDROID_BINDER_IPC`，即使未向容器暴露 Binder 设备。worker 使用 socket pair，状态文件使用 `memfd_create` 和 `flock`。在提供 `CONFIG_MEMFD_CREATE` 的内核上确认该项已启用。 |
 | 进程管理 | `pidfd_open`、`pidfd_send_signal`、`CONFIG_EPOLL` | 通过 pidfd 标识进程、发信号并等待退出。上游 Linux 自 5.3 起同时提供这两个系统调用，厂商内核可有回移植。 |
 | 宿主网络句柄 | `/proc/self/ns/net`（上游 `CONFIG_NET_NS`） | monitor 在所有网络模式下都打开此句柄。只有非 `host` 模式才调用 `unshare` 创建新的 network namespace。 |
-| 本机可执行文件 | `CONFIG_BINFMT_ELF` | 执行 Kurumi 和本机 ELF 程序。若 init 或命令使用带 `#!` 的脚本，还需要 `CONFIG_BINFMT_SCRIPT` 和对应解释器。 |
+| 本机可执行文件 | `CONFIG_BINFMT_ELF` | 执行 Kurumidroid 和本机 ELF 程序。若 init 或命令使用带 `#!` 的脚本，还需要 `CONFIG_BINFMT_SCRIPT` 和对应解释器。 |
 
 ## 按配置启用
 
 | 配置或场景 | 附加要求 |
 | --- | --- |
 | 默认 `isolated` | `CONFIG_PID_NS`、`CONFIG_IPC_NS`。满足目标内核的 IPC 依赖，例如 `CONFIG_SYSVIPC` 或 `CONFIG_POSIX_MQUEUE`。 |
-| `shared-pid-ipc` | 构建 Kurumi 时启用 `servicectl`。内核需要 `CONFIG_CGROUPS`、cgroup namespace（`CLONE_NEWCGROUP`）和已挂载、可写的专属 cgroup v2 子树。PID/IPC 与宿主共享。`cgroup.kill` 可选。 |
-| systemd 或 `resources` | `CONFIG_CGROUPS` 和可写层级。`memory_bytes` 对应 `CONFIG_MEMCG`，`pids` 对应 `CONFIG_CGROUP_PIDS`，`cpu_quota` 对应 `CONFIG_CGROUP_SCHED`、`CONFIG_FAIR_GROUP_SCHED`、`CONFIG_CFS_BANDWIDTH`。v2 需能在根和 `kurumi-containerd` 父级启用请求的 controller。在 v1 上，systemd 即使未设限制也会使用 `pids`。 |
+| `shared-pid-ipc` | 构建 Kurumidroid 时启用 `servicectl`。内核需要 `CONFIG_CGROUPS`、cgroup namespace（`CLONE_NEWCGROUP`）和已挂载、可写的专属 cgroup v2 子树。PID/IPC 与宿主共享。`cgroup.kill` 可选。 |
+| systemd 或 `resources` | `CONFIG_CGROUPS` 和可写层级。`memory_bytes` 对应 `CONFIG_MEMCG`，`pids` 对应 `CONFIG_CGROUP_PIDS`，`cpu_quota` 对应 `CONFIG_CGROUP_SCHED`、`CONFIG_FAIR_GROUP_SCHED`、`CONFIG_CFS_BANDWIDTH`。v2 需能在根和 `kurumidroid` 父级启用请求的 controller。在 v1 上，systemd 即使未设限制也会使用 `pids`。 |
 | `network: "none"` | `CONFIG_NET_NS`，只创建独立网络空间。 |
 | `nat`、`gateway`、`dhcp` | `CONFIG_NET_NS`、`CONFIG_INET`、`CONFIG_VETH`、`CONFIG_BRIDGE`，宿主和 rootfs 内均需 `ip`。`gateway`、`dhcp` 使用已有网桥。`dhcp` 还需 rootfs 内的 DHCP 客户端及其所用的 packet socket 支持（`CONFIG_PACKET`）。 |
 | `nat` 和端口转发 | 可写的 `net.ipv4.ip_forward`、宿主 `iptables` 及其对应的内核后端。需要 IPv4 filter、conntrack、规则注释和 MASQUERADE，配置端口转发时还需要 DNAT。见下文。 |
@@ -40,7 +40,7 @@ Linux 和 Android 容器使用宿主正在运行的内核。编译内核时，�
 
 ## 核对运行中的主机
 
-先以启动容器时的权限运行 `kurumi-containerd check`（Linux 上可用 `sudo`，Android 上可在 root shell 中运行）。namespace 和 seccomp 探测在临时子进程中执行。文件系统来自 `/proc/filesystems`，其中仅列出已注册的类型。cgroup controller 来自当前可见的挂载，实际配置资源限制还需写权限。
+先以启动容器时的权限运行 `kurumidroid check`（Linux 上可用 `sudo`，Android 上可在 root shell 中运行）。namespace 和 seccomp 探测在临时子进程中执行。文件系统来自 `/proc/filesystems`，其中仅列出已注册的类型。cgroup controller 来自当前可见的挂载，实际配置资源限制还需写权限。
 
 若要区分编译选项与当前权限，可在导出内核配置的设备上查看 `/proc/config.gz`（`CONFIG_IKCONFIG_PROC`）。Linux 发行版也可能将配置保存在 `/boot/config-$(uname -r)`。以下命令核对默认隔离模式和 seccomp 所需的选项。
 

@@ -15,8 +15,8 @@ Linux rootfs 归档，其顶层应直接包含 `sbin/init` 等文件。程序仅
 具体依赖的编译器要求以 Cargo 提示和 CI 工具链为准。
 
 ```sh
-cargo build --release -p kurumi-containerd
-sudo ./target/release/kurumi-containerd check
+cargo build --release -p kurumidroid
+sudo ./target/release/kurumidroid check
 ```
 
 `check` 不读取 HOME 或配置，报告 namespace、挂载、cgroup 和网络工具能力。
@@ -29,11 +29,11 @@ sudo ./target/release/kurumi-containerd check
 以下命令假设 HOME 登记文件中尚无 `debian` 条目：
 
 ```sh
-sudo -H ./target/release/kurumi-containerd --name debian install ./rootfs.tar.zst
+sudo -H ./target/release/kurumidroid --name debian install ./rootfs.tar.zst
 ```
 
-安装会创建或扩充 `$HOME/.kurumi-containerd/config.json`，新条目的默认目录为
-`$HOME/.kurumi-containerd/debian.rootfs`。此处 HOME 是 root 的 HOME。
+安装会创建或扩充 `$HOME/.kurumidroid/config.json`，新条目的默认目录为
+`$HOME/.kurumidroid/debian.rootfs`。此处 HOME 是 root 的 HOME。
 如果名称已存在，则沿用原设置；已有 rootfs 需要显式 `--force` 才能替换。
 配置先于解包保存，失败后可以编辑并重试；非法 JSON 不会被覆盖。
 
@@ -47,7 +47,7 @@ sudo -H ./target/release/kurumi-containerd --name debian install ./rootfs.tar.zs
       "runtime": {},
       "container": {
         "name": "debian",
-        "rootfs": "/srv/kurumi/debian/rootfs"
+        "rootfs": "/srv/kurumidroid/debian/rootfs"
       }
     }
   ]
@@ -62,16 +62,16 @@ sudo -H ./target/release/kurumi-containerd --name debian install ./rootfs.tar.zs
 ## 3. 启动、验证并停止
 
 ```sh
-sudo -H ./target/release/kurumi-containerd --name debian start
-sudo -H ./target/release/kurumi-containerd --name debian info
-sudo -H ./target/release/kurumi-containerd --name debian run uname -a
-sudo -H ./target/release/kurumi-containerd --name debian enter
+sudo -H ./target/release/kurumidroid --name debian start
+sudo -H ./target/release/kurumidroid --name debian info
+sudo -H ./target/release/kurumidroid --name debian run uname -a
+sudo -H ./target/release/kurumidroid --name debian enter
 ```
 
 退出交互 shell 后，容器仍在运行。按需停止：
 
 ```sh
-sudo -H ./target/release/kurumi-containerd --name debian stop
+sudo -H ./target/release/kurumidroid --name debian stop
 ```
 
 `start --foreground` 将控制台连接到当前终端；依次按 Escape、Ctrl-Q 可请求关机。
@@ -83,7 +83,7 @@ sudo -H ./target/release/kurumi-containerd --name debian stop
 停止后可将 rootfs 导出到已有目录中的新文件：
 
 ```sh
-sudo -H ./target/release/kurumi-containerd backup debian ./debian.zst
+sudo -H ./target/release/kurumidroid backup debian ./debian.zst
 ```
 
 备份使用位置参数名称选择容器，不与 `--name` 混用；它不包含 `config.json`、

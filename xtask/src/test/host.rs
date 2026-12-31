@@ -38,7 +38,7 @@ pub(super) fn cgroup_membership(binary: &Path) -> Result<()> {
         root.join("cgroup.controllers").is_file(),
         "requires cgroup v2"
     );
-    let parent = root.join("kurumi-containerd");
+    let parent = root.join("kurumidroid");
     fs::create_dir_all(&parent)?;
     let group = parent.join(format!("ci-membership-{}", process::id()));
     fs::create_dir(&group)?;
@@ -61,7 +61,7 @@ fn abi_test_binary() -> Result<PathBuf> {
     let messages = crate::capture(crate::cargo().args([
         "test",
         "-p",
-        "kurumi-containerd-abi",
+        "kurumidroid-abi",
         "--lib",
         "--no-run",
         "--message-format=json",
@@ -70,7 +70,7 @@ fn abi_test_binary() -> Result<PathBuf> {
         let artifact: Value = serde_json::from_str(line)?;
         if artifact["reason"] == "compiler-artifact"
             && artifact["profile"]["test"] == true
-            && artifact["target"]["name"] == "kurumi_containerd_abi"
+            && artifact["target"]["name"] == "kurumidroid_abi"
         {
             return Ok(artifact["executable"]
                 .as_str()
@@ -88,7 +88,7 @@ pub(super) fn exec_interposition() -> Result<()> {
         "process::tests::closes_non_stdio_descriptors_on_exec",
     ];
     verify_filter(&binary, &args)?;
-    let directory = super::temporary("kurumi-exec-interposition-")?;
+    let directory = super::temporary("kurumidroid-exec-interposition-")?;
     let library = directory.path().join("interposer.so");
     let probe = directory.path().join("probe");
     compile(
@@ -106,7 +106,7 @@ pub(super) fn exec_interposition() -> Result<()> {
         Command::new(binary)
             .args(args)
             .env("LD_PRELOAD", library)
-            .env("KURUMI_FD_EXEC_TEST", "1"),
+            .env("KURUMIDROID_FD_EXEC_TEST", "1"),
     )?;
     println!("PASS: helper executes the shell without invoking the host execve interposer");
     Ok(())

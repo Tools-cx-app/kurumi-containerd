@@ -33,7 +33,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  KURUMI_WEBUI_PREBUILT: prebuilt/webui
+  KURUMIDROID_WEBUI_PREBUILT: prebuilt/webui
 
 jobs:
   webui:
@@ -49,10 +49,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - package: kurumi-containerd-host
+          - package: kurumidroid-host
             bench: archive
             args: ""
-          - package: kurumi-containerd-config
+          - package: kurumidroid-config
             bench: config
             args: "--features servicectl"
     steps:
@@ -147,12 +147,12 @@ jobs:
         run: cargo xtask build --release
 
       - name: Check host capabilities
-        run: sudo target/release/kurumi-containerd check
+        run: sudo target/release/kurumidroid check
 
       - name: Compare lifecycle and command latency
         run: |
           set -euo pipefail
-          sudo target/debug/xtask test shared-pid-ipc-bench target/release/kurumi-containerd --iterations 20 \
+          sudo target/debug/xtask test shared-pid-ipc-bench target/release/kurumidroid --iterations 20 \
             | tee "$RUNNER_TEMP/shared-pid-ipc.txt"
           {
             echo "## PID/IPC lifecycle comparison"

@@ -3,19 +3,19 @@
 
 [workspace]
 members = [
-  "crates/kurumi-containerd-api",
-  "crates/kurumi-containerd-cli",
-  "crates/kurumi-containerd-config",
-  "crates/kurumi-containerd-error",
-  "crates/kurumi-containerd-daemon",
-  "crates/kurumi-containerd-host",
-  "crates/kurumi-containerd-fs",
-  "crates/kurumi-containerd-abi",
-  "crates/kurumi-containerd-runtime",
-  "crates/kurumi-containerd-tui",
+  "crates/kurumidroid-api",
+  "crates/kurumidroid-cli",
+  "crates/kurumidroid-config",
+  "crates/kurumidroid-error",
+  "crates/kurumidroid-daemon",
+  "crates/kurumidroid-host",
+  "crates/kurumidroid-fs",
+  "crates/kurumidroid-abi",
+  "crates/kurumidroid-runtime",
+  "crates/kurumidroid-tui",
   "xtask",
 ]
-default-members = ["crates/*"]
+default-members = ["crates/kurumidroid-*"]
 resolver = "2"
 
 [workspace.package]
@@ -58,10 +58,10 @@ hex = "0.4.3"
 flate2 = { version = "1.1.11", default-features = false, features = [
   "rust_backend",
 ] }
-kurumi-containerd-abi = { path = "crates/kurumi-containerd-abi" }
-kurumi-containerd-error = { path = "crates/kurumi-containerd-error", default-features = false }
-kurumi-containerd-host = { path = "crates/kurumi-containerd-host" }
-kurumi-containerd-fs = { path = "crates/kurumi-containerd-fs" }
+kurumidroid-abi = { path = "crates/kurumidroid-abi" }
+kurumidroid-error = { path = "crates/kurumidroid-error", default-features = false }
+kurumidroid-host = { path = "crates/kurumidroid-host" }
+kurumidroid-fs = { path = "crates/kurumidroid-fs" }
 libc = "0.2.192"
 mio = { version = "1.2.6", features = ["os-poll", "os-ext"] }
 procfs = { version = "0.18", default-features = false }
