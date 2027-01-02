@@ -4,10 +4,12 @@ import { BackHandler } from "nsh/mobile";
 import {
   ArrowPreference,
   Badge,
-  BasicComponent,
   BottomSheet,
   Button,
   Card,
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
   GlassNavigationRail,
   HorizontalDivider,
   Icon,
@@ -191,7 +193,7 @@ function Shell() {
   ];
 
   const glassSecondaryItems = () => [
-    { id: "archives", label: tr("archives"), icon: "Backup" },
+    { id: "archives", label: tr("archives"), icon: "FilePackage" },
     { id: "system", label: tr("system"), icon: "Settings" },
   ];
 
@@ -252,13 +254,54 @@ function Shell() {
         displayMode="iconAndText"
         showTrailingAction={true}
         trailingAction={
-          <IconButton
-            icon="More"
-            glass={true}
-            accessibilityLabel={tr("more")}
-            testID="mobile-more-button"
-            onPress={() => moreOpen.set(true)}
-          />
+          <DropdownMenu
+            open={moreOpen()}
+            placement="top"
+            align="end"
+            anchorIcon="More"
+            onOpenChange={(e) => moreOpen.set(e.open)}
+            trigger={
+              <IconButton
+                icon="More"
+                glass={true}
+                accessibilityLabel={tr("more")}
+                testID="mobile-more-button"
+              />
+            }
+          >
+            <DropdownMenuItem
+              icon="FilePackage"
+              checked={activeNavId() === "archives"}
+              onSelect={() => selectNav("archives")}
+            >
+              {tr("archives")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon="Settings"
+              checked={activeNavId() === "system"}
+              onSelect={() => selectNav("system")}
+            >
+              {tr("system")}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              icon="Translate"
+              onSelect={() => toggleAppLocale()}
+            >
+              {`${tr("languageLabel")} · ${tr("language")}`}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              icon="Power"
+              destructive
+              onSelect={() => {
+                moreOpen.set(false);
+                signOut();
+              }}
+            >
+              {tr("disconnect")}
+            </DropdownMenuItem>
+          </DropdownMenu>
         }
       >
         <NavigationBarItem
@@ -360,7 +403,7 @@ function Shell() {
       <HorizontalDivider />
       <NavigationRailItem
         label={tr("archives")}
-        icon="Backup"
+        icon="FilePackage"
         selected={activeNavId() === "archives"}
         onPress={() => selectNav("archives")}
       />
@@ -417,15 +460,15 @@ function Shell() {
       </Scaffold>
 
       <BottomSheet
-        open={moreOpen()}
+        open={!isOs4() && moreOpen()}
         title={tr("more")}
         onOpenChange={(e) => moreOpen.set(e.open)}
       >
-        <View class="w-full flex-col gap-3 pb-4">
-          <Card>
+        <View class="w-full flex-col gap-3 pb-2">
+          <Card variant="secondary">
             <ArrowPreference
               title={tr("archives")}
-              startAction={<Icon name="Backup" size="md" />}
+              startAction={<Icon name="FilePackage" size="md" />}
               onPress={() => selectNav("archives")}
             />
             <HorizontalDivider />
@@ -444,18 +487,21 @@ function Shell() {
                 toggleAppLocale();
               }}
             />
-            <HorizontalDivider />
-            <BasicComponent
-              title={tr("disconnect")}
-              summary={transportLabel()}
-              startAction={<Icon name="Power" size="md" />}
-              endAction={<Badge variant="destructive" text={tr("disconnect")} />}
-              onPress={() => {
-                moreOpen.set(false);
-                signOut();
-              }}
-            />
           </Card>
+          <MiuixText textType="footnote1" tone="muted" class="text-center">
+            {transportLabel()}
+          </MiuixText>
+          <Button
+            variant="destructive"
+            size="lg"
+            class="w-full"
+            onPress={() => {
+              moreOpen.set(false);
+              signOut();
+            }}
+          >
+            {tr("disconnect")}
+          </Button>
         </View>
       </BottomSheet>
     </View>

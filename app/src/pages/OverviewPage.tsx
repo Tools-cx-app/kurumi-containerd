@@ -87,7 +87,6 @@ export function OverviewPage() {
                 : "danger"
           }
         />
-        <StatusBadge label={transportLabel()} tone="info" />
         <If when={readOnly()}>
           <StatusBadge label={tr("readOnly")} tone="warning" />
         </If>

@@ -32,12 +32,13 @@ export function MiuixPage(props: {
 }) {
   const isGlass = () => themeStyle() === "os4";
   const isLarge = () => !platform.desktop;
+  const hasSubtitle = () => Boolean(props.subtitle && props.subtitle.trim().length > 0);
   const hideTitle = () =>
     Boolean(props.primary && platform.desktop && isGlass() && !sidebarExpanded());
 
   const topInset = () => {
     if (!isGlass()) return 0;
-    const base = platform.desktop ? 56 : 102;
+    const base = platform.desktop ? 58 : hasSubtitle() ? 128 : 106;
     return base + (props.bottomHeight ?? 0);
   };
 
@@ -77,7 +78,13 @@ export function MiuixPage(props: {
         refreshing={props.refreshing}
         onRefresh={props.onRefresh}
       >
-        <View class="w-full px-[12px] pb-[20px] flex-col gap-[12px]">
+        <View
+          class={
+            isGlass()
+              ? "w-full px-[12px] pb-[24px] flex-col gap-[12px]"
+              : "w-full px-[12px] pt-[8px] pb-[24px] flex-col gap-[12px]"
+          }
+        >
           {props.children}
         </View>
       </ScrollArea>
@@ -130,7 +137,7 @@ export function MiuixFixedPage(props: {
 
   const bodyClass = () => {
     const leftPad = platform.desktop && isGlass() && sidebarExpanded() ? "pl-[262px]" : "";
-    const bottomPad = !platform.desktop && props.primary ? "pb-[92px]" : "";
+    const bottomPad = !platform.desktop && isGlass() && props.primary ? "pb-[88px]" : "";
     return `flex-1 min-h-0 flex-col ${leftPad} ${bottomPad}`;
   };
 
@@ -146,7 +153,15 @@ export function MiuixFixedPage(props: {
         actions={props.actions}
         bottom={props.bottom}
       />
-      <View class={bodyClass()}>{props.children}</View>
+      <View
+        class={
+          !platform.desktop && isGlass() && props.primary
+            ? "flex-1 min-h-0 flex-col pb-[env(safe-area-inset-bottom)]"
+            : "flex-1 min-h-0 flex-col"
+        }
+      >
+        <View class={bodyClass()}>{props.children}</View>
+      </View>
     </View>
   );
 }
@@ -175,21 +190,30 @@ export function MiuixKeyValueRow(props: {
   summary?: string;
   icon?: string;
   mono?: boolean;
+  stacked?: boolean;
 }) {
+  const useStacked = () =>
+    Boolean(
+      props.stacked ||
+        (!props.summary && (props.value.includes("/") || props.value.length > 16)),
+    );
+
   return (
     <BasicComponent
       title={props.label}
-      summary={props.summary}
+      summary={useStacked() ? props.value : props.summary}
       interactive={false}
       startAction={props.icon ? <Icon name={props.icon} size="md" /> : undefined}
       endAction={
-        <MiuixText
-          textType="body2"
-          tone="muted"
-          class={props.mono ? "font-mono" : undefined}
-        >
-          {props.value}
-        </MiuixText>
+        useStacked() ? undefined : (
+          <MiuixText
+            textType="body2"
+            tone="muted"
+            class={props.mono ? "font-mono" : undefined}
+          >
+            {props.value}
+          </MiuixText>
+        )
       }
     />
   );

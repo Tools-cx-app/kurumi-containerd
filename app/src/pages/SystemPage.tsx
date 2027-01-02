@@ -1,8 +1,8 @@
 import { View } from "nsh";
 import {
   ArrowPreference,
-  Badge,
   BasicComponent,
+  Button,
   Card,
   Collapsible,
   DropdownPreference,
@@ -27,7 +27,6 @@ import {
   systemLoading,
   systemReport,
   themeStyle,
-  transportLabel,
   updateAppearance,
   updateMonetEnabled,
   updateMonetKeyColor,
@@ -82,6 +81,7 @@ export function SystemPage() {
               : tr("transportUds")
           }
           icon="Link"
+          stacked
         />
         <HorizontalDivider />
         <MiuixKeyValueRow
@@ -89,6 +89,7 @@ export function SystemPage() {
           value={handshake()?.endpoint ?? "—"}
           icon="Device"
           mono
+          stacked
         />
         <HorizontalDivider />
         <MiuixKeyValueRow
@@ -96,6 +97,7 @@ export function SystemPage() {
           value={handshake()?.home ?? "—"}
           icon="Folder"
           mono
+          stacked
         />
         <HorizontalDivider />
         <MiuixKeyValueRow
@@ -194,16 +196,16 @@ export function SystemPage() {
           startAction={<Icon name="Refresh" size="md" />}
           onPress={() => reloadDaemon().catch(() => {})}
         />
-        <HorizontalDivider />
-        <BasicComponent
-          title={tr("disconnect")}
-          summary={transportLabel()}
-          startAction={<Icon name="Power" size="md" />}
-          endAction={<Badge variant="destructive" text={tr("disconnect")} />}
-          testID="system-disconnect-row"
-          onPress={() => signOut()}
-        />
       </Card>
+      <Button
+        variant="destructive"
+        size="lg"
+        class="w-full"
+        testID="system-disconnect-row"
+        onPress={() => signOut()}
+      >
+        {tr("disconnect")}
+      </Button>
 
       <SmallTitle text={tr("capabilities")} />
       <If

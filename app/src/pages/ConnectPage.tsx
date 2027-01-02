@@ -7,10 +7,11 @@ import {
   Icon,
   MiuixText,
   ScrollArea,
-  SmallTitle,
+  ScrollSync,
   Tab,
   TabRow,
   TextButton,
+  TopAppBar,
 } from "nsh-miuix";
 import appIcon from "../../assets/icon.svg";
 import type { AppearanceMode } from "../api/types";
@@ -21,6 +22,7 @@ import {
   connecting,
   loginError,
   platformInfo,
+  themeStyle,
   updateAppearance,
 } from "../state/store";
 import { MiuixBanner, MiuixKeyValueRow, StatusBadge } from "../ui/miuix";
@@ -28,85 +30,107 @@ import { MiuixBanner, MiuixKeyValueRow, StatusBadge } from "../ui/miuix";
 export function ConnectPage() {
   const info = () => platformInfo();
   const isBinder = () => info().transport === "binder";
+  const isGlass = () => themeStyle() === "os4";
 
   const submit = () => {
     if (connecting()) return;
     connectDaemon().catch(() => {});
   };
 
+  const renderLanguageAction = () => (
+    <TextButton
+      variant="primary"
+      size="sm"
+      testID="connect-language-toggle"
+      onPress={toggleAppLocale}
+    >
+      {tr("language")}
+    </TextButton>
+  );
+
   return (
-    <View class="w-full h-full flex-1 min-h-0 flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-      <View class="flex-row items-center justify-end px-4 py-2.5">
-        <TextButton
-          variant="primary"
-          size="sm"
-          testID="connect-language-toggle"
-          onPress={toggleAppLocale}
+    <ScrollSync class="w-full h-full flex-1 min-h-0">
+      <If when={!isGlass()}>
+        <TopAppBar
+          title={tr("appName")}
+          large={false}
+          glass={false}
+          actions={renderLanguageAction()}
+        />
+      </If>
+
+      <ScrollArea
+        topInset={isGlass() ? 58 : 0}
+        autoInsets={false}
+        emitScroll={false}
+      >
+        <View
+          class={
+            isGlass()
+              ? "w-full items-center px-[12px] pb-[24px]"
+              : "w-full items-center px-[12px] pt-[8px] pb-[24px]"
+          }
         >
-          {tr("language")}
-        </TextButton>
-      </View>
-
-      <ScrollArea autoInsets={false} emitScroll={false}>
-        <View class="w-full items-center px-4 pb-10 pt-2">
-          <View class="w-full max-w-[460px] flex-col gap-4">
-            <View class="items-center gap-3 py-2">
-              <Image src={appIcon} class="h-16 w-16 rounded-[18px]" />
-              <View class="items-center gap-1">
-                <MiuixText textType="title2" weight="bold">
-                  {tr("appName")}
-                </MiuixText>
-                <MiuixText textType="body2" tone="muted">
-                  {tr("appSubtitle")}
-                </MiuixText>
+          <View class="w-full max-w-[460px] flex-col gap-[12px]">
+            <Card padded>
+              <View class="flex-row items-center gap-3.5">
+                <Image src={appIcon} class="h-12 w-12 rounded-[14px]" />
+                <View class="flex-1 min-w-0 flex-col gap-0.5">
+                  <MiuixText textType="headline2" weight="semibold">
+                    {tr("signIn")}
+                  </MiuixText>
+                  <MiuixText textType="footnote1" tone="muted">
+                    {tr("appSubtitle")}
+                  </MiuixText>
+                </View>
               </View>
-            </View>
+            </Card>
 
-            <View class="flex-col gap-1">
-              <SmallTitle text={tr("signIn")} />
-              <Card>
-                <BasicComponent
-                  title={tr("rootStatus")}
-                  summary={`uid=${info().uid} / euid=${info().euid}`}
-                  interactive={false}
-                  startAction={
-                    <Icon name={info().is_root ? "SecurityCheck" : "Shield"} size="md" />
-                  }
-                  endAction={
-                    <StatusBadge
-                      label={info().is_root ? tr("rootVerified") : tr("rootRequired")}
-                      tone={info().is_root ? "success" : "warning"}
+            <Card>
+              <BasicComponent
+                title={tr("rootStatus")}
+                summary={`uid=${info().uid} / euid=${info().euid}`}
+                interactive={false}
+                startAction={
+                  <Icon name={info().is_root ? "SecurityCheck" : "Shield"} size="md" />
+                }
+                endAction={
+                  <StatusBadge
+                    label={info().is_root ? tr("rootVerified") : tr("rootRequired")}
+                    tone={info().is_root ? "success" : "warning"}
+                  />
+                }
+              />
+              <HorizontalDivider />
+              <MiuixKeyValueRow
+                label={tr("transport")}
+                value={isBinder() ? tr("transportBinder") : tr("transportUds")}
+                icon="Link"
+                stacked
+              />
+              <HorizontalDivider />
+              <MiuixKeyValueRow
+                label={tr("endpoint")}
+                value={info().endpoint}
+                icon="Device"
+                mono
+                stacked
+              />
+              <If when={info().data_dir}>
+                {(dir) => (
+                  <View>
+                    <HorizontalDivider />
+                    <MiuixKeyValueRow
+                      label={tr("dataDir")}
+                      value={dir()}
+                      icon="Folder"
+                      mono
+                      stacked
                     />
-                  }
-                />
-                <HorizontalDivider />
-                <MiuixKeyValueRow
-                  label={tr("transport")}
-                  value={isBinder() ? tr("transportBinder") : tr("transportUds")}
-                  icon="Link"
-                />
-                <HorizontalDivider />
-                <MiuixKeyValueRow
-                  label={tr("endpoint")}
-                  value={info().endpoint}
-                  icon="Device"
-                  mono
-                />
-                <If when={info().data_dir}>
-                  {(dir) => (
-                    <View>
-                      <HorizontalDivider />
-                      <MiuixKeyValueRow
-                        label={tr("dataDir")}
-                        value={dir()}
-                        icon="Folder"
-                        mono
-                      />
-                    </View>
-                  )}
-                </If>
-              </Card>
-            </View>
+                  </View>
+                )}
+              </If>
+            </Card>
 
             <MiuixText textType="footnote1" tone="muted" class="px-2">
               {tr("rootElevationHint")}
@@ -133,25 +157,35 @@ export function ConnectPage() {
               {connecting() ? tr("connecting") : tr("rootConnect")}
             </Button>
 
-            <View class="pt-2">
-              <TabRow
-                variant="glassSegmented"
-                value={appearance()}
-                accessibilityLabel={tr("appearance")}
-                onChange={(e) => {
-                  if (e.value === "system" || e.value === "light" || e.value === "dark") {
-                    updateAppearance(e.value as AppearanceMode);
-                  }
-                }}
-              >
-                <Tab value="system">{tr("themeSystem")}</Tab>
-                <Tab value="light">{tr("themeLight")}</Tab>
-                <Tab value="dark">{tr("themeDark")}</Tab>
-              </TabRow>
-            </View>
+            <TabRow
+              variant="glassSegmented"
+              value={appearance()}
+              accessibilityLabel={tr("appearance")}
+              onChange={(e) => {
+                if (e.value === "system" || e.value === "light" || e.value === "dark") {
+                  updateAppearance(e.value as AppearanceMode);
+                }
+              }}
+            >
+              <Tab value="system">{tr("themeSystem")}</Tab>
+              <Tab value="light">{tr("themeLight")}</Tab>
+              <Tab value="dark">{tr("themeDark")}</Tab>
+            </TabRow>
           </View>
         </View>
       </ScrollArea>
-    </View>
+
+      <If when={isGlass()}>
+        <View class="absolute top-0 left-0 right-0">
+          <TopAppBar
+            title={tr("appName")}
+            large={false}
+            glass={true}
+            progressiveBlur={true}
+            actions={renderLanguageAction()}
+          />
+        </View>
+      </If>
+    </ScrollSync>
   );
 }
