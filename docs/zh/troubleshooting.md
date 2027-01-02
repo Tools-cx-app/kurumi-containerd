@@ -72,5 +72,8 @@ cgroup v2 子树及 cgroup namespace；不要求 `cgroup.kill`。
 
 Android 模块应使用模块 wrapper，以保持 HOME/TMP 一致。检查
 `/api/v1/logs/daemon` 中的启动诊断、`autostart.txt` 中的精确名称和
-`foreground: false`。每次启动尝试有 120 秒超时且不自动重试。详见
+`foreground: false`。每次启动尝试有 120 秒超时且不自动重试。若后台容器由更名前的
+`kurumi-containerd` daemon 启动，`kurumidroid` 与原生应用会在 root 校验下自动接入旧版
+`kurumi.containerd` / `/var/kurumi/socket.sock` 端点并查找 `.kurumi-containerd/config.json`；
+如需完全切换至 `kurumidroid` 端点，可在维护窗口执行 `daemon-reload --cold` 或重启设备。详见
 [Android 部署](android-module.md)。

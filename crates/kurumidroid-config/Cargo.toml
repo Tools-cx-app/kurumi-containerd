@@ -19,7 +19,6 @@ serde_json.workspace = true
 tempfile.workspace = true
 kurumidroid-error.workspace = true
 toml.workspace = true
-url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

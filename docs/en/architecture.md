@@ -12,16 +12,20 @@ resource ownership, daemon communication, and in-memory process identity checks.
 
 ```text
 crates/
-  kurumidroid-cli/      command parsing and output
+  kurumidroid-cli/      command parsing, native app bridge, and output
   kurumidroid-api/      Axum HTTP routes, file transfers, tasks and SSE
   kurumidroid-config/   strict JSON schema, path resolution, and validation
   kurumidroid-error/    shared error types, result aliases, and context
-  kurumidroid-daemon/   UDS/Binder transport, autostart, and request dispatch
-  kurumidroid-abi/   target-aware Linux and Android syscall wrappers
+  kurumidroid-daemon/   UDS/Binder transport, autostart, live reload, and dispatch
+  kurumidroid-abi/      target-aware Linux and Android syscall wrappers
   kurumidroid-fs/       filesystem image and OverlayFS mounts
   kurumidroid-host/     host resources and platform integration
   kurumidroid-runtime/  lifecycle, isolation, and state
   kurumidroid-tui/      ratatui manager and CLI action dispatch
+app/
+  src/                  Native Shell (nsh 0.12) + nsh-miuix UI screens
+  ext/kurumidroid-native/
+                        Rust elevation, UDS/Binder probe, and JSON-RPC client
 ```
 
 The CLI package and executable are named `kurumidroid`; the other crates
@@ -206,6 +210,24 @@ channel closes. Its daemon client checks the root peer and parent PID and cannot
 autostart a replacement daemon. Only tasks, temporary file handles and sampling
 snapshots live in the API process. The daemon retains the sole runtime registry.
 
+### Native GUI application and root bridge
+
+The cross-platform Linux and Android GUI client (`com.hutao.kurumidroid`) lives
+under `app/` and uses Native Shell (`nsh` 0.12) with `nsh-miuix`. Instead of
+talking to the loopback HTTP API directly, its Rust extension
+(`app/ext/kurumidroid-native`) verifies or requests root elevation (`su -M`/`su`
+on Android, `sudo -n`/`pkexec` on Linux) and launches `kurumidroid __app-bridge`
+from the bundled binary (`lib/<abi>/libkurumidroid.so` on Android,
+`nsh/assets/bin/kurumidroid` on Linux).
+
+The bridge enforces `euid == 0`, connects over the platform-native UDS or Binder
+transport, and automatically starts the bundled daemon in the app data directory
+when no daemon is running. When attaching to an existing daemon—including a
+pre-rename `kurumi-containerd` instance—the bridge discovers the active registry
+across `.kurumidroid/config.json` and `.kurumi-containerd/config.json` via
+`ConfigEntry::at_path`/`list_at` and continues returning live daemon containers
+even if a registry file cannot be parsed.
+
 ### TUI backend and presentation
 
 The TUI separates rendering, input state, and action validation from its private
@@ -241,7 +263,7 @@ option only for trusted containers; it is not a hostile-workload boundary.
 
 ## State and trust
 
-The CLI and TUI use the client in `kurumidroid-daemon`. Linux uses the
+The CLI, TUI, and native app bridge use the client in `kurumidroid-daemon`. Linux uses the
 root-only socket `/var/kurumidroid/socket.sock`. On Android a separate daemon child
 registers `kurumidroid` with ServiceManager through `rsbinder`, keeping
 Binder threads out of the process that forks workers. The service requires a
@@ -250,6 +272,16 @@ the service's UID through a synchronous Binder callback and obtains the owner PI
 Binder transfers the framed request in a memfd, optional stdio descriptors and
 a private duplex reply/cancellation descriptor. This keeps the 4 MiB frame limit
 without large Binder transactions or a filesystem socket on Android.
+
+To preserve upgrades from pre-rename installations without stopping running
+containers, `Client` also supports root-verified lookup of the legacy
+`/var/kurumi/socket.sock` (Linux) and `kurumi.containerd` (Android Binder)
+endpoints. When both primary and legacy daemons are running simultaneously,
+`Client` prefers the legacy daemon if the primary daemon has no running
+containers and the legacy daemon still owns active containers. `Client::peer`
+exposes the verified daemon PID and active endpoint directly from the transport
+handshake. Daemon startup locks in `server::bind()` check only the primary
+endpoint.
 
 An absent endpoint triggers automatic daemon startup and a client log message.
 The daemon double-forks, creates a separate session, and is adopted by PID 1.

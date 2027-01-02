@@ -27,8 +27,11 @@ kurumidroid-abi.workspace = true
 kurumidroid-host = { path = "../kurumidroid-host" }
 kurumidroid-runtime = { path = "../kurumidroid-runtime" }
 kurumidroid-tui = { path = "../kurumidroid-tui", optional = true }
+serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

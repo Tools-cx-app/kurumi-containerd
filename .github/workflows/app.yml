@@ -1,0 +1,278 @@
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
+name: App
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version override (defaults to app/nsh.json version)"
+        required: false
+        type: string
+        default: ""
+      raw_only:
+        description: "Build and upload base app packages without bundling kurumidroid (for parallel CI + repack)"
+        required: false
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version override (defaults to app/nsh.json version)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: App (Linux x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install GTK 4 and Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-dev build-essential pkg-config libgtk-4-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install NSH
+        uses: ./.github/actions/setup-nsh
+
+      - name: Restore Cargo and NSH cache
+        id: app-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.nsh/nshms
+            app/target
+          key: ${{ runner.os }}-nsh-app-linux-${{ hashFiles('app/ext/kurumidroid-native/Cargo.toml', 'app/ext/kurumidroid-native/Cargo.lock', 'app/nsh.json', 'app/nsh.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-nsh-app-linux-
+
+      - name: Build Linux kurumidroid binary
+        if: ${{ inputs.raw_only != true }}
+        run: |
+          set -euo pipefail
+          cargo xtask build --release
+          mkdir -p prebuilt-daemon/linux
+          cp target/release/kurumidroid prebuilt-daemon/linux/kurumidroid
+
+      # NSH 0.12.0 expects the Pango API from before 0.22.12. Both check and
+      # package use the generated rust-describe workspace, not the extension lockfile.
+      - name: Pin Pango for the NSH Linux runner
+        run: |
+          nsh check app
+          cargo update --manifest-path app/.nsh/rust-describe/Cargo.toml -p pango --precise 0.22.9
+
+      - name: Package Linux native app
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          RAW_ONLY: ${{ inputs.raw_only == true }}
+        run: |
+          set -euo pipefail
+          version="$INPUT_VERSION"
+          if [[ -z "$version" ]]; then
+            version=$(jq -r .version app/nsh.json)
+          fi
+          nsh package app --target linux --format deb \
+            --app-version "$version" --build "$GITHUB_RUN_NUMBER" \
+            -o dist/app-linux
+          mkdir -p dist/out
+          tarball=$(find dist/app-linux -maxdepth 1 -name '*.tar.gz' | head -1)
+          deb=$(find dist/app-linux -maxdepth 1 -name '*.deb' | head -1)
+          test -s "$tarball"
+          test -s "$deb"
+          out_tar="dist/out/kurumidroid-${version}-app-linux-x86_64.tar.gz"
+          out_deb="dist/out/kurumidroid-${version}-app-linux-x86_64.deb"
+          if [[ "$RAW_ONLY" == "true" ]]; then
+            cp "$tarball" "$out_tar"
+            cp "$deb" "$out_deb"
+          else
+            python3 .github/scripts/repack-app.py linux \
+              --tarball "$tarball" \
+              --deb "$deb" \
+              --binary prebuilt-daemon/linux/kurumidroid \
+              --out-tarball "$out_tar" \
+              --out-deb "$out_deb"
+          fi
+
+      - name: Upload raw Linux app artifacts
+        if: ${{ inputs.raw_only == true }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-raw-linux-x86_64
+          path: dist/out/*
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload Linux app artifacts
+        if: ${{ inputs.raw_only != true }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: kurumidroid-app-linux-x86_64
+          path: dist/out/*
+          if-no-files-found: error
+
+      - name: Prune transient app build artifacts before caching
+        if: ${{ github.ref == 'refs/heads/master' && steps.app-cache.outputs.cache-hit != 'true' }}
+        run: find app/target -type d -name incremental -exec rm -rf {} + 2>/dev/null || true
+
+      - name: Save Cargo and NSH cache
+        if: ${{ github.ref == 'refs/heads/master' && steps.app-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.nsh/nshms
+            app/target
+          key: ${{ steps.app-cache.outputs.cache-primary-key }}
+
+  android:
+    name: App (Android ${{ matrix.abi }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+          - abi: armeabi-v7a
+            target: armv7-linux-androideabi
+          - abi: x86_64
+            target: x86_64-linux-android
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install Clang for QuickJS bindgen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-dev
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android API 36 platform is installed
+        run: |
+          set -euo pipefail
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
+            sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager* | head -1)
+            yes | "$sdkmanager" "platforms;android-36" > /dev/null || true
+          fi
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install cargo-ndk
+        if: ${{ inputs.raw_only != true }}
+        uses: taiki-e/install-action@v2.87.28
+        with:
+          tool: cargo-ndk
+
+      - name: Install NSH with Android component
+        uses: ./.github/actions/setup-nsh
+        with:
+          components: android
+
+      - name: Restore Cargo and NSH cache
+        id: app-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.nsh/nshms
+            app/target
+          key: ${{ runner.os }}-nsh-app-android-${{ matrix.abi }}-${{ hashFiles('app/ext/kurumidroid-native/Cargo.toml', 'app/ext/kurumidroid-native/Cargo.lock', 'app/nsh.json', 'app/nsh.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-nsh-app-android-${{ matrix.abi }}-
+
+      - name: Build Android kurumidroid binary
+        if: ${{ inputs.raw_only != true }}
+        run: |
+          set -euo pipefail
+          unset CARGO_BUILD_TARGET
+          cargo xtask build --target "${{ matrix.target }}" --release
+          mkdir -p "prebuilt-daemon/${{ matrix.abi }}"
+          cp "target/${{ matrix.target }}/release/kurumidroid" "prebuilt-daemon/${{ matrix.abi }}/kurumidroid"
+
+      - name: Package Android APK
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          RAW_ONLY: ${{ inputs.raw_only == true }}
+        run: |
+          set -euo pipefail
+          version="$INPUT_VERSION"
+          if [[ -z "$version" ]]; then
+            version=$(jq -r .version app/nsh.json)
+          fi
+          nsh package app --target android --abi "${{ matrix.abi }}" \
+            --app-version "$version" --build "$GITHUB_RUN_NUMBER" \
+            -o dist/app-android
+          mkdir -p dist/out
+          apk=$(find dist/app-android -maxdepth 1 -name '*.apk' | head -1)
+          test -s "$apk"
+          out_apk="dist/out/kurumidroid-${version}-app-android-${{ matrix.abi }}.apk"
+          if [[ "$RAW_ONLY" == "true" ]]; then
+            cp "$apk" "$out_apk"
+          else
+            python3 .github/scripts/repack-app.py apk \
+              --apk "$apk" \
+              --binary "prebuilt-daemon/${{ matrix.abi }}/kurumidroid" \
+              --abi "${{ matrix.abi }}" \
+              --out-apk "$out_apk"
+          fi
+
+      - name: Upload raw Android APK artifact
+        if: ${{ inputs.raw_only == true }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-raw-android-${{ matrix.abi }}
+          path: dist/out/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload Android APK artifact
+        if: ${{ inputs.raw_only != true }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: kurumidroid-app-android-${{ matrix.abi }}
+          path: dist/out/*.apk
+          if-no-files-found: error
+
+      - name: Prune transient app build artifacts before caching
+        if: ${{ github.ref == 'refs/heads/master' && steps.app-cache.outputs.cache-hit != 'true' }}
+        run: find app/target -type d -name incremental -exec rm -rf {} + 2>/dev/null || true
+
+      - name: Save Cargo and NSH cache
+        if: ${{ github.ref == 'refs/heads/master' && steps.app-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.nsh/nshms
+            app/target
+          key: ${{ steps.app-cache.outputs.cache-primary-key }}

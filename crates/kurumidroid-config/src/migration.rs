@@ -120,6 +120,25 @@ impl PendingImport {
         )
     }
 
+    /// Prepares a new container under an explicit home directory with a fresh UUID.
+    /// # Errors
+    /// Returns errors for invalid home directories, name collisions, invalid mappings, or I/O errors.
+    pub fn prepare_in_home(
+        home: &Path,
+        config: Config,
+        name: Option<&str>,
+        mappings: &[(String, PathBuf)],
+        image: bool,
+    ) -> Result<Self> {
+        Self::prepare(
+            &path_from_home(Some(home.into()))?,
+            config,
+            name,
+            mappings,
+            image,
+        )
+    }
+
     fn prepare(
         path: &Path,
         mut config: Config,

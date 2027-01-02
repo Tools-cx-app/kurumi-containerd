@@ -1,0 +1,114 @@
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
+name: App Repack
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  repack:
+    name: Repack native apps with daemon binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Setup JDK 17 for APK signing
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download raw native app packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: app-raw-*
+          path: raw-apps
+
+      - name: Download Linux kurumidroid binary
+        uses: actions/download-artifact@v8
+        with:
+          name: kurumidroid-linux-x86_64-unknown-linux-musl
+          path: prebuilt-daemon/linux
+
+      - name: Download Android arm64-v8a kurumidroid binary
+        uses: actions/download-artifact@v8
+        with:
+          name: kurumidroid-android-arm64-v8a
+          path: prebuilt-daemon/android/kurumidroid-android-arm64-v8a
+
+      - name: Download Android armeabi-v7a kurumidroid binary
+        uses: actions/download-artifact@v8
+        with:
+          name: kurumidroid-android-armeabi-v7a
+          path: prebuilt-daemon/android/kurumidroid-android-armeabi-v7a
+
+      - name: Download Android x86_64 kurumidroid binary
+        uses: actions/download-artifact@v8
+        with:
+          name: kurumidroid-android-x86_64
+          path: prebuilt-daemon/android/kurumidroid-android-x86_64
+
+      - name: Repack Linux native app
+        run: |
+          set -euo pipefail
+          raw_tar=$(find raw-apps/app-raw-linux-x86_64 -maxdepth 1 -name '*.tar.gz' | head -1)
+          raw_deb=$(find raw-apps/app-raw-linux-x86_64 -maxdepth 1 -name '*.deb' | head -1)
+          test -s "$raw_tar"
+          test -s "$raw_deb"
+          mkdir -p dist/out/linux
+          python3 .github/scripts/repack-app.py linux \
+            --tarball "$raw_tar" \
+            --deb "$raw_deb" \
+            --binary prebuilt-daemon/linux/kurumidroid \
+            --out-tarball "dist/out/linux/$(basename "$raw_tar")" \
+            --out-deb "dist/out/linux/$(basename "$raw_deb")"
+
+      - name: Repack Android APKs
+        run: |
+          set -euo pipefail
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            raw_apk=$(find "raw-apps/app-raw-android-${abi}" -maxdepth 1 -name '*.apk' | head -1)
+            binary="prebuilt-daemon/android/kurumidroid-android-${abi}/kurumidroid"
+            test -s "$raw_apk"
+            test -s "$binary"
+            mkdir -p "dist/out/android-${abi}"
+            python3 .github/scripts/repack-app.py apk \
+              --apk "$raw_apk" \
+              --binary "$binary" \
+              --abi "$abi" \
+              --out-apk "dist/out/android-${abi}/$(basename "$raw_apk")"
+          done
+
+      - name: Upload repacked Linux app artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: kurumidroid-app-linux-x86_64
+          path: dist/out/linux/*
+          if-no-files-found: error
+
+      - name: Upload repacked Android arm64-v8a APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: kurumidroid-app-android-arm64-v8a
+          path: dist/out/android-arm64-v8a/*.apk
+          if-no-files-found: error
+
+      - name: Upload repacked Android armeabi-v7a APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: kurumidroid-app-android-armeabi-v7a
+          path: dist/out/android-armeabi-v7a/*.apk
+          if-no-files-found: error
+
+      - name: Upload repacked Android x86_64 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: kurumidroid-app-android-x86_64
+          path: dist/out/android-x86_64/*.apk
+          if-no-files-found: error

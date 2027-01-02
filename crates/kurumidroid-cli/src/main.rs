@@ -9,6 +9,7 @@ use kurumidroid_daemon::{Client, Operation, Request, Response, serve};
 use kurumidroid_error::{ErrorContext as _, Result, bail};
 use kurumidroid_host::check::{HostCapabilities, HostCheck};
 
+mod bridge;
 mod logging;
 mod migration;
 mod output;
@@ -66,6 +67,9 @@ enum Commands {
         #[arg(long = "map", env = "KURUMIDROID_API_MAPPINGS", value_delimiter = ',', value_name = "KEY=PATH", value_parser = migration::parse_mapping)]
         mappings: Vec<(String, PathBuf)>,
     },
+    /// Run the root-verified UDS/Binder stdio bridge for the native app.
+    #[command(name = "__app-bridge", hide = true)]
+    AppBridge,
     /// Install a local rootfs archive into the configured target.
     Install {
         /// Local tar or ZIP rootfs archive.
@@ -179,7 +183,7 @@ fn main() -> std::process::ExitCode {
             }
         };
     }
-    if matches!(cli.command, Commands::Api { .. }) {
+    if matches!(cli.command, Commands::Api { .. } | Commands::AppBridge) {
         tracing_subscriber::fmt()
             .with_ansi(false)
             .with_writer(std::io::stderr)
@@ -226,6 +230,9 @@ fn run(cli: Cli) -> Result<()> {
             max_connections,
             mappings,
         );
+    }
+    if matches!(cli.command, Commands::AppBridge) {
+        return bridge::run(&std::env::current_exe()?, cli.verbose);
     }
     let executable = std::env::current_exe()?;
     let client = Client::new(&executable, cli.verbose);

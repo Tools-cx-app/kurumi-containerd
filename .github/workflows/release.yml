@@ -33,9 +33,16 @@ jobs:
     needs: validate
     uses: ./.github/workflows/qemu.yml
 
-  webui:
+  app:
     needs: validate
-    uses: ./.github/workflows/webui.yml
+    uses: ./.github/workflows/app.yml
+    with:
+      version: ${{ needs.validate.outputs.version }}
+      raw_only: true
+
+  app-repack:
+    needs: [validate, app, build]
+    uses: ./.github/workflows/app-repack.yml
 
   build:
     name: Build (${{ matrix.target }})
@@ -97,7 +104,9 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.target }}
+          shared-key: ${{ matrix.platform == 'android' && format('android-{0}', matrix.abi) || format('linux-{0}', matrix.target) }}
+          cache-bin: "false"
+          save-if: "false"
       - &download-qemu
         name: Download host QEMU bundle
         uses: actions/download-artifact@v8
@@ -113,6 +122,13 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: kurumidroid-android-${{ matrix.abi }}
+          path: target/${{ matrix.target }}/release/kurumidroid
+          if-no-files-found: error
+      - name: Upload Linux app daemon binary
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        uses: actions/upload-artifact@v7
+        with:
+          name: kurumidroid-linux-x86_64-unknown-linux-musl
           path: target/${{ matrix.target }}/release/kurumidroid
           if-no-files-found: error
       - name: Upload release artifact
@@ -149,7 +165,9 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: release-with-tui-${{ matrix.target }}
+          shared-key: linux-with-tui-${{ matrix.target }}
+          cache-bin: "false"
+          save-if: "false"
       - *download-qemu
       - name: Build and package release with TUI
         run: |
@@ -165,7 +183,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [validate, build, with-tui, module, webui]
+    needs: [validate, build, with-tui, module, app-repack]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -185,15 +203,18 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
-      - name: Download standalone WebUI
+      - name: Download native app packages
         uses: actions/download-artifact@v8
         with:
-          name: kurumidroid-webui
+          pattern: kurumidroid-app-*
           path: dist
+          merge-multiple: true
       - name: Generate checksums
         working-directory: dist
         run: |
-          test -s "kurumidroid-${{ needs.validate.outputs.version }}-webui.tar.xz"
+          test -s "kurumidroid-${{ needs.validate.outputs.version }}-app-linux-x86_64.tar.gz"
+          test -s "kurumidroid-${{ needs.validate.outputs.version }}-app-linux-x86_64.deb"
+          test -s "kurumidroid-${{ needs.validate.outputs.version }}-app-android-arm64-v8a.apk"
           sha256sum -- kurumidroid-* > SHA256SUMS
           sha256sum --check SHA256SUMS
       - name: Create release
@@ -250,6 +271,12 @@ jobs:
           path: artifacts
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+      - name: Cache xtask Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: xtask
+          cache-bin: "false"
+          save-if: "false"
       - name: Package Android module
         run: cargo xtask android-module --binaries artifacts --version-code "$GITHUB_RUN_NUMBER"
       - name: Upload module package

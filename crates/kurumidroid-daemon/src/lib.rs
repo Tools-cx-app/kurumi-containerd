@@ -18,7 +18,7 @@ mod worker;
 use binder as transport;
 #[cfg(target_os = "android")]
 pub use binder::serve_binder;
-pub use client::{Client, ClientLog, CommandHandle};
+pub use client::{Client, ClientLog, CommandHandle, DaemonPeer};
 #[cfg(target_os = "linux")]
 pub use kurumidroid_host::logs::SOCKET_PATH;
 pub use server::{DaemonStatus, LogReceivers, handoff_entry, serve};

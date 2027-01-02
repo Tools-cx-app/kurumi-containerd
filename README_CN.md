@@ -2,14 +2,18 @@
 
 [[zh](README_CN.md) / [en](README.md)]
 
-Kurumidroid 是一个使用 Rust 编写的特权 Linux 容器运行时和命令行工具。它通过
-Linux namespace、挂载、cgroup、网络及持久化 JSON 配置管理轻量级系统容器。
+Kurumidroid 是一个使用 Rust 与 Native Shell（`nsh`）编写的特权 Linux/Android
+容器运行时、命令行工具和原生图形管理应用。它通过 Linux namespace、挂载、cgroup、
+网络及持久化 JSON 配置管理轻量级系统容器。
 
 项目名 **Kurumidroid** 结合了日语“胡桃”（くるみ）的罗马字和 “droid”，
 体现项目同时面向 Linux 与 Android。
 
-本仓库只包含 CLI 和运行时，不包含 Android App。运行时在 Android 目标上编译
-和执行时，仍可按配置暴露部分 Android 主机资源。
+本仓库包含 Rust 运行时/CLI/daemon/API 工作区（`crates/`）以及基于 `nsh` 0.12
+和 `nsh-miuix` 构建的 Linux/Android 跨平台原生应用（`app/`，包名
+`com.hutao.kurumidroid`）。原生应用内置 `kurumidroid` 二进制，通过经 root 校验的
+本地 UDS（Linux）或 Binder（Android）连接守护进程；未检测到运行中的守护进程时，
+会自动以应用数据目录作为默认 `HOME` 拉起内置守护进程。
 
 > Kurumidroid 是容器运行时，不是安全沙箱。请只运行可信的 rootfs 和命令。
 
@@ -28,7 +32,8 @@ Linux namespace、挂载、cgroup、网络及持久化 JSON 配置管理轻量�
 - 防 PID 复用的持久化运行状态
 - seccomp 过滤和只读内核视图
 - 可选的 user namespace 支持，用于容器内运行 Docker、Podman、Flatpak 和 Bubblewrap
-- 不依赖 Android App 的可选 Android 主机集成
+- 可选 Android 主机集成（存储、GPU、Binder、Termux X11/VirGL/PulseAudio、SELinux）
+- 基于 `nsh` + `nsh-miuix` 的 Linux/Android 原生管理应用（`app/`，`com.hutao.kurumidroid`），通过 root 校验的 UDS/Binder 通信
 - Magisk、KernelSU、APatch 通用模块，支持容器开机启动
 
 ## 环境要求
@@ -48,9 +53,8 @@ sudo cargo run --release -p kurumidroid --features servicectl -- check
 
 ## 构建
 
-原生安装包不含任何 WebUI 资源。首次访问 `http://127.0.0.1:8080/ui/` 时，daemon 从
-[GitHub Releases](https://github.com/Tools-cx-app/kurumidroid/releases) 下载同版本前端并缓存到本地。
-离线环境可[设置镜像地址或关闭 WebUI](docs/zh/configuration.md#listen-settings)。本地与 CI 统一使用 `cargo xtask` 编译、打包。
+本地运行时构建与 CI 统一使用 `cargo xtask` 编译、打包；原生图形应用（`app/`）使用
+`nsh` 0.12 构建，详见[构建原生应用](docs/zh/development.md#构建原生应用)。
 
 ```bash
 cargo xtask build --release
@@ -130,18 +134,22 @@ CI 将报告写入 Actions Summary 并上传 `benchmark-results-shared-pid-ipc`�
 带预发布后缀的版本标记为 prerelease，所有平台构建成功后才发布。
 
 - musl Linux（x86_64、aarch64、armv7、riscv64）和 Android（CI 中的四种 ABI）：`.tar.xz`。
+- 已内置对应 `kurumidroid` 二进制的原生应用包：Linux `x86_64`（`.tar.gz`、`.deb`）与 Android APK（`arm64-v8a`、`armeabi-v7a`、`x86_64`）。
+- Android root 模块 ZIP（`kurumidroid-<版本>-android-module.zip`）。
 - `SHA256SUMS` 包含所有发布包的校验和。
 
 CI 和标签发布仅提供 release 构建，Linux 也提供带 TUI 的版本。
 debug 构建的诊断日志输出到 stdout，release 构建输出到 stderr。
 两种 Debian/RPM 包使用相同的包名和安装路径，一次只安装其中一种。
-Android root 模块继续使用 release 二进制。
+Android root 模块继续使用 release 二进制。CI 与 Release 中，
+`.github/workflows/app.yml` 与守护进程二进制构建并行产出基础应用包，随后由
+`.github/workflows/app-repack.yml` 注入对应架构的 `kurumidroid` 并对 APK 重签。
 
 在仓库 Actions secrets 中配置 `BOT_TOKEN` 和 `CHAT_ID`，即可启用 CI 构建成功及
 GitHub Release 发布后的 Telegram 通知。机器人需要在目标聊天中发送消息和文件的权限。
-CI 将各平台的二进制文件（含 Linux TUI 版本）分别打包为 `.tar.gz`，与 Android 模块
-ZIP 一起作为附件发送。Release 发布后，工作流下载已发布的包，按 `SHA256SUMS`
-校验通过后，将发布包和校验文件一起发送。聊天成员无需 GitHub 访问权限即可从
+CI 将各平台的二进制文件（含 Linux TUI 版本）分别打包为 `.tar.gz`，与重打包后的
+Linux/Android 原生应用包及 Android 模块 ZIP 一起作为附件发送。Release 发布后，
+工作流下载已发布的包，按 `SHA256SUMS` 校验通过后，将发布包和校验文件一起发送。聊天成员无需 GitHub 访问权限即可从
 Telegram 直接下载这些文件。Pull Request 或缺少任一 secret 时跳过通知。
 
 压缩包包含可执行文件、许可证、README 和示例配置。
@@ -159,7 +167,7 @@ sudo -H sh -c 'mkdir -p "$HOME/.kurumidroid" && exec vi "$HOME/.kurumidroid/conf
 
 ```json
 {
-  "listen": {"port": 8080, "webui": {"url": "", "enable": true}},
+  "listen": {"port": 8080},
   "containers": [
     {
       "runtime": {},
@@ -192,7 +200,9 @@ TUI 选择容器后使用 Backup 输入输出路径；备份不包含 config.jso
 详见[迁移容器到另一台设备](docs/zh/usage.md#portable-packages)。
 
 CLI 在 daemon 不存在时自动拉起它。Linux 使用 `/var/kurumidroid/socket.sock`，Android 通过
-`rsbinder` 访问 `kurumidroid` Binder 服务，不回退到 Unix socket。
+`rsbinder` 访问 `kurumidroid` Binder 服务，不回退到 Unix socket。为兼容旧版平滑升级，
+客户端在已有旧版 `kurumi-containerd` 守护进程运行容器时，也支持在相同 root 校验下回退连接到
+`/var/kurumi/socket.sock`（Linux）或 `kurumi.containerd`（Android）。
 日志只保存在内存中，重启后清空。`/api/v1/logs/daemon` 返回 daemon 和客户端诊断，
 `/api/v1/logs/boot` 返回所有容器的启动日志，`/api/v1/logs/{container}/boot` 返回指定容器的启动日志。
 
@@ -233,6 +243,7 @@ info                    显示运行状态和资源使用情况
 pid                     输出容器 init PID
 show                    列出运行时目录中的容器
 scan                    验证运行进程并恢复缺失状态
+daemon-reload           热升级或冷重启运行中的 daemon
 check                   检查主机能力
 ```
 

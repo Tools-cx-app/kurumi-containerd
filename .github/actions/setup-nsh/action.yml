@@ -1,0 +1,39 @@
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
+name: Set up NSH
+description: Install NSH with a distribution cache writable only from master
+
+inputs:
+  version:
+    description: Exact NSH release tag
+    default: v0.12.0
+  components:
+    description: Additional NSH components to install
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Restore NSH distribution
+      id: nsh-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.tool_cache }}/nsh/${{ inputs.version }}
+        key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ inputs.components || 'base' }}
+        restore-keys: ${{ inputs.components && format('nsh-{0}-{1}-{2}-base', runner.os, runner.arch, inputs.version) || '' }}
+
+    - name: Install NSH
+      uses: native-shell/setup-nsh@v1
+      with:
+        version: ${{ inputs.version }}
+        components: ${{ inputs.components }}
+        # The built-in cache saves on every ref after a miss.
+        cache: "false"
+
+    - name: Save NSH distribution
+      if: ${{ github.ref == 'refs/heads/master' && steps.nsh-cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.tool_cache }}/nsh/${{ inputs.version }}
+        key: ${{ steps.nsh-cache.outputs.cache-primary-key }}

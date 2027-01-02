@@ -10,8 +10,11 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
-      - "webui/**"
-      - ".github/workflows/webui.yml"
+      - "app/**"
+      - ".github/actions/setup-nsh/**"
+      - ".github/workflows/app.yml"
+      - ".github/workflows/app-repack.yml"
+      - ".github/scripts/**"
       - ".cargo/**"
       - "android/**"
       - ".github/workflows/ci.yml"
@@ -22,8 +25,11 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
-      - "webui/**"
-      - ".github/workflows/webui.yml"
+      - "app/**"
+      - ".github/actions/setup-nsh/**"
+      - ".github/workflows/app.yml"
+      - ".github/workflows/app-repack.yml"
+      - ".github/scripts/**"
       - ".cargo/**"
       - "android/**"
       - ".github/workflows/ci.yml"
@@ -37,8 +43,14 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  webui:
-    uses: ./.github/workflows/webui.yml
+  app:
+    uses: ./.github/workflows/app.yml
+    with:
+      raw_only: true
+
+  app-repack:
+    needs: [app, android, linux]
+    uses: ./.github/workflows/app-repack.yml
 
   qemu:
     uses: ./.github/workflows/qemu.yml
@@ -81,10 +93,9 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: android-${{ matrix.abi }}
-          cache-workspace-crates: "true"
-          cache-all-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
+          shared-key: android-${{ matrix.abi }}
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - &download-qemu
         name: Download host QEMU bundle
@@ -119,6 +130,12 @@ jobs:
           path: artifacts
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+      - name: Cache xtask Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: xtask
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Package module
         run: cargo xtask android-module --binaries artifacts --version-code "$GITHUB_RUN_NUMBER"
       - name: Validate module scripts
@@ -165,10 +182,9 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: linux-${{ matrix.target }}
-          cache-workspace-crates: "true"
-          cache-all-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
+          shared-key: linux-${{ matrix.target }}
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - *download-qemu
       - name: Build release
@@ -207,10 +223,9 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: linux-with-tui-${{ matrix.target }}
-          cache-workspace-crates: "true"
-          cache-all-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
+          shared-key: linux-with-tui-${{ matrix.target }}
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - *download-qemu
       - name: Build release with TUI
@@ -228,7 +243,7 @@ jobs:
   artifacts:
     name: Send CI builds to Telegram
     runs-on: ubuntu-latest
-    needs: [android, android-module, linux, with-tui, webui]
+    needs: [android, android-module, linux, with-tui, app-repack]
     if: github.event_name != 'pull_request'
     concurrency: telegram-notification-bot
     permissions:
@@ -254,11 +269,12 @@ jobs:
         run: |
           mkdir -p dist
           for binary in artifacts/kurumidroid-*/kurumidroid; do
+            test -f "$binary" || continue
             directory=${binary%/*}
             chmod +x "$binary"
             tar -czf "dist/${directory##*/}.tar.gz" -C "$directory" kurumidroid
           done
-      - name: Send builds, WebUI and Android module to Telegram
+      - name: Send builds, native apps and Android module to Telegram
         if: env.TELEGRAM_ENABLED == 'true'
         uses: Tools-cx-app/telegram-upload-bot@master
         with:
@@ -267,5 +283,6 @@ jobs:
           tags: kurumidroid
           path: |
             dist/*.tar.gz
-            artifacts/kurumidroid-webui/*.tar.xz
+            artifacts/kurumidroid-app-linux-x86_64/*
+            artifacts/kurumidroid-app-android-*/*.apk
             artifacts/kurumidroid-android-module/*.zip

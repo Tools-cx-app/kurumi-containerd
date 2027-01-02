@@ -15,15 +15,17 @@ use uds::UnixStreamExt;
 use crate::{SOCKET_PATH, WireRequest, WireRequestRef, read_frame};
 
 pub(crate) const ENDPOINT: &str = SOCKET_PATH;
+pub(crate) const LEGACY_ENDPOINT: &str = "/var/kurumi/socket.sock";
 pub(crate) type Listener = UnixListener;
 
 pub(crate) struct Connection {
     pub pid: i32,
+    pub endpoint: &'static str,
     stream: UnixStream,
 }
 
-pub(crate) fn lookup() -> Result<Option<Connection>> {
-    let stream = match UnixStream::connect(SOCKET_PATH) {
+fn lookup_path(path: &'static str) -> Result<Option<Connection>> {
+    let stream = match UnixStream::connect(path) {
         Ok(stream) => stream,
         Err(error)
             if matches!(
@@ -34,7 +36,7 @@ pub(crate) fn lookup() -> Result<Option<Connection>> {
             return Ok(None);
         }
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to connect to {SOCKET_PATH}"));
+            return Err(error).with_context(|| format!("failed to connect to {path}"));
         }
     };
     let peer = stream.initial_peer_credentials()?;
@@ -42,8 +44,17 @@ pub(crate) fn lookup() -> Result<Option<Connection>> {
     let pid = peer.pid().context("daemon peer PID is unavailable")?;
     Ok(Some(Connection {
         pid: i32::try_from(pid.get())?,
+        endpoint: path,
         stream,
     }))
+}
+
+pub(crate) fn lookup_primary() -> Result<Option<Connection>> {
+    lookup_path(ENDPOINT)
+}
+
+pub(crate) fn lookup_legacy() -> Result<Option<Connection>> {
+    lookup_path(LEGACY_ENDPOINT)
 }
 
 impl Connection {

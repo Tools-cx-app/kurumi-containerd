@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "nsh-miuix",
+      "version": "0.4.0",
+      "source": "crates.io",
+      "checksum": "sha256-066b65ce729b8f51a592fb97dc8af22bcb0668144fd516f5edaf5c8caefbeb1c",
+      "dir": "nsh-miuix/0.4.0",
+      "module": "nsh-miuix"
+    }
+  ]
+}

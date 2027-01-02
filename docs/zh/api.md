@@ -10,12 +10,9 @@ API 使用 daemon 启动时的 `HOME` 查找容器配置，不能通过请求切
 
 ## 访问
 
-首次访问 `http://127.0.0.1:8080/ui/` 时，daemon 默认从 GitHub Releases 下载同版本的 Tessera WebUI 并缓存到本地。
-可通过 `listen.webui.url` 配置[可信镜像直链](configuration.md#listen-settings)，或将 `listen.webui.enable` 设为 `false` 关闭前端及下载，仅提供 API。
-使用支持 WebGPU 的本机浏览器打开 `/ui/`，
-输入 API 令牌即可管理容器、查看资源和日志、执行系统检查、传输归档与跟踪任务。
-页面仅在内存中保存令牌，刷新后需重新登录。访问登录页和静态资源无需携带 `Authorization` 请求头。
-登录表单和管理页面由 Tessera 在 WebAssembly 中渲染。
+`kurumidroid-api` 仅提供回环地址下的 `/api/v1` HTTP API 与 SSE 事件流，不包含 `/ui/`
+Web 前端。Linux 和 Android 图形管理请使用 `app/` 中的原生客户端（`com.hutao.kurumidroid`），
+该客户端通过经 root 校验的本地 UDS/Binder 直连守护进程，不依赖浏览器或 HTTP 令牌登录。
 
 `/api/v1` 下的所有接口（包括事件流）都需要 `Authorization: Bearer <token>`。
 Linux 默认令牌路径是 `/var/kurumidroid/api.token`，
@@ -77,8 +74,9 @@ api -N "$base/containers/debian/stats/stream"
 
 ## 配置、服务与终端
 
-在**容器**页新建配置，或点击容器的设置按钮。表单和 JSON 编辑器共享草稿。设备页可配置 Android 选项，
-也可向绑定挂载列表添加设备路径。运行中容器的详情页提供服务和终端入口。
+调用方可通过 `/api/v1` 读取、校验和原子编辑单个容器配置条目，运行白名单内的服务管理命令，
+以及打开交互式 PTY 终端会话。原生应用（`app/`）也通过 root 校验的本地 UDS/Binder 桥接
+（`__app-bridge`）提供对等能力。
 
 | 方法 | 路径 | 请求或结果 |
 | --- | --- | --- |
@@ -93,8 +91,7 @@ api -N "$base/containers/debian/stats/stream"
 配置请求上限为 1 MiB，容器名称须与 URL 一致。校验允许尚待安装的 rootfs。保存时请检查 `data.valid`。
 更新或删除前需停止容器。原配置已变化、名称重复或操作冲突时返回 HTTP 409。
 
-服务页根据容器的 init 和隔离配置选择标签页。BusyBox 默认选中 OpenRC，共享 PID/IPC 的容器默认选中
-servicectl，也可以手动切换。API 的可选字段 `manager` 支持 `servicectl`（默认）、`openrc` 和 `systemd`。
+API 的可选字段 `manager` 支持 `servicectl`（默认）、`openrc` 和 `systemd`。
 `list` 省略单元名，`status`、`start`、`stop`、`restart`、`enable`、`disable` 每次传入一个 `unit`。
 
 OpenRC 和 systemd 查询列表成功后，`data.units` 包含 `unit`、`runtime_state`、`enabled_state` 和可选的
@@ -105,8 +102,8 @@ OpenRC 和 systemd 查询列表成功后，`data.units` 包含 `unit`、`runtime
 每条命令在容器内执行，超时为 45 秒，输出上限为 256 KiB。只读模式会禁止所有服务命令、终端会话以及配置的 POST、PUT 和 DELETE 请求。
 
 终端的 `open` 事件返回会话 UUID，`output` 返回字节数组，`exit` 返回退出码或关闭时的 `null`。
-事件流和输入请求均使用携带认证头的 Fetch，按顺序发送输入，每次最多 8192 字节。服务器最多同时开启
-四个会话。关闭事件流或连续 30 分钟没有输入及窗口变化时释放 PTY。每个 Web 终端会话优先在私有
+事件流和输入请求均需携带 Bearer 认证头，按顺序发送输入，每次最多 8192 字节。服务器最多同时开启
+四个会话。关闭事件流或连续 30 分钟没有输入及窗口变化时释放 PTY。每个终端会话优先在私有
 devpts 实例中分配连接 daemon 的 PTY。失败时 API 改用宿主 PTY，能获取调用者属主信息时沿用该身份。
 登录 shell 使用容器内的 `/dev/pts`。
 

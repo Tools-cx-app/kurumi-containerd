@@ -58,7 +58,7 @@ The CLI package is `kurumidroid`. Optional features default to off:
 
 | Build option | Behavior |
 | --- | --- |
-| No features | CLI with default isolation and the WebUI at `/ui/` |
+| No features | CLI, daemon, and loopback `/api/v1` HTTP API with default isolation |
 | `--features tui` | Terminal manager and `tui` subcommand |
 | `--features servicectl` | Shared PID/IPC configuration and runtime support |
 | `--features tui,servicectl` | Both optional capabilities |
@@ -75,31 +75,51 @@ Linux also provides `-with-tui` artifacts. Direct Cargo builds must select featu
 explicitly; Cargo profiles do not enable them automatically. Verify the relevant
 combinations when changing gated code.
 
-## WebUI builds
+## Native app builds
 
-Linux binaries, Android binaries and Android modules ship without frontend assets.
-Native builds and tests run independently of the `webui/` workspace. Install the WebAssembly
-toolchain below only to build the frontend. Release builds also require Binaryen (`wasm-opt` 110 or newer).
+The cross-platform Linux and Android GUI client (`com.hutao.kurumidroid`) lives in
+`app/` and uses Native Shell (`nsh` 0.12) with `nsh-miuix` (`0.4`) and the Rust
+native extension in `app/ext/kurumidroid-native/`. Runtime Rust builds and tests in
+`crates/` run independently of `app/`.
+
+Local checks and packaging require `nsh` 0.12 (`native-shell/setup-nsh`), Clang
+(`libclang-dev` for QuickJS bindgen), GTK 4 (`libgtk-4-dev`) on Linux, and JDK 17
+plus Android SDK API 36 and Android NDK for Android APK builds:
 
 ```sh
-rustup target add wasm32-unknown-unknown
-rustup component add rust-src
-cargo install cargo-tessera --version 1.1.0
-cargo xtask build
+cargo fmt --manifest-path app/ext/kurumidroid-native/Cargo.toml --all -- --check
+cargo clippy --manifest-path app/ext/kurumidroid-native/Cargo.toml --all-targets -- -D warnings
+nsh check app
+nsh test app
 ```
 
-Use `cargo xtask webui --release` for a standalone browser build. The **WebUI** workflow can also
-be run manually. Download its `kurumidroid-webui` artifact or use the release archive
-`kurumidroid-<version>-webui.tar.xz` from `dist/` or GitHub Releases. The API downloads the
-matching release by default. For local testing, serve `dist/` on loopback and set `listen.webui.url`
-to the direct `.tar.xz` link. When using a workflow artifact, extract the archive from the Actions ZIP first.
-For separate hosting, extract the package into a dedicated
-site directory. Serve `index.html` and its files on a trusted local origin with `/api/v1` routed
-to the daemon on that same origin, including SSE. Serve `.wasm` as `application/wasm` and `.mjs`
-as `text/javascript`. Set `listen.webui.enable` to `false` to disable the daemon's WebUI routes.
+For Linux, NSH 0.12.0 needs the Pango Rust API from before 0.22.12. Run
+`nsh check app` above to generate the packaging workspace, then pin `pango`
+in that workspace before packaging. Repeat the pin if you recreate `app/.nsh`.
 
-Tessera writes intermediate files to `webui/target/browser/<profile>/gen/web/`. CI publishes the
-standalone archive separately from the native packages and includes it in `SHA256SUMS`.
+```sh
+cargo update --manifest-path app/.nsh/rust-describe/Cargo.toml -p pango --precise 0.22.9
+nsh package app --target linux --format deb -o dist/app-linux
+```
+
+Android packaging does not need the Pango pin:
+
+```sh
+nsh package app --target android --abi arm64-v8a -o dist/app-android
+```
+
+To bundle a matching `kurumidroid` daemon binary into the packaged app so the
+app can auto-start the daemon when offline, repack the outputs with
+`.github/scripts/repack-app.py`:
+
+- Linux (`repack-app.py linux`): embeds `kurumidroid` at `nsh/assets/bin/kurumidroid` inside `.tar.gz` and `.deb`.
+- Android (`repack-app.py apk`): embeds `kurumidroid` at `lib/<abi>/libkurumidroid.so` and re-signs the APK for `arm64-v8a`, `armeabi-v7a`, or `x86_64`.
+
+In CI (`.github/workflows/ci.yml`) and releases (`.github/workflows/release.yml`),
+`.github/workflows/app.yml` runs with `raw_only: true` in parallel with the Rust
+daemon builds, and `.github/workflows/app-repack.yml` merges the daemon binaries
+into the app packages once both complete. Native app formatting, Clippy,
+`nsh check app`, and `nsh test app` run in `.github/workflows/tests.yml`.
 
 ## Embedding QEMU
 

@@ -50,7 +50,7 @@ CLI 包名为 `kurumidroid`，默认不启用可选 feature：
 
 | 构建选项 | 行为 |
 | --- | --- |
-| 不带 feature | CLI、默认隔离模式和 `/ui/` 下的 WebUI |
+| 不带 feature | CLI、daemon、默认隔离模式和回环 `/api/v1` HTTP API |
 | `--features tui` | 加入终端管理界面和 `tui` 子命令 |
 | `--features servicectl` | 加入共享 PID/IPC 配置与运行时支持 |
 | `--features tui,servicectl` | 同时启用两项 |
@@ -66,29 +66,48 @@ release 构建启用 `servicectl`，debug 不启用；Linux 另有 `-with-tui` �
 直接使用 Cargo 时仍需显式选择 feature，Cargo profile 不会自动启用它们。
 修改受 feature 控制的代码时，检查对应组合。
 
-## 构建 WebUI
+## 构建原生应用
 
-Linux、Android 二进制和 Android 模块不包含前端资源。原生构建和测试独立于 `webui/` 工作区。
-仅在单独构建前端时需要安装 WebAssembly 工具链，
-release 构建另需 Binaryen 的 `wasm-opt` 110 或更高版本。
+Linux/Android 跨平台原生图形客户端（`com.hutao.kurumidroid`）位于 `app/`，基于
+Native Shell（`nsh` 0.12）、`nsh-miuix`（`0.4`）以及 `app/ext/kurumidroid-native/` 中的
+Rust 原生扩展。`crates/` 下的运行时构建与测试完全独立于 `app/`。
+
+本地校验与打包需要 `nsh` 0.12、Clang（`libclang-dev`，供 QuickJS bindgen 使用），
+Linux 打包需安装 GTK 4（`libgtk-4-dev`），Android APK 打包另需 JDK 17、Android SDK
+API 36 和 Android NDK：
 
 ```sh
-rustup target add wasm32-unknown-unknown
-rustup component add rust-src
-cargo install cargo-tessera --version 1.1.0
-cargo xtask build
+cargo fmt --manifest-path app/ext/kurumidroid-native/Cargo.toml --all -- --check
+cargo clippy --manifest-path app/ext/kurumidroid-native/Cargo.toml --all-targets -- -D warnings
+nsh check app
+nsh test app
 ```
 
-使用 `cargo xtask webui --release` 可单独构建前端，生成 `dist/kurumidroid-<版本>-webui.tar.xz`。
-也可手动运行 **WebUI** 工作流下载 `kurumidroid-webui` 产物，或从 GitHub Releases 获取压缩包。
-API 默认下载同版本的 GitHub Release 资源包。本地测试可在回环地址提供 `dist/` 目录，将 `.tar.xz` 文件的直链填入
-`listen.webui.url`。使用 Actions 产物时先解开外层 ZIP。
-也可将资源包解压到独立的站点目录，在可信的本机地址提供 `index.html` 及静态文件，同源的 `/api/v1` 请求（含 SSE）应转发给 daemon。
-`.wasm` 和 `.mjs` 的 MIME 类型分别设为 `application/wasm` 和 `text/javascript`。
-如需关闭 daemon 的 WebUI 路由，可将 `listen.webui.enable` 设为 `false`。
+Linux 打包时，NSH 0.12.0 依赖 Pango Rust 绑定在 0.22.12 之前的 API。
+先运行上面的 `nsh check app` 生成打包工作区，再在该工作区固定 `pango` 版本。
+如果重新生成了 `app/.nsh`，需要再次固定版本。
 
-Tessera 将中间文件写入 `webui/target/browser/<profile>/gen/web/`。
-CI 将前端资源包与原生安装包分开发布，并将前端资源包的校验值写入 `SHA256SUMS`。
+```sh
+cargo update --manifest-path app/.nsh/rust-describe/Cargo.toml -p pango --precise 0.22.9
+nsh package app --target linux --format deb -o dist/app-linux
+```
+
+Android 打包无需固定 Pango 版本：
+
+```sh
+nsh package app --target android --abi arm64-v8a -o dist/app-android
+```
+
+为了在未检测到运行中守护进程时自动拉起内置守护进程，可使用 `.github/scripts/repack-app.py`
+将对应架构的 `kurumidroid` 二进制注入安装包：
+
+- Linux（`repack-app.py linux`）：向 `.tar.gz` 与 `.deb` 写入 `nsh/assets/bin/kurumidroid`。
+- Android（`repack-app.py apk`）：向 APK 写入 `lib/<abi>/libkurumidroid.so` 并重新签名（支持 `arm64-v8a`、`armeabi-v7a`、`x86_64`）。
+
+在 CI（`.github/workflows/ci.yml`）与 Release（`.github/workflows/release.yml`）中，
+`.github/workflows/app.yml` 以 `raw_only: true` 与 Rust 守护进程构建并行执行，随后由
+`.github/workflows/app-repack.yml` 合并守护进程二进制并产出最终应用包。原生应用的格式、
+Clippy、`nsh check app` 与 `nsh test app` 在 `.github/workflows/tests.yml` 中运行。
 
 ## 内嵌 QEMU
 

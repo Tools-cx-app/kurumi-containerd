@@ -14,7 +14,7 @@ pub use environment::parse_environment;
 pub use model::{
     AndroidConfig, BindMount, BinfmtArch, BinfmtConfig, Config, ContainerConfig, IsolationMode,
     ListenConfig, NetworkConfig, NetworkMode, PortForward, Protocol, ResourceConfig, RuntimeConfig,
-    SecurityConfig, WebUiConfig,
+    SecurityConfig,
 };
 pub use registry::ConfigEntry;
 pub use migration::{ExternalPath, PendingImport};

@@ -4,7 +4,15 @@
 use std::io::Write as _;
 use std::sync::Barrier;
 
-use super::ClientLog;
+use super::{ActiveEndpoint, ClientLog, choose_active_endpoint};
+
+#[test]
+fn prefers_legacy_daemon_only_when_primary_is_empty_and_legacy_has_containers() {
+    assert_eq!(choose_active_endpoint(0, 0), ActiveEndpoint::Primary);
+    assert_eq!(choose_active_endpoint(1, 0), ActiveEndpoint::Primary);
+    assert_eq!(choose_active_endpoint(1, 2), ActiveEndpoint::Primary);
+    assert_eq!(choose_active_endpoint(0, 1), ActiveEndpoint::Legacy);
+}
 
 #[test]
 fn log_overflow_starts_a_new_batch_and_preserves_utf8_boundaries() {

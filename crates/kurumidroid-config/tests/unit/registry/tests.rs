@@ -18,8 +18,6 @@ fn editor_preserves_source_identity_and_rejects_stale_changes() {
     let uuid = original["container"]["uuid"].as_str().unwrap();
     let mut document = read_document(&entry.path).unwrap();
     document.listen.token = Some("private".to_owned());
-    document.listen.webui.enable = false;
-    document.listen.webui.url = "https://example.com/v1/webui.tar.xz".to_owned();
     let peer = json!({"container":{"name":"other","unknown":true}});
     document.containers.push(peer.clone());
     write_document(&entry.path, &document).unwrap();
@@ -50,46 +48,40 @@ fn editor_preserves_source_identity_and_rejects_stale_changes() {
 }
 
 #[test]
-fn webui_settings_default_independently_and_validate_download_links() {
-    for listen in [json!({"port": 9090}), json!({"webui": {}})] {
-        let config: ListenConfig = serde_json::from_value(listen).unwrap();
-        assert!(config.webui.enable);
-        assert_eq!(config.webui.url, "");
-    }
-    let disabled: ListenConfig = serde_json::from_value(json!({"webui":{"enable":false}})).unwrap();
-    assert!(!disabled.webui.enable);
-    assert_eq!(disabled.webui.url, "");
-    for url in [
-        "",
-        "https://example.com/webui.tar.xz?version=42",
-        "http://127.0.0.1:8081/ui.tar.xz",
-        "http://[::1]/ui",
-    ] {
-        let config: ListenConfig = serde_json::from_value(json!({"webui":{"url":url}})).unwrap();
-        assert!(config.webui.enable);
-        assert_eq!(config.webui.url, url);
-    }
-    for url in [
-        "/ui/",
-        "//host/",
-        "file:///tmp/ui",
-        "http://example.com/ui",
-        "https://user:pass@example.com/ui",
-        "https://example.com/ui#x",
-    ] {
-        let config = json!({"webui": {"url": url}});
-        assert!(
-            serde_json::from_value::<ListenConfig>(config).is_err(),
-            "{url}"
-        );
-    }
-    for value in [
-        json!({"enabled":true}),
-        json!({"enable":"false"}),
-        json!({"url":null}),
-    ] {
-        assert!(serde_json::from_value::<ListenConfig>(json!({"webui": value})).is_err());
-    }
+fn listen_settings_default_and_reject_unknown_fields() {
+    let default: ListenConfig = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(default.port, 8080);
+    assert_eq!(default.token, None);
+
+    let custom: ListenConfig =
+        serde_json::from_value(json!({"port": 9090, "token": "secret"})).unwrap();
+    assert_eq!(custom.port, 9090);
+    assert_eq!(custom.token.as_deref(), Some("secret"));
+
+    assert!(serde_json::from_value::<ListenConfig>(json!({"unknown": true})).is_err());
+}
+
+#[test]
+fn legacy_webui_settings_are_removed_only_on_the_next_registry_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let original = json!({
+        "listen": {"port": 9090, "token": "secret", "webui": {"enable": true, "url": ""}},
+        "containers": [{"runtime": {}, "container": {"name": "one", "rootfs": "one.rootfs"}}]
+    });
+    let source = original.to_string();
+    fs::write(&path, &source).unwrap();
+
+    assert_eq!(ConfigEntry::list_at(&path).unwrap()[0].name, "one");
+    let listen = ConfigEntry::load_listen_at(&path).unwrap();
+    assert_eq!(listen.port, 9090);
+    assert_eq!(listen.token.as_deref(), Some("secret"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
+    ConfigEntry::prepare_install(&path, Some("two"), false).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["listen"], json!({"port": 9090, "token": "secret"}));
+    assert_eq!(saved["containers"][0], original["containers"][0]);
 }
 
 #[test]
@@ -253,6 +245,8 @@ fn install_accepts_empty_registry_but_preserves_invalid_input() {
         "{}",
         "null",
         "[null]",
+        r#"{"listen":{"webui":{},"unknown":true},"containers":[]}"#,
+        r#"{"webui":{},"containers":[]}"#,
         r#"[{"container":{"name":"one"}},{"container":{"name":"one"}}]"#,
     ] {
         fs::write(&path, source).unwrap();
@@ -283,5 +277,36 @@ fn install_updates_symlink_target_without_replacing_the_link() {
     assert_eq!(
         read_document(&target).unwrap()[0]["container"]["name"],
         "new"
+    );
+}
+
+#[test]
+fn explicit_registry_path_reads_and_validates_legacy_locations() {
+    let dir = tempfile::tempdir().unwrap();
+    let legacy = dir.path().join(".kurumi-containerd/config.json");
+    assert!(ConfigEntry::list_at(&legacy).unwrap().is_empty());
+    assert_eq!(
+        ConfigEntry::load_listen_at(&legacy).unwrap(),
+        ListenConfig::default()
+    );
+    assert!(ConfigEntry::at_path("relative/config.json", "arch".into()).is_err());
+
+    fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    fs::write(
+        &legacy,
+        r#"{"listen":{"port":9090},"containers":[{"runtime":{},"container":{"name":"arch","rootfs":"arch.rootfs"}}]}"#,
+    )
+    .unwrap();
+
+    let entries = ConfigEntry::list_at(&legacy).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name, "arch");
+    assert_eq!(entries[0].path, legacy);
+    assert_eq!(ConfigEntry::load_listen_at(&legacy).unwrap().port, 9090);
+
+    let entry = ConfigEntry::at_path(&legacy, "arch".into()).unwrap();
+    assert_eq!(
+        entry.source().unwrap().unwrap()["container"]["name"],
+        "arch"
     );
 }

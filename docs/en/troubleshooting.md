@@ -96,4 +96,9 @@ inspect process identity and the full error chain first.
 Use the Android module wrapper to keep HOME/TMP consistent. Check
 startup diagnostics at `/api/v1/logs/daemon`, exact names in `autostart.txt` and
 `foreground: false`. Each startup attempt has a 120-second timeout and no
-automatic retry. See [Android deployment](android-module.md).
+automatic retry. If containers were started earlier by a pre-rename
+`kurumi-containerd` daemon, `kurumidroid` and the native app transparently attach
+to its root-verified `kurumi.containerd` / `/var/kurumi/socket.sock` endpoint and
+inspect `.kurumi-containerd/config.json`; run `daemon-reload --cold` (or reboot)
+during a maintenance window to migrate fully to the `kurumidroid` endpoint. See
+[Android deployment](android-module.md).

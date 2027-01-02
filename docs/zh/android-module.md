@@ -13,9 +13,13 @@ ZIP 包含 `arm64-v8a`、`armeabi-v7a`、`x86_64`、`x86` 二进制，
 安装时自动选择设备架构。
 
 模块提供特权 CLI 和启动脚本。容器操作仍要求内核支持其使用的 namespace、挂载和资源
-管理功能。请只运行可信的 rootfs 和命令。
+管理功能。请只运行可信的 rootfs 和命令。如需在 Android 上进行图形化管理，也可安装配套的
+原生 APK（`com.hutao.kurumidroid`，提供 `arm64-v8a`、`armeabi-v7a`、`x86_64`），其内置
+`libkurumidroid.so`，通过经 root 校验的 Android Binder 连接模块拉起的 daemon，或在未检测到
+运行中 daemon 时以应用数据目录自动拉起内置 daemon。
 
-CLI 通过 `rsbinder` 访问 `kurumidroid` 服务。root 所在的 SELinux 域需要能使用
+CLI 通过 `rsbinder` 访问 `kurumidroid` 服务（若更名前的 `kurumi.containerd` 服务上仍有运行中
+容器，也会在同等 root 校验下回退连接）。root 所在的 SELinux 域需要能使用
 Binder、向 Android ServiceManager 注册和查询该服务，并传递文件描述符。这与是否将
 Binder 设备暴露给容器无关。以 root 执行 `kurumidroid show` 后，可用
 `service check kurumidroid` 确认注册状态。注册失败时检查 CLI 诊断

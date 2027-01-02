@@ -25,15 +25,24 @@ pub struct ConfigEntry {
 }
 
 impl ConfigEntry {
+    /// Selects an explicit registry file path even before the first container is installed.
+    /// # Errors
+    /// Returns an error for an invalid container name or non-absolute registry path.
+    pub fn at_path(path: impl Into<PathBuf>, name: String) -> Result<Self> {
+        ensure!(valid_name(&name), "invalid container name");
+        let path = path.into();
+        ensure!(
+            path.is_absolute(),
+            "registry path must be a nonempty absolute path"
+        );
+        Ok(Self { name, path })
+    }
+
     /// Selects a registry location even before the first container is installed.
     /// # Errors
     /// Returns an error for an invalid home directory or container name.
     pub fn in_home(home: &Path, name: String) -> Result<Self> {
-        ensure!(valid_name(&name), "invalid container name");
-        Ok(Self {
-            name,
-            path: path_from_home(Some(home.into()))?,
-        })
+        Self::at_path(path_from_home(Some(home.into()))?, name)
     }
 
     /// Reads the original entry, without expanding paths, defaults or environment files.
@@ -160,12 +169,40 @@ impl ConfigEntry {
         Ok(read_install_document(&path, true)?.listen)
     }
 
+    /// Loads the API listener settings from an explicit registry path, using defaults when absent.
+    /// # Errors
+    /// Returns an error for an invalid registry or listener settings.
+    pub fn load_listen_at(path: &Path) -> Result<ListenConfig> {
+        Ok(read_install_document(path, true)?.listen)
+    }
+
+    /// Loads the API listener settings under an explicit home directory, using defaults before installation.
+    /// # Errors
+    /// Returns an error for an invalid home directory, registry, or listener settings.
+    pub fn load_listen_in_home(home: &Path) -> Result<ListenConfig> {
+        Self::load_listen_at(&path_from_home(Some(home.into()))?)
+    }
+
     /// Lists available entries, allowing a fresh or empty registry.
     /// # Errors
     /// Returns errors for invalid HOME, malformed registries or I/O failures.
     pub fn list_home() -> Result<Vec<Self>> {
         let path = path_from_home(std::env::var_os("HOME"))?;
-        Self::entries(&path, &read_install_document(&path, true)?)
+        Self::list_at(&path)
+    }
+
+    /// Lists available entries from an explicit registry path, allowing a fresh or empty registry.
+    /// # Errors
+    /// Returns errors for malformed registries or I/O failures.
+    pub fn list_at(path: &Path) -> Result<Vec<Self>> {
+        Self::entries(path, &read_install_document(path, true)?)
+    }
+
+    /// Lists available entries under an explicit home directory, allowing a fresh or empty registry.
+    /// # Errors
+    /// Returns errors for invalid home directory, malformed registries, or I/O failures.
+    pub fn list_in_home(home: &Path) -> Result<Vec<Self>> {
+        Self::list_at(&path_from_home(Some(home.into()))?)
     }
 
     /// Selects an install target under HOME, creating a default entry when absent.
@@ -174,6 +211,13 @@ impl ConfigEntry {
     /// Returns an error for invalid registries, ambiguous names, or failed writes.
     pub fn prepare_install_home(name: Option<&str>, image: bool) -> Result<Self> {
         Self::prepare_install(&path_from_home(std::env::var_os("HOME"))?, name, image)
+    }
+
+    /// Selects an install target under an explicit home directory, creating a default entry when absent.
+    /// # Errors
+    /// Returns an error for an invalid home directory, registry, ambiguous name, or failed write.
+    pub fn prepare_install_in_home(home: &Path, name: Option<&str>, image: bool) -> Result<Self> {
+        Self::prepare_install(&path_from_home(Some(home.into()))?, name, image)
     }
 
     fn prepare_install(path: &Path, name: Option<&str>, image: bool) -> Result<Self> {
@@ -334,7 +378,7 @@ pub(crate) fn read_install_document(path: &Path, installing: bool) -> Result<Reg
             return Err(error).with_context(|| format!("failed to read config {}", path.display()));
         }
     };
-    let value: serde_json::Value =
+    let mut value: serde_json::Value =
         serde_json::from_str(&source).map_err(|source| ConfigError::Context {
             context: format!("failed to parse JSON config {}", path.display()),
             source: Box::new(source),
@@ -345,6 +389,10 @@ pub(crate) fn read_install_document(path: &Path, installing: bool) -> Result<Reg
             containers,
         },
         serde_json::Value::Object(_) => {
+            // Older versions wrote listen.webui even with default settings.
+            if let Some(serde_json::Value::Object(listen)) = value.get_mut("listen") {
+                listen.remove("webui");
+            }
             let parsed: ParsedRegistryDocument =
                 serde_json::from_value(value).map_err(|source| ConfigError::Context {
                     context: format!("failed to parse JSON config {}", path.display()),
