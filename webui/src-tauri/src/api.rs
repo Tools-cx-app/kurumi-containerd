@@ -345,10 +345,11 @@ impl SseParser {
         if raw.starts_with(':') {
             return None;
         }
-        let (field, value) = match raw.split_once(':') {
-            Some((field, rest)) => (field, rest.strip_prefix(' ').unwrap_or(rest)),
-            None => (raw.as_str(), ""),
-        };
+        let (field, value) = raw
+            .split_once(':')
+            .map_or((raw.as_str(), ""), |(field, rest)| {
+                (field, rest.strip_prefix(' ').unwrap_or(rest))
+            });
         match field {
             "event" => self.event_type = Some(value.to_owned()),
             "data" => self.data_lines.push(value.to_owned()),
@@ -359,6 +360,7 @@ impl SseParser {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)]
 async fn pump_sse_stream(
     app: AppHandle,
     stream_id: String,
