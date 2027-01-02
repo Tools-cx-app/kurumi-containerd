@@ -19,7 +19,7 @@ Kurumidroid is a privileged container runtime, **not a security sandbox**. Do no
 
 The workspace uses Rust 2024. Install a current Rust toolchain with `rustfmt` and `clippy`; native builds may also require a C toolchain and system libraries used by dependencies. Android cross-builds require the Android NDK and `cargo-ndk`. Use the versions and target matrix in [CI](.github/workflows/ci.yml) for cross-compilation setup. Do not add `--locked` to Cargo commands.
 
-Only standalone frontend builds require the [WebUI build tools](docs/en/development.md#webui-builds). The API and CLI build and test independently. Build and package through `cargo xtask` when you need the project’s release configuration or distribution artifacts:
+Only native GUI builds require the [Native app build tools](docs/en/development.md#native-app-builds). The API, daemon, and CLI build and test independently. Build and package through `cargo xtask` when you need the project’s release configuration or distribution artifacts:
 
 ```sh
 cargo xtask build
@@ -35,16 +35,18 @@ The workspace is organized by responsibility. Keep policy in its owning crate an
 
 | Crate or path | Responsibility |
 | --- | --- |
-| `crates/kurumidroid-cli` | CLI parsing, command dispatch, and terminal-facing output; package/binary name `kurumidroid` |
+| `crates/kurumidroid-cli` | CLI parsing, command dispatch, native app bridge (`__app-bridge`), and terminal-facing output; package/binary name `kurumidroid` |
 | `crates/kurumidroid-tui` | Terminal UI, its state, and subprocess presentation |
-| `crates/kurumidroid-daemon` | Local transport, daemon lifecycle, request dispatch, and in-memory runtime registry |
-| `crates/kurumidroid-api` | Optional HTTP API served by the daemon |
+| `crates/kurumidroid-daemon` | Local transport, daemon lifecycle, live reload, request dispatch, and in-memory runtime registry |
+| `crates/kurumidroid-api` | Loopback Axum HTTP API served by the daemon |
 | `crates/kurumidroid-runtime` | Container lifecycle, isolation policy, execution, and runtime state coordination |
 | `crates/kurumidroid-host` | Host resources, rootfs installation and archives, networking, and logging |
 | `crates/kurumidroid-fs` | Filesystem images, loop-backed mounts, and volatile OverlayFS preparation |
 | `crates/kurumidroid-config` | Strict JSON configuration, path resolution, validation, and migration |
 | `crates/kurumidroid-abi` | Linux/Android syscall and ABI wrappers |
 | `crates/kurumidroid-error` | Shared configuration/runtime errors and context helpers |
+| `app/` | Native Shell (`nsh` 0.12) + `nsh-miuix` cross-platform Linux/Android GUI app (`com.hutao.kurumidroid`) |
+| `app/ext/kurumidroid-native` | Rust native extension for root elevation, UDS/Binder probing, and JSON-RPC bridge sessions |
 | `xtask` | Development builds and packaging orchestration |
 | `xtask/src/test/` | Linux integration checks and lifecycle benchmarks under `cargo xtask test` |
 
@@ -83,6 +85,15 @@ When changing optional features, check the affected feature combination, for exa
 ```sh
 cargo test --workspace --features tui,servicectl
 cargo clippy --workspace --all-targets --features tui,servicectl -- -D warnings
+```
+
+For changes under `app/`, also run the native app checks:
+
+```sh
+cargo fmt --manifest-path app/ext/kurumidroid-native/Cargo.toml --all -- --check
+cargo clippy --manifest-path app/ext/kurumidroid-native/Cargo.toml --all-targets -- -D warnings
+nsh check app
+nsh test app
 ```
 
 Do not claim privileged or platform coverage from unit tests. Runtime acceptance commands require a suitable root Linux host and are separate from `cargo test`. Check host capabilities before manual runtime acceptance:

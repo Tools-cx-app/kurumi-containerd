@@ -27,8 +27,8 @@ first. Android root-module users can start with [Android deployment](android-mod
 | [Shared-mode services](servicectl.md) | Dinit, s6-rc and servicectl prerequisites, installation, startup, rollback and acceptance |
 | [Configuration migration](migration-config-pointer.md) | Convert old TOML and pointer entries into one JSON registry |
 | [Shared-mode compatibility](shared-isolation-release.md) | Features, configuration, Rust API and persisted-state compatibility |
-| [Runtime architecture](architecture.md) | Ten application crate boundaries, lifecycle, host resources and state trust |
-| [Development and verification](development.md) | Local checks, feature builds, cross-compilation, privileged tests and benchmarks |
+| [Runtime architecture](architecture.md) | Ten application crate boundaries, native app bridge, lifecycle, host resources and state trust |
+| [Development and verification](development.md) | Local checks, feature builds, native app packaging, cross-compilation, privileged tests and benchmarks |
 | [Implementation status and limits](status.md) | Available behavior, deployment requirements and remaining gaps |
 
 Commands written as `kurumidroid` assume the executable is on PATH. For a

@@ -70,6 +70,21 @@ For running containers, the TUI can inspect, start, stop, restart, enable and
 disable systemd or OpenRC services. It also displays recent journal entries for
 a selected systemd unit. [Service controls](usage.md#manage-container-services)
 
+### Native GUI application and loopback HTTP API
+
+- Cross-platform Linux (`x86_64`) and Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`)
+  native application (`app/`, `com.hutao.kurumidroid`) built with Native Shell
+  (`nsh` 0.12) and `nsh-miuix`
+- Connects over root-verified local UDS/Binder (`kurumidroid __app-bridge`),
+  bundles `kurumidroid` for automatic daemon startup in the app data directory,
+  and attaches to already running daemons (including legacy `kurumi-containerd`
+  instances and `.kurumi-containerd/config.json` registries)
+- Provides Overview, Containers, Container Details, Configuration Editor,
+  Services (`servicectl` / OpenRC / systemd), interactive PTY Terminal, Logs,
+  Archives (install / import / backup / export), Tasks, and System screens
+- Loopback Bearer-authenticated `/api/v1` HTTP API and SSE streams launched
+  automatically by the daemon (`kurumidroid-api`)
+
 ## Current limitations
 
 ### Security and recovery
@@ -126,9 +141,9 @@ a selected systemd unit. [Service controls](usage.md#manage-container-services)
 ### Platform and interface maturity
 
 - Android service supervision and full hardware/device policy are incomplete.
-- There is no Android app, daemon/client API, general-purpose package installer,
-  or stable machine-readable output contract. Local rootfs archive installation
-  is available as described above.
+- There is no general-purpose remote package/image registry installer or stable
+  machine-readable CLI output contract; use the `/api/v1` HTTP API for structured
+  automation and local rootfs archive installation as described above.
 
 Configuration fields are documented only when they have an active runtime path.
 Treat failures as errors rather than assuming a degraded fallback. Consult the

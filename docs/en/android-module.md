@@ -13,9 +13,15 @@ KernelSU or APatch Manager, then reboot. Android 10 (API 29) or newer and a work
 
 The module provides the privileged CLI and boot script. Container operations
 still require a kernel with the namespace, mount and resource features they use.
-Run only trusted rootfs images and commands.
+Run only trusted rootfs images and commands. For interactive management on
+Android, you can also install the companion native APK (`com.hutao.kurumidroid`,
+built for `arm64-v8a`, `armeabi-v7a`, and `x86_64`), which bundles
+`libkurumidroid.so` and connects over root-verified Android Binder to either the
+module's running daemon or an auto-started daemon in the app data directory.
 
-The CLI uses `rsbinder` to reach the `kurumidroid` service. The root domain
+The CLI uses `rsbinder` to reach the `kurumidroid` service (with root-verified
+fallback to the pre-rename `kurumi.containerd` service if containers are still
+running there). The root domain
 must be able to use Binder, register and find the service in Android ServiceManager,
 and transfer file descriptors. This is independent of exposing Binder to containers.
 As root, run `kurumidroid show` followed by `service check kurumidroid`.

@@ -55,6 +55,17 @@ Kurumidroid 是处于早期阶段的 Rust 实现，用于需要特权的 Linux �
 它提供安装、备份、生命周期操作、进入容器、执行命令、信息检查、扫描恢复和宿主检查。
 未启用该 feature 的构建没有 `tui` 子命令；面向整个工作区的构建仍包含 TUI crate。
 
+### 原生图形应用与回环 HTTP API
+
+- 跨平台 Linux（`x86_64`）与 Android（`arm64-v8a`、`armeabi-v7a`、`x86_64`）原生管理应用
+  （`app/`，`com.hutao.kurumidroid`），基于 Native Shell（`nsh` 0.12）与 `nsh-miuix` 构建
+- 通过经 root 校验的本地 UDS/Binder 桥接（`kurumidroid __app-bridge`）通信，内置
+  `kurumidroid` 二进制以便离线时在应用数据目录自动拉起 daemon，并支持直接接管后台已运行的
+  daemon（包括旧版 `kurumi-containerd` 实例与 `.kurumi-containerd/config.json` 注册表）
+- 提供概览、容器、容器详情、配置编辑、服务管理（`servicectl`/OpenRC/systemd）、交互式
+  PTY 终端、日志、导入导出、任务与系统页面
+- daemon 自动启动回环 Bearer 认证的 `/api/v1` HTTP API 与 SSE 事件流（`kurumidroid-api`）
+
 ## 当前限制
 
 ### 安全与恢复
@@ -100,8 +111,8 @@ Kurumidroid 是处于早期阶段的 Rust 实现，用于需要特权的 Linux �
 ### 平台与接口成熟度
 
 - Android 服务监督和完整硬件/设备策略仍不完善。
-- 尚无 Android 应用、守护进程/客户端 API、通用软件包安装器，或稳定的机器可读输出约定。
-  上文所述的本地 rootfs 归档安装已经可用。
+- 尚无通用远程镜像/软件包仓库安装器，CLI 文本输出也无稳定机器可读约定；自动化集成请使用
+  `/api/v1` HTTP API，本地 rootfs 归档安装见上文。
 
 配置字段只有存在实际运行时处理路径时才会写入文档。失败应作为错误处理，不要假设系统会
 降级回退。资源归属与信任规则见[架构说明](architecture.md)，操作要求见

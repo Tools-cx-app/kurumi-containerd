@@ -11,16 +11,20 @@ Kurumidroid 用十个应用 crate 分别承担命令呈现、容器策略和宿�
 
 ```text
 crates/
-  kurumidroid-cli/      command parsing and output
+  kurumidroid-cli/      command parsing, native app bridge, and output
   kurumidroid-api/      Axum HTTP routes, file transfers, tasks and SSE
   kurumidroid-config/   strict JSON schema, path resolution, and validation
   kurumidroid-error/    shared error types, result aliases, and context
-  kurumidroid-daemon/   UDS/Binder transport, autostart, and request dispatch
-  kurumidroid-abi/   target-aware Linux and Android syscall wrappers
+  kurumidroid-daemon/   UDS/Binder transport, autostart, live reload, and dispatch
+  kurumidroid-abi/      target-aware Linux and Android syscall wrappers
   kurumidroid-fs/       filesystem image and OverlayFS mounts
   kurumidroid-host/     host resources and platform integration
   kurumidroid-runtime/  lifecycle, isolation, and state
   kurumidroid-tui/      ratatui manager and CLI action dispatch
+app/
+  src/                  Native Shell (nsh 0.12) + nsh-miuix UI screens
+  ext/kurumidroid-native/
+                        Rust elevation, UDS/Binder probe, and JSON-RPC client
 ```
 
 CLI 的包名和可执行文件名均为 `kurumidroid`，其他 crate 则划分内部实现职责。
@@ -169,6 +173,21 @@ rootfs 配置、归档安装、备份和可移植包仍归 host；原始 OS 操�
 配置和 TUI 渲染辅助逻辑在共享生命周期或渲染状态时保持在一起。测试文件通过必要的显式
 路径保留其原有位置和可见性。
 
+### 原生图形应用与 Root 桥接
+
+Linux/Android 跨平台原生应用（`com.hutao.kurumidroid`）位于 `app/`，采用
+Native Shell（`nsh` 0.12）与 `nsh-miuix`。应用不直接通过回环 HTTP API 通信，
+而是由 Rust 原生扩展（`app/ext/kurumidroid-native`）完成 root 校验或提权
+（Android 使用 `su -M`/`su`，Linux 使用 `sudo -n`/`pkexec`），随后拉起内置的
+`kurumidroid __app-bridge`（Android 位于 `lib/<abi>/libkurumidroid.so`，Linux
+位于 `nsh/assets/bin/kurumidroid`）。
+
+桥接进程强制校验 `euid == 0`，通过平台原生 UDS/Binder 连接 daemon；未检测到运行中的
+daemon 时，自动以应用数据目录作为默认 `HOME` 启动内置 daemon。连接到已有 daemon（包括
+更名前的 `kurumi-containerd` 实例）时，桥接进程通过 `ConfigEntry::at_path`/`list_at`
+同时在 `.kurumidroid/config.json` 与 `.kurumi-containerd/config.json` 中查找匹配
+注册表，并在配置文件损坏时仍继续返回 daemon 的实时运行容器。
+
 ### TUI 后端与呈现
 
 TUI 将渲染、输入状态和操作验证与私有后端分离。`registry.rs` 仅定义 `Entry` 模型。
@@ -197,12 +216,18 @@ proc 视图可能暴露宿主内核 sysctl。只对可信容器启用该选项�
 
 ## 状态与信任
 
-CLI 和 TUI 使用 `kurumidroid-daemon` 中的客户端。Linux 使用仅 root 可访问的
+CLI、TUI 与原生应用桥接均使用 `kurumidroid-daemon` 中的客户端。Linux 使用仅 root 可访问的
 `/var/kurumidroid/socket.sock`。Android 由独立子进程通过 `rsbinder` 向 ServiceManager 注册
 `kurumidroid`，避免在 fork worker 的进程内启动 Binder 线程。服务只接受内核 Binder
 确认的 UID 0 调用方。客户端在传递数据前通过同步 Binder 回调验证服务端 UID 并获得 daemon PID。
 Binder 传递包含请求帧的 memfd、可选的标准流描述符，并返回用于响应和取消的私有双向通道。
 这样无需大体积 Binder 事务就能保留 4 MiB 帧上限，Android 也不再创建文件系统 socket。
+
+为支持从更名前的 `kurumi-containerd` 平滑升级而不中断运行中的容器，`Client` 在保持同等
+root 校验的前提下，支持回退查询旧版 `/var/kurumi/socket.sock`（Linux）与
+`kurumi.containerd`（Android Binder）端点。若新旧两个 daemon 同时运行且新版为空、旧版仍有
+运行中容器，`Client` 自动优先连接旧版。`Client::peer` 直接返回传输握手确认的 daemon PID 与
+实际端点；`server::bind()` 的实例锁检查仅面向主端点。
 
 找不到服务时客户端会自动拉起 daemon。daemon 双重 fork、创建独立 session 后由 PID 1 收养，
 三个标准流指向 `/dev/null`。root CLI 通过已验证的本地传输发送诊断。daemon 将三个匿名数据报通道

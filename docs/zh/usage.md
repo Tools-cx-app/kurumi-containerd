@@ -332,7 +332,9 @@ sudo -H kurumidroid scan
 进程数、代次、rootfs 和 UUID。`pid` 返回 init PID。共享模式统计专属 cgroup 的递归成员，
 而不是宿主总量。`show` 列出 daemon 内存中跟踪的容器，`scan` 校验这些记录的进程身份。
 运行状态与恢复元数据均保存在内存。CLI 在 daemon 不存在时自动拉起它。
-Linux 使用 `/var/kurumidroid/socket.sock`，Android 使用 `kurumidroid` Binder 服务。
+Linux 使用 `/var/kurumidroid/socket.sock`，Android 使用 `kurumidroid` Binder 服务；
+若旧版 `kurumi-containerd` 守护进程仍在后台运行容器，客户端也会在相同 root 校验下回退连接
+`/var/kurumi/socket.sock` 或 `kurumi.containerd`。
 通过 `/api/v1/logs/daemon` 查看请求日志。daemon 脱离终端并由 PID 1 收养。
 
 `sudo kurumidroid daemon-reload` 默认先尝试[热升级](#live-reload)，保留运行中的容器和会话。
@@ -368,7 +370,7 @@ sudo kurumidroid daemon-reload --live
 UID 和八进制权限。`sudo` 不会改变文件所有者。如果 daemon 从普通用户的构建目录启动，请把程序安装到
 root 管理的目录，在维护窗口从新位置冷重启一次。冷重启会停止运行中的容器。
 
-切换时新请求可能短暂排队。daemon 保留 PID、启动环境、注册表和已有会话，原 monitor、API/WebUI、
+切换时新请求可能短暂排队。daemon 保留 PID、启动环境、注册表和已有会话，原 monitor、HTTP API、
 API 令牌和 Android Binder 前端保持不变。更新前端或修改启动设置需要冷重启。daemon 真正退出时，
 仍按原策略清理容器。
 

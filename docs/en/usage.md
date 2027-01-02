@@ -415,8 +415,10 @@ sudo -H kurumidroid scan
 `show` lists containers tracked by daemon memory. `scan` validates those records
 against process identities. Runtime state and recovery metadata remain in memory.
 The CLI automatically starts the daemon when absent. Linux uses
-`/var/kurumidroid/socket.sock` and Android uses the `kurumidroid` Binder service.
-Read request logs at `/api/v1/logs/daemon`.
+`/var/kurumidroid/socket.sock` and Android uses the `kurumidroid` Binder service,
+with root-verified fallback to pre-rename `kurumi-containerd` endpoints
+(`/var/kurumi/socket.sock` / `kurumi.containerd`) if containers are already
+running there. Read request logs at `/api/v1/logs/daemon`.
 The daemon detaches from the terminal and is adopted by PID 1.
 
 `sudo kurumidroid daemon-reload` first tries a [live reload](#live-reload) to keep
@@ -460,7 +462,7 @@ daemon started from a user-owned build directory, install it in a root-owned
 location and schedule a cold restart there. This stops running containers.
 
 The daemon keeps its PID, environment, registry and existing sessions. Requests
-can queue briefly. Existing monitors, the API/WebUI, API token and Android Binder
+can queue briefly. Existing monitors, the HTTP API, API token and Android Binder
 frontend stay on the old version. Use a cold restart to update those frontends or
 change startup settings. As before, daemon death triggers container cleanup.
 

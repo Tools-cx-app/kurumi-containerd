@@ -19,8 +19,7 @@ CLI 和 TUI 读取 `$HOME/.kurumidroid/config.json`。`HOME` 必须是绝对路�
 ```json
 {
   "listen": {
-    "port": 8080,
-    "webui": {"url": "", "enable": true}
+    "port": 8080
   },
   "containers": [
     {
@@ -59,27 +58,16 @@ UUID。请在 rootfs 归档之外单独备份这份 JSON。
 
 ## HTTP API 监听设置
 
-顶层的 `listen` 描述 daemon 的 HTTP API。省略时使用默认值。
-配置 `listen.token` 时，请将配置文件设为仅 root 可读写。
+顶层的 `listen` 描述 daemon 的回环 HTTP API。省略时使用默认值。
+配置 `listen.token` 时，请将配置文件设为仅 root 可读写。`listen` 下的未知字段会被拒绝。
 
 | `listen` 字段 | 默认值 | 含义与校验 |
 | --- | --- | --- |
 | `port` | `8080` | 回环地址上的 TCP 端口，必须大于零 |
 | `token` | 自动生成的 `/var/kurumidroid/api.token` 或 `/dev/kurumidroid/api.token` | API 直接使用配置的字符串作为 Bearer 令牌。省略或设为空字符串时使用默认文件 |
-| `webui.url` | `""` | 可信的 `kurumidroid-<版本>-webui.tar.xz` 资源包下载直链。留空或省略时从 GitHub Releases 下载与程序版本一致的资源包 |
-| `webui.enable` | `true` | 设为 `false` 时关闭 `/ui/` 和资源下载，保留需要认证的 API 和事件流 |
 
-原生安装包不包含 WebUI 文件。默认下载地址为
-`https://github.com/Tools-cx-app/kurumidroid/releases/download/v<版本>/kurumidroid-<版本>-webui.tar.xz`。
-对应版本尚未发布或无法访问 GitHub 时，可将 `listen.webui.url` 设为可信镜像或本机服务的直链，例如 `http://127.0.0.1:9000/webui.tar.xz`。
-使用 HTTPS 或回环地址上的 HTTP，链接不能包含用户名、密码或片段。下载的前端会处理登录令牌，请只使用可信来源。
-监听配置在 daemon 启动时生效，浏览器始终访问 API 监听地址下的 `/ui/`。
-
-启动 daemon 和调用 API 都不会下载前端。首次访问 `/ui/` 时，资源包下载到 `$HOME/.kurumidroid/webui/`。
-对应版本缺包或下载失败时页面返回 HTTP 503，API 仍可用。刷新页面可断点续传，daemon 重启后也可继续。
-下载服务器不支持 Range 时重新下载完整文件。完整包按 URL 缓存，升级程序后默认链接自动切换到新版本。
-使用镜像时请在更新前端时更换链接。
-打包方式见[构建 WebUI](development.md#构建-webui)。
+监听配置在 daemon 启动时生效（`KURUMIDROID_API_LISTEN` 与 `KURUMIDROID_API_TOKEN_FILE`
+环境变量可覆盖对应值，详见 [HTTP API v1](api.md)）。
 
 <a id="runtime-settings"></a>
 

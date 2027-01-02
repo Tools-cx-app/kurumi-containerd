@@ -13,14 +13,10 @@ available. Check the launching CLI for startup diagnostics.
 
 ## Access
 
-On the first visit to `http://127.0.0.1:8080/ui/`, the daemon downloads the matching Tessera
-WebUI from GitHub Releases and caches it locally. To use a mirror, set `listen.webui.url` to a
-trusted [WebUI archive link](configuration.md#http-api-listener-settings).
-Set `listen.webui.enable` to `false` to serve only the API and skip all WebUI downloads.
-Open `/ui/` in a local WebGPU browser. Sign in with the API token to manage containers, monitor resources,
-read logs, check host capabilities, transfer archives and track tasks. The page keeps the token
-in memory until sign-out or reload. The login page and its static files load without an
-`Authorization` header. Tessera renders the sign-in form and management screens in WebAssembly.
+`kurumidroid-api` serves only the loopback `/api/v1` HTTP API and SSE streams;
+there is no `/ui/` browser frontend. For interactive graphical management on
+Linux and Android, use the native `app/` client (`com.hutao.kurumidroid`), which
+connects directly over root-verified UDS/Binder instead of HTTP.
 
 Every `/api/v1` endpoint, including event streams, requires `Authorization: Bearer <token>`.
 The daemon's API creates
@@ -88,9 +84,10 @@ background work. Check the current state before retrying.
 
 ## Configuration, services and terminal
 
-Open **Containers** to create a configuration or select a container's settings. The form and
-JSON editor share the same draft. The Devices tab offers Android options and adds device paths
-to the bind mount list. Open a running container's details for Services and Terminal.
+Clients can inspect, validate, and edit individual container entries, run
+allowlisted service manager commands, and open interactive PTY sessions over
+`/api/v1`. The native `app/` client exposes the same capabilities directly over
+its root-verified UDS/Binder bridge (`__app-bridge`).
 
 | Method | Path | Body or result |
 | --- | --- | --- |
@@ -107,10 +104,9 @@ rootfs awaiting installation. Check `data.valid` before treating a write as succ
 container before editing or deleting its configuration. Stale entries, duplicate names and
 conflicting operations return HTTP 409.
 
-The Services page selects a tab from the container's init and isolation settings. BusyBox defaults
-to OpenRC and shared PID/IPC containers default to servicectl. Switch tabs to override the choice.
-The optional `manager` field accepts `servicectl` (default), `openrc` and `systemd`. Use `list` without a
-unit. Supply one `unit` for `status`, `start`, `stop`, `restart`, `enable` or `disable`.
+The `manager` field is optional and accepts `servicectl` (default), `openrc`,
+and `systemd`. Use `list` without a unit. Supply one `unit` for `status`,
+`start`, `stop`, `restart`, `enable` or `disable`.
 
 Successful OpenRC and systemd lists return `data.units` with `unit`, `runtime_state`, `enabled_state`
 and an optional `description`. OpenRC uses `rc-status` with INI output, `rc-service` for runtime
@@ -122,9 +118,9 @@ Each command runs inside the container with a timeout of 45 seconds and a 256 Ki
 Read-only mode blocks all service commands, terminal sessions and configuration POST, PUT and DELETE requests.
 
 The terminal's `open` event carries the session UUID. `output` carries byte arrays and `exit`
-carries the exit code or `null` on closure. Use authenticated Fetch for both the stream and
-ordered input requests of up to 8192 bytes each. The server allows four sessions. Closing the
-stream or 30 minutes without input or resize releases the PTY. Each web session first tries to
+carries the exit code or `null` on closure. Use authenticated HTTP requests for both the SSE stream and
+ordered input writes of up to 8192 bytes each. The server allows four sessions. Closing the
+stream or 30 minutes without input or resize releases the PTY. Each terminal session first tries to
 allocate a private devpts pair for its connection to the daemon. If that fails, the API allocates
 a host PTY using the caller's ownership when available. The login shell uses the container's `/dev/pts`.
 

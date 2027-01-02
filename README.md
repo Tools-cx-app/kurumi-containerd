@@ -2,16 +2,20 @@
 
 [[zh](README_CN.md) / [en](README.md)]
 
-Kurumidroid is a privileged Linux container runtime and command-line tool written
-in Rust. It manages lightweight system containers with Linux namespaces,
-mounts, cgroups, networking, and a persistent JSON configuration.
+Kurumidroid is a privileged Linux/Android container runtime, command-line tool,
+and native management application written in Rust and Native Shell (`nsh`). It
+manages lightweight system containers with Linux namespaces, mounts, cgroups,
+networking, and a persistent JSON configuration.
 
 The name **Kurumidroid** combines the Japanese romanization of 胡桃 (“walnut”)
 with “droid”, reflecting the project's Linux and Android focus.
 
-This repository contains the CLI and runtime only. It does not contain an
-Android application. The runtime can still expose optional Android host
-resources when compiled for and executed on Android.
+This repository contains the Rust runtime/CLI/daemon/API workspace (`crates/`)
+and the cross-platform Linux and Android native GUI application (`app/`, package
+ID `com.hutao.kurumidroid`) built with `nsh` 0.12 and `nsh-miuix`. The native
+app bundles `kurumidroid`, connects locally over root-verified UDS (Linux) or
+Binder (Android), and can attach to an existing daemon or automatically start
+its bundled daemon in the app data directory.
 
 > Kurumidroid is a container runtime, not a security sandbox. Run only root
 > filesystems and commands you trust.
@@ -31,7 +35,8 @@ resources when compiled for and executed on Android.
 - Persistent, PID-reuse-resistant runtime state
 - Seccomp filtering and read-only kernel views
 - Optional user-namespace support for nested Docker, Podman, Flatpak, and Bubblewrap workloads
-- Optional Android host integration without an Android app
+- Optional Android host integration (`storage`, `gpu`, `binder`, Termux X11/VirGL/PulseAudio, SELinux)
+- Native Linux and Android GUI app (`app/`, `com.hutao.kurumidroid`) over root-verified UDS/Binder
 - Magisk, KernelSU, and APatch module with container boot startup
 
 ## Requirements
@@ -51,11 +56,8 @@ sudo cargo run --release -p kurumidroid --features servicectl -- check
 
 ## Build
 
-Native packages ship without WebUI assets. On the first visit to `http://127.0.0.1:8080/ui/`,
-the daemon downloads the matching WebUI from [GitHub Releases](https://github.com/Tools-cx-app/kurumidroid/releases)
-and caches it locally. [Configure a mirror or disable the WebUI](docs/en/configuration.md#http-api-listener-settings)
-for offline installations.
-Local builds and CI both use `cargo xtask`.
+Local runtime builds and CI both use `cargo xtask`. Native GUI app builds use
+`nsh` 0.12 (`app/`); see [Native app builds](docs/en/development.md#native-app-builds).
 
 ```bash
 cargo xtask build --release
@@ -147,19 +149,25 @@ build and publish a GitHub Release. Tags with a prerelease suffix are marked
 as prereleases. Publication waits for all platform builds to succeed.
 
 - musl Linux (x86_64, aarch64, armv7, riscv64) and Android (all four CI ABIs): `.tar.xz`.
+- Native GUI app packages repacked with bundled `kurumidroid` daemon binaries: Linux `x86_64` (`.tar.gz`, `.deb`) and Android APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`).
+- Android root module ZIP (`kurumidroid-<version>-android-module.zip`).
 - `SHA256SUMS` contains checksums for all release packages.
 
 CI and tagged releases provide release builds only, including Linux builds with TUI.
 Debug builds write diagnostic logs to stdout; release builds use stderr.
 Both Debian/RPM variants install the same package and executable paths; install one
 variant at a time. The Android root module continues to use release binaries.
+In CI and releases, `.github/workflows/app.yml` builds base app packages in parallel
+with daemon binaries, and `.github/workflows/app-repack.yml` injects the matching
+`kurumidroid` binary into each package (and re-signs Android APKs).
 
 To enable Telegram notifications for successful CI builds and published releases,
 configure the repository Actions secrets `BOT_TOKEN` and `CHAT_ID`. The bot needs
 permission to send messages and documents to the target chat. CI attaches one
-`.tar.gz` per platform build, including Linux TUI variants, and the Android module
-ZIP. After publication, the release workflow downloads the published packages,
-verifies them against `SHA256SUMS` and attaches both the packages and checksum file.
+`.tar.gz` per platform build, including Linux TUI variants, the repacked Linux
+and Android native app packages, and the Android module ZIP. After publication,
+the release workflow downloads the published packages, verifies them against
+`SHA256SUMS` and attaches both the packages and checksum file.
 Chat members can download these files directly from Telegram without GitHub access.
 Pull requests and runs missing either secret skip notifications.
 
@@ -181,7 +189,7 @@ Save all settings in this file, using [config.example.json](config.example.json)
 
 ```json
 {
-  "listen": {"port": 8080, "webui": {"url": "", "enable": true}},
+  "listen": {"port": 8080},
   "containers": [
     {
       "runtime": {},
@@ -234,7 +242,10 @@ The CLI and TUI both support [portable package import](docs/en/usage.md#portable
 
 The CLI starts a detached daemon automatically when absent. Linux uses
 `/var/kurumidroid/socket.sock`. Android uses the `kurumidroid` Binder service
-through `rsbinder`, with no socket fallback. The API keeps logs in memory until restart.
+through `rsbinder`, with no socket fallback. For smooth upgrades, clients also
+fall back to root-verified pre-rename `kurumi-containerd` endpoints
+(`/var/kurumi/socket.sock` on Linux and `kurumi.containerd` on Android) when
+containers are already running there. The API keeps logs in memory until restart.
 Read daemon and CLI diagnostics at `/api/v1/logs/daemon` and background console output at
 `/api/v1/logs/boot` for all containers or `/api/v1/logs/{container}/boot` for one.
 Runtime state and recovery metadata
@@ -266,6 +277,7 @@ info                    Show live state and resource usage
 pid                     Print the container init PID
 show                    List containers tracked by daemon memory
 scan                    Validate containers tracked by daemon memory
+daemon-reload           Live-upgrade or cold-restart the running daemon
 check                   Probe required host capabilities
 ```
 
