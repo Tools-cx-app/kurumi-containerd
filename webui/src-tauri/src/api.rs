@@ -144,6 +144,20 @@ fn lock_map<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+async fn wait_cancelled(rx: &mut watch::Receiver<bool>) {
+    loop {
+        if *rx.borrow_and_update() {
+            return;
+        }
+        if rx.changed().await.is_err() {
+            if *rx.borrow_and_update() {
+                return;
+            }
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
 fn build_endpoint(base_url: &str, path: &str) -> Result<(Url, bool), ApiBridgeError> {
     let trimmed = base_url.trim().trim_end_matches('/');
     let mut url = Url::parse(trimmed)
@@ -373,7 +387,7 @@ async fn pump_sse_stream(
     let mut close_code: Option<&'static str> = None;
     loop {
         tokio::select! {
-            _ = cancel_rx.wait_for(|cancelled| *cancelled) => {
+            () = wait_cancelled(&mut cancel_rx) => {
                 close_code = Some("CANCELLED");
                 break;
             }
@@ -445,7 +459,7 @@ pub(crate) async fn api_sse_open(
 
     let send_future = tokio::time::timeout(REQUEST_TIMEOUT, request.send());
     let response = tokio::select! {
-        _ = cancel_rx.wait_for(|cancelled| *cancelled) => {
+        () = wait_cancelled(&mut cancel_rx) => {
             lock_map(&state.streams).remove(&id);
             return Err(ApiBridgeError::new("CANCELLED", "Stream cancelled"));
         }
@@ -516,7 +530,7 @@ pub(crate) fn api_upload_start(
 
     tauri::async_runtime::spawn(async move {
         let result = tokio::select! {
-            _ = cancel_rx.wait_for(|cancelled| *cancelled) => {
+            () = wait_cancelled(&mut cancel_rx) => {
                 Err(ApiBridgeError::new("CANCELLED", "Upload cancelled"))
             }
             response = request.send() => {
@@ -574,13 +588,13 @@ pub(crate) async fn api_upload_finish(
     state: State<'_, ApiState>,
     upload_id: String,
 ) -> Result<ApiResponse, ApiBridgeError> {
-    let done = {
+    let (_cancel, done) = {
         let mut uploads = lock_map(&state.uploads);
         let mut entry = uploads
             .remove(&upload_id)
             .ok_or_else(|| ApiBridgeError::new("CANCELLED", "Upload not found"))?;
         entry.chunks.take();
-        entry.done
+        (entry.cancel, entry.done)
     };
     done.await
         .map_err(|_| ApiBridgeError::new("NETWORK", "Upload worker dropped"))?
@@ -639,7 +653,7 @@ async fn write_download_stream(
     let mut body_stream = response.bytes_stream();
     let result = loop {
         tokio::select! {
-            _ = cancel_rx.wait_for(|cancelled| *cancelled) => {
+            () = wait_cancelled(&mut cancel_rx) => {
                 break Err(ApiBridgeError::new("CANCELLED", "Download cancelled"));
             }
             chunk = body_stream.next() => {
@@ -697,7 +711,7 @@ pub(crate) async fn api_download_save(
         .timeout(TRANSFER_TIMEOUT);
 
     let response = tokio::select! {
-        _ = cancel_rx.wait_for(|cancelled| *cancelled) => {
+        () = wait_cancelled(&mut cancel_rx) => {
             lock_map(&state.downloads).remove(&download_id);
             return Err(ApiBridgeError::new("CANCELLED", "Download cancelled"));
         }
