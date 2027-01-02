@@ -23,8 +23,10 @@ use crate::uds_probe;
 
 const MAX_EVENT_QUEUE: usize = 2048;
 const MAX_STDERR_BYTES: usize = 8192;
+const ROOT_PROMPT_TIMEOUT: Duration = Duration::from_secs(60);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 const RPC_TIMEOUT: Duration = Duration::from_secs(60);
+const BINARY_NOT_FOUND_MARKER: &str = "KURUMIDROID_ERR_BINARY_NOT_FOUND";
 
 #[cfg(target_os = "android")]
 const EXPECTED_TRANSPORT: &str = "binder";
@@ -166,29 +168,33 @@ impl BridgeSession {
         }
 
         match rx.recv_timeout(timeout) {
-            Ok(result) => result,
+            Ok(Ok(value)) => Ok(value),
+            Ok(Err(error)) => Err(error),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 let mut pending = self
                     .pending
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 pending.remove(&id);
-                Err(self.annotate_error(format!("bridge call '{method}' timed out")))
+                Err(self.annotate_error(format!("TIMEOUT: bridge call '{method}' timed out")))
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err(self.annotate_error("root daemon bridge closed unexpectedly".to_owned()))
-            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(self.annotate_error(
+                "BRIDGE_EXITED: root daemon bridge closed unexpectedly".to_owned(),
+            )),
         }
     }
 
-    fn annotate_error(&self, base: String) -> String {
-        let stderr = self
-            .stderr_log
+    fn stderr_snapshot(&self) -> String {
+        self.stderr_log
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .trim()
-            .to_owned();
-        if stderr.is_empty() {
+            .to_owned()
+    }
+
+    fn annotate_error(&self, base: String) -> String {
+        let stderr = self.stderr_snapshot();
+        if stderr.is_empty() || base.contains(&stderr) {
             base
         } else {
             format!("{base} ({stderr})")
@@ -218,20 +224,10 @@ pub(crate) fn platform_info_json() -> String {
         "uid": uid,
         "euid": euid,
         "is_root": euid == 0,
-        "default_binary": default_binary_hint(),
+        "default_binary": "",
         "default_home": default_home_hint(),
     })
     .to_string()
-}
-
-fn default_binary_hint() -> String {
-    discover_binary(None).unwrap_or_else(|| {
-        if cfg!(target_os = "android") {
-            "/system/bin/kurumidroid".to_owned()
-        } else {
-            "/usr/local/bin/kurumidroid".to_owned()
-        }
-    })
 }
 
 fn default_home_hint() -> String {
@@ -249,56 +245,18 @@ fn default_home_hint() -> String {
     DEFAULT_HOME.to_owned()
 }
 
-fn discover_binary(override_path: Option<&str>) -> Option<String> {
-    if let Some(path) = override_path.map(str::trim).filter(|s| !s.is_empty()) {
-        return Some(path.to_owned());
+fn normalize_binary_override(override_path: Option<&str>) -> Option<&str> {
+    let trimmed = override_path.map(str::trim).filter(|s| !s.is_empty())?;
+    // Treat legacy auto-filled defaults as auto-detect so Android module paths work under unmount.
+    if matches!(
+        trimmed,
+        "/system/bin/kurumidroid" | "/usr/local/bin/kurumidroid"
+    ) {
+        return None;
     }
-    let candidates: &[&str] = if cfg!(target_os = "android") {
-        &[
-            "/system/bin/kurumidroid",
-            "/data/adb/modules/kurumidroid/bin/kurumidroid",
-            "/sbin/kurumidroid",
-            "/data/local/tmp/kurumidroid",
-        ]
-    } else {
-        &[
-            "/usr/local/bin/kurumidroid",
-            "/usr/bin/kurumidroid",
-            "/bin/kurumidroid",
-        ]
-    };
-    for candidate in candidates {
-        if Path::new(candidate).is_file() {
-            return Some((*candidate).to_owned());
-        }
-    }
-    if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            let full = dir.join("kurumidroid");
-            if full.is_file() {
-                return Some(full.to_string_lossy().into_owned());
-            }
-        }
-    }
-    None
+    Some(trimmed)
 }
 
-#[cfg(target_os = "android")]
-fn discover_su() -> String {
-    for candidate in [
-        "/system/bin/su",
-        "/system/xbin/su",
-        "/sbin/su",
-        "/debug_ramdisk/su",
-    ] {
-        if Path::new(candidate).is_file() {
-            return candidate.to_owned();
-        }
-    }
-    "su".to_owned()
-}
-
-#[cfg(any(target_os = "android", test))]
 fn shell_escape_single(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len() + 2);
     escaped.push('\'');
@@ -313,79 +271,250 @@ fn shell_escape_single(value: &str) -> String {
     escaped
 }
 
+fn build_bridge_shell_script(binary_override: Option<&str>, home: &str, android: bool) -> String {
+    let escaped_home = shell_escape_single(home);
+    let mut script =
+        format!("export KURUMIDROID_HOME={escaped_home}; export HOME={escaped_home}; ");
+    if let Some(custom) = binary_override {
+        let escaped_bin = shell_escape_single(custom);
+        script.push_str(&format!(
+            "BIN={escaped_bin}; \
+             if [ ! -x \"$BIN\" ]; then echo '{BINARY_NOT_FOUND_MARKER}: '\"$BIN\" >&2; exit 127; fi; \
+             exec \"$BIN\" __app-bridge"
+        ));
+        return script;
+    }
+
+    let candidates: &[&str] = if android {
+        &[
+            "/data/adb/modules/kurumidroid/bin/kurumidroid",
+            "/data/adb/modules/kurumidroid/bin/kurumidroid.bin",
+            "/system/bin/kurumidroid",
+            "/sbin/kurumidroid",
+            "/data/local/tmp/kurumidroid",
+        ]
+    } else {
+        &[
+            "/usr/local/bin/kurumidroid",
+            "/usr/bin/kurumidroid",
+            "/bin/kurumidroid",
+        ]
+    };
+
+    script.push_str("BIN=''; for p in");
+    for candidate in candidates {
+        script.push(' ');
+        script.push_str(&shell_escape_single(candidate));
+    }
+    script.push_str(
+        "; do if [ -x \"$p\" ]; then BIN=\"$p\"; break; fi; done; \
+         if [ -z \"$BIN\" ]; then BIN=$(command -v kurumidroid 2>/dev/null || true); fi; \
+         if [ -z \"$BIN\" ]; then echo '",
+    );
+    script.push_str(BINARY_NOT_FOUND_MARKER);
+    script.push_str("' >&2; exit 127; fi; exec \"$BIN\" __app-bridge");
+    script
+}
+
+#[cfg(target_os = "android")]
+struct VerifiedSu {
+    program: String,
+    mount_master: bool,
+}
+
+#[cfg(target_os = "android")]
+fn run_probe_command(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<(Option<i32>, String, String), std::io::Error> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let stdout_handle = thread::spawn(move || {
+        let mut buf = String::new();
+        if let Some(ref mut pipe) = stdout_pipe {
+            let _ = pipe.read_to_string(&mut buf);
+        }
+        buf
+    });
+    let stderr_handle = thread::spawn(move || {
+        let mut buf = String::new();
+        if let Some(ref mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_string(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        thread::sleep(Duration::from_millis(40));
+    };
+
+    let stdout = stdout_handle.join().unwrap_or_default();
+    let stderr = stderr_handle.join().unwrap_or_default();
+    Ok((status.and_then(|s| s.code()), stdout, stderr))
+}
+
+#[cfg(target_os = "android")]
+fn verify_android_su() -> Result<VerifiedSu, String> {
+    let candidates = [
+        "/system/bin/su",
+        "/system/xbin/su",
+        "/sbin/su",
+        "/debug_ramdisk/su",
+        "/data/adb/ksu/bin/su",
+        "/data/adb/ap/bin/su",
+        "su",
+    ];
+    let mut last_error: Option<String> = None;
+
+    for candidate in candidates {
+        match run_probe_command(candidate, &["-M", "-c", "id -u"], ROOT_PROMPT_TIMEOUT) {
+            Ok((Some(0), stdout, _)) if stdout.trim() == "0" => {
+                return Ok(VerifiedSu {
+                    program: candidate.to_owned(),
+                    mount_master: true,
+                });
+            }
+            Ok((code, stdout, stderr)) => {
+                // Retry without -M for su implementations that do not accept --mount-master.
+                match run_probe_command(candidate, &["-c", "id -u"], ROOT_PROMPT_TIMEOUT) {
+                    Ok((Some(0), plain_out, _)) if plain_out.trim() == "0" => {
+                        return Ok(VerifiedSu {
+                            program: candidate.to_owned(),
+                            mount_master: false,
+                        });
+                    }
+                    Ok((plain_code, plain_out, plain_err)) => {
+                        let detail = [
+                            plain_err.trim(),
+                            stderr.trim(),
+                            plain_out.trim(),
+                            stdout.trim(),
+                        ]
+                        .into_iter()
+                        .find(|s| !s.is_empty())
+                        .unwrap_or("root request denied or returned non-zero uid");
+                        return Err(format!(
+                            "ROOT_DENIED: su '{candidate}' failed (exit={code:?}/{plain_code:?}): {detail}"
+                        ));
+                    }
+                    Err(err) => {
+                        last_error = Some(format!("su '{candidate}' failed: {err}"));
+                    }
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => {
+                last_error = Some(format!("failed to invoke '{candidate}': {err}"));
+            }
+        }
+    }
+
+    Err(format!(
+        "ROOT_DENIED: {}",
+        last_error.unwrap_or_else(|| {
+            "no su binary available; install Magisk, KernelSU, or APatch and grant root access"
+                .to_owned()
+        })
+    ))
+}
+
 #[cfg(target_os = "linux")]
 fn linux_sudo_noninteractive_available() -> bool {
     Command::new("sudo")
-        .args(["-n", "true"])
+        .args(["-n", "id", "-u"])
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .output()
+        .is_ok_and(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "0")
 }
 
 fn spawn_bridge_process(
-    binary: &str,
+    binary_override: Option<&str>,
     home: &str,
 ) -> Result<(Child, &'static str, Option<DirectProbe>), String> {
     let euid = effective_uid();
 
     if euid == 0 {
         let direct_probe = run_direct_probe()?;
-        let child = Command::new(binary)
-            .arg("__app-bridge")
-            .env("HOME", home)
+        let script = build_bridge_shell_script(binary_override, home, cfg!(target_os = "android"));
+        let shell = if cfg!(target_os = "android") {
+            "/system/bin/sh"
+        } else {
+            "/bin/sh"
+        };
+        let child = Command::new(shell)
+            .args(["-c", &script])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("failed to launch root bridge '{binary}': {e}"))?;
+            .map_err(|e| format!("BRIDGE_EXITED: failed to launch root bridge shell: {e}"))?;
         return Ok((child, "direct-root", direct_probe));
     }
 
     #[cfg(target_os = "android")]
     {
-        let su = discover_su();
-        let command_line = format!(
-            "HOME={} exec {} __app-bridge",
-            shell_escape_single(home),
-            shell_escape_single(binary)
-        );
-        let child = Command::new(&su)
-            .args(["-c", &command_line])
+        let su = verify_android_su()?;
+        let script = build_bridge_shell_script(binary_override, home, true);
+        let mut command = Command::new(&su.program);
+        if su.mount_master {
+            command.arg("-M");
+        }
+        let child = command
+            .args(["-c", &script])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| {
                 format!(
-                    "failed to request Android root via '{su}': {e}. Ensure Magisk, KernelSU, or APatch root access is granted."
+                    "ROOT_DENIED: failed to start root bridge via '{}': {e}",
+                    su.program
                 )
             })?;
-        return Ok((child, "su", None));
+        return Ok((child, if su.mount_master { "su -M" } else { "su" }, None));
     }
 
     #[cfg(target_os = "linux")]
     {
+        let script = build_bridge_shell_script(binary_override, home, false);
         if linux_sudo_noninteractive_available() {
             let child = Command::new("sudo")
-                .args(["-n", "env", &format!("HOME={home}"), binary, "__app-bridge"])
+                .args(["-n", "/bin/sh", "-c", &script])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()
-                .map_err(|e| format!("failed to launch root bridge via sudo: {e}"))?;
+                .map_err(|e| format!("ROOT_DENIED: failed to launch root bridge via sudo: {e}"))?;
             return Ok((child, "sudo", None));
         }
         let child = Command::new("pkexec")
-            .args(["env", &format!("HOME={home}"), binary, "__app-bridge"])
+            .args(["/bin/sh", "-c", &script])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| {
                 format!(
-                    "failed to request root permission via pkexec: {e}. Run Kurumidroid as root or install polkit (pkexec)."
+                    "ROOT_DENIED: failed to request root permission via pkexec: {e}. Run Kurumidroid as root or install polkit (pkexec)."
                 )
             })?;
         Ok((child, "pkexec", None))
@@ -393,9 +522,9 @@ fn spawn_bridge_process(
 
     #[cfg(not(any(target_os = "android", target_os = "linux")))]
     {
-        let _ = (binary, home);
+        let _ = (binary_override, home);
         Err(
-            "Kurumidroid daemon UDS/Binder transport is only supported on Linux and Android"
+            "BRIDGE_EXITED: Kurumidroid daemon UDS/Binder transport is only supported on Linux and Android"
                 .to_owned(),
         )
     }
@@ -416,37 +545,67 @@ fn run_direct_probe() -> Result<Option<DirectProbe>, String> {
     }
 }
 
+fn classify_startup_failure(stderr: &str, fallback: &str) -> String {
+    let trimmed = stderr.trim();
+    if trimmed.contains(BINARY_NOT_FOUND_MARKER) {
+        return format!(
+            "BINARY_NOT_FOUND: kurumidroid binary not found in root environment ({trimmed}). Install the Kurumidroid module/binary or set its path."
+        );
+    }
+    if trimmed.contains("__app-bridge")
+        && (trimmed.contains("unrecognized subcommand") || trimmed.contains("unexpected argument"))
+    {
+        return format!(
+            "BRIDGE_UNSUPPORTED: installed kurumidroid binary does not support __app-bridge ({trimmed}). Update the kurumidroid binary / Android module to match this app."
+        );
+    }
+    let lower = trimmed.to_lowercase();
+    if lower.contains("requires root")
+        || lower.contains("not authorized")
+        || lower.contains("dismissed")
+        || lower.contains("authentication")
+        || lower.contains("permission denied")
+    {
+        return format!("ROOT_DENIED: {trimmed}");
+    }
+    if trimmed.is_empty() {
+        format!("BRIDGE_EXITED: {fallback}")
+    } else {
+        format!("BRIDGE_EXITED: {trimmed}")
+    }
+}
+
 pub(crate) fn connect(
     binary_path: Option<String>,
     home_path: Option<String>,
 ) -> Result<String, String> {
     disconnect()?;
 
-    let binary = discover_binary(binary_path.as_deref()).ok_or_else(|| {
-        "kurumidroid binary not found; specify its path (for example /system/bin/kurumidroid or /usr/local/bin/kurumidroid)".to_owned()
-    })?;
+    let binary_override = normalize_binary_override(binary_path.as_deref());
     let home = home_path
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(default_home_hint);
     if !Path::new(&home).is_absolute() {
-        return Err(format!("HOME path must be absolute: {home}"));
+        return Err(format!("BAD_REQUEST: HOME path must be absolute: {home}"));
     }
 
-    let (mut child, elevation, direct_probe) = spawn_bridge_process(&binary, &home)?;
+    let (mut child, elevation, direct_probe) = spawn_bridge_process(binary_override, &home)?;
     let stdin = child
         .stdin
         .take()
-        .ok_or_else(|| "bridge stdin pipe unavailable".to_owned())?;
+        .ok_or_else(|| "BRIDGE_EXITED: bridge stdin pipe unavailable".to_owned())?;
     let stdout = child
         .stdout
         .take()
-        .ok_or_else(|| "bridge stdout pipe unavailable".to_owned())?;
+        .ok_or_else(|| "BRIDGE_EXITED: bridge stdout pipe unavailable".to_owned())?;
     let stderr = child.stderr.take();
 
     let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
     let events = Arc::new(EventQueue::new());
     let stderr_log = Arc::new(Mutex::new(String::new()));
+    let (stderr_done_tx, stderr_done_rx) = mpsc::sync_channel::<()>(1);
+    let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<Value, String>>(1);
 
     if let Some(mut err_pipe) = stderr {
         let log_buf = Arc::clone(&stderr_log);
@@ -466,13 +625,18 @@ pub(crate) fn connect(
                     guard.push_str(slice);
                 }
             }
+            let _ = stderr_done_tx.send(());
         });
+    } else {
+        let _ = stderr_done_tx.send(());
     }
 
     {
         let pending_reader = Arc::clone(&pending);
         let events_reader = Arc::clone(&events);
+        let stderr_reader = Arc::clone(&stderr_log);
         thread::spawn(move || {
+            let mut ready_slot = Some(ready_tx);
             let mut reader = BufReader::new(stdout);
             let mut line = String::new();
             while let Ok(n) = reader.read_line(&mut line) {
@@ -506,17 +670,39 @@ pub(crate) fn connect(
                             };
                             let _ = tx.send(outcome);
                         }
-                    } else if msg.get("event").and_then(Value::as_str).is_some() {
-                        events_reader.push(msg);
+                    } else if let Some(event) = msg.get("event").and_then(Value::as_str) {
+                        match event {
+                            "bridge.ready" => {
+                                if let Some(tx) = ready_slot.take() {
+                                    let data = msg.get("data").cloned().unwrap_or(Value::Null);
+                                    let _ = tx.send(Ok(data));
+                                }
+                            }
+                            _ => events_reader.push(msg),
+                        }
                     }
                 }
                 line.clear();
+            }
+
+            // Wait briefly so stderr finishes draining before reporting the exit reason.
+            let _ = stderr_done_rx.recv_timeout(Duration::from_millis(500));
+            let captured_stderr = stderr_reader
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .trim()
+                .to_owned();
+            let exit_error =
+                classify_startup_failure(&captured_stderr, "root bridge process exited");
+
+            if let Some(tx) = ready_slot.take() {
+                let _ = tx.send(Err(exit_error.clone()));
             }
             let mut map = pending_reader
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             for (_, tx) in map.drain() {
-                let _ = tx.send(Err("root bridge process exited".to_owned()));
+                let _ = tx.send(Err(exit_error.clone()));
             }
         });
     }
@@ -530,11 +716,34 @@ pub(crate) fn connect(
         next_id: AtomicU64::new(1),
     });
 
+    match ready_rx.recv_timeout(ROOT_PROMPT_TIMEOUT) {
+        Ok(Ok(ready_data)) => {
+            if ready_data.get("euid").and_then(Value::as_u64) != Some(0) {
+                session.shutdown();
+                return Err(
+                    "ROOT_DENIED: bridge started without root privileges (euid != 0)".to_owned(),
+                );
+            }
+        }
+        Ok(Err(error)) => {
+            session.shutdown();
+            return Err(error);
+        }
+        Err(_) => {
+            let stderr = session.stderr_snapshot();
+            session.shutdown();
+            return Err(classify_startup_failure(
+                &stderr,
+                "timed out waiting for root bridge startup",
+            ));
+        }
+    }
+
     let handshake = match session.call("handshake", json!({}), HANDSHAKE_TIMEOUT) {
         Ok(value) => value,
         Err(error) => {
             session.shutdown();
-            return Err(format!("root permission verification failed: {error}"));
+            return Err(error);
         }
     };
 
@@ -545,7 +754,7 @@ pub(crate) fn connect(
     if !root_ok || !transport_ok {
         session.shutdown();
         return Err(format!(
-            "refused unverified daemon bridge (expected euid=0 and transport={EXPECTED_TRANSPORT})"
+            "ROOT_DENIED: refused unverified daemon bridge (expected euid=0 and transport={EXPECTED_TRANSPORT})"
         ));
     }
 
@@ -559,7 +768,10 @@ pub(crate) fn connect(
     let mut summary = handshake;
     if let Some(obj) = summary.as_object_mut() {
         obj.insert("elevation".to_owned(), json!(elevation));
-        obj.insert("binary".to_owned(), json!(binary));
+        obj.insert(
+            "binary".to_owned(),
+            json!(binary_override.unwrap_or("auto")),
+        );
         obj.insert("direct_probe".to_owned(), json!(direct_probe));
     }
     Ok(summary.to_string())
@@ -585,13 +797,13 @@ pub(crate) fn call(method: &str, params_json: &str) -> Result<String, String> {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         slot.clone()
     }
-    .ok_or_else(|| "not connected to root daemon bridge".to_owned())?;
+    .ok_or_else(|| "NOT_CONNECTED: not connected to root daemon bridge".to_owned())?;
 
     let params: Value = if params_json.trim().is_empty() {
         json!({})
     } else {
         serde_json::from_str(params_json)
-            .map_err(|e| format!("invalid JSON parameters for '{method}': {e}"))?
+            .map_err(|e| format!("BAD_REQUEST: invalid JSON parameters for '{method}': {e}"))?
     };
 
     let result = session.call(method, params, RPC_TIMEOUT)?;
@@ -732,5 +944,22 @@ mod tests {
         let info: Value = serde_json::from_str(&platform_info_json()).expect("valid json");
         let transport = info.get("transport").and_then(Value::as_str);
         assert!(matches!(transport, Some("uds" | "binder")));
+    }
+
+    #[test]
+    fn bridge_script_checks_module_path_on_android() {
+        let script = build_bridge_shell_script(None, "/data/adb/kurumidroid", true);
+        assert!(script.contains("KURUMIDROID_HOME='/data/adb/kurumidroid'"));
+        assert!(script.contains("/data/adb/modules/kurumidroid/bin/kurumidroid"));
+        assert!(script.contains("exec \"$BIN\" __app-bridge"));
+    }
+
+    #[test]
+    fn startup_failure_distinguishes_missing_bridge_subcommand() {
+        let err = classify_startup_failure(
+            "error: unrecognized subcommand '__app-bridge'",
+            "root bridge process exited",
+        );
+        assert!(err.starts_with("BRIDGE_UNSUPPORTED:"));
     }
 }

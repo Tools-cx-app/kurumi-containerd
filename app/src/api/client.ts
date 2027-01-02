@@ -62,14 +62,12 @@ function parseBridgeError(error: unknown): ApiError {
   const lower = raw.toLowerCase();
 
   let key: MessageKey = "failed";
-  if (
-    lower.includes("root permission") ||
-    lower.includes("euid") ||
-    lower.includes("permission denied") ||
-    lower.includes("su:") ||
-    lower.includes("pkexec")
-  ) {
+  if (code === "ROOT_DENIED") {
     key = "unauthorized";
+  } else if (code === "BINARY_NOT_FOUND") {
+    key = "binaryNotFound";
+  } else if (code === "BRIDGE_UNSUPPORTED") {
+    key = "bridgeUnsupported";
   } else if (code === "CONFLICT") {
     key = lower.includes("foreground") ? "foreground" : "conflict";
   } else if (code === "NOT_FOUND") {
@@ -80,8 +78,14 @@ function parseBridgeError(error: unknown): ApiError {
     key = "timeout";
   } else if (code === "BAD_REQUEST") {
     key = "badRequest";
-  } else if (lower.includes("not connected") || lower.includes("bridge closed")) {
+  } else if (code === "NOT_CONNECTED") {
     key = "network";
+  } else if (
+    lower.includes("root permission") ||
+    lower.includes("euid") ||
+    lower.includes("permission denied")
+  ) {
+    key = "unauthorized";
   }
   return new ApiError(code, key, detail || raw);
 }
@@ -102,7 +106,7 @@ export function readPlatformInfo(): PlatformBridgeInfo {
     uid: 1000,
     euid: 1000,
     is_root: false,
-    default_binary: "/usr/local/bin/kurumidroid",
+    default_binary: "",
     default_home: "/root",
   };
 }

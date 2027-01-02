@@ -105,8 +105,13 @@ export function formatUptime(seconds: number | null | undefined): string {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.message && error.messageKey === "unauthorized") {
-      return `${tr("unauthorized")} (${error.message})`;
+    if (
+      error.message &&
+      (error.messageKey === "unauthorized" ||
+        error.messageKey === "binaryNotFound" ||
+        error.messageKey === "bridgeUnsupported")
+    ) {
+      return `${tr(error.messageKey)} (${error.message})`;
     }
     return error.message && error.messageKey === "failed" ? error.message : tr(error.messageKey);
   }
@@ -203,10 +208,15 @@ export async function initPreferences(): Promise<void> {
       Storage.getItem(HOME_STORAGE_KEY),
       Storage.getItem(APPEARANCE_STORAGE_KEY),
     ]);
-    if (savedBinary && savedBinary.trim()) {
+    if (
+      savedBinary &&
+      savedBinary.trim() &&
+      savedBinary.trim() !== "/system/bin/kurumidroid" &&
+      savedBinary.trim() !== "/usr/local/bin/kurumidroid"
+    ) {
       binaryPathPref.set(savedBinary.trim());
     } else {
-      binaryPathPref.set(info.default_binary);
+      binaryPathPref.set("");
     }
     if (savedHome && savedHome.trim()) {
       homePathPref.set(savedHome.trim());

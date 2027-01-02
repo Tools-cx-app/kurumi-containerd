@@ -83,7 +83,7 @@ test("displays root verification error when elevation is denied", async () => {
       "kurumidroid/native": {
         "DaemonBridge.platformInfo": MOCK_PLATFORM,
         "DaemonBridge.connect": async () => {
-          throw new Error("root permission verification failed: permission denied");
+          throw new Error("ROOT_DENIED: permission denied");
         },
         "DaemonBridge.disconnect": async () => true,
       },

@@ -78,6 +78,8 @@ export const zhCN: Record<MessageKey, string> = {
   reloadDaemon: "重载守护进程",
   daemonReloaded: "守护进程已重载",
   unauthorized: "Root 权限校验失败，请授予 Root 权限后重试。",
+  binaryNotFound: "已获取 Root 权限，但未找到 kurumidroid 可执行文件，请安装模块/二进制或手动填写路径。",
+  bridgeUnsupported: "已获取 Root 权限，但设备上的 kurumidroid 版本过旧不支持原生桥接，请先更新 kurumidroid 二进制或 Android 模块。",
   foreground: "此容器需要在终端前台启动。",
   conflict: "容器状态已变化，请确认最新状态。",
   timeout: "请求超时，请先核对当前状态再重试。",

@@ -76,6 +76,8 @@ export const en = {
   reloadDaemon: "Reload daemon",
   daemonReloaded: "Daemon reloaded",
   unauthorized: "Root permission verification failed. Grant root access and try again.",
+  binaryNotFound: "Root granted, but kurumidroid binary was not found. Install the module/binary or enter its path.",
+  bridgeUnsupported: "Root granted, but the installed kurumidroid binary does not support the native app bridge. Update kurumidroid / Android module.",
   foreground: "This container requires foreground startup in a terminal.",
   conflict: "Container state changed. Check the updated status.",
   timeout: "Request timed out. Check the current state before retrying.",

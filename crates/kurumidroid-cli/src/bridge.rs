@@ -23,7 +23,7 @@ use kurumidroid_abi::process::{effective_uid, is_interrupted, is_io_error, is_wo
 use kurumidroid_abi::terminal::{PollEvents, WindowSize, poll, set_nonblocking, set_terminal_size};
 use kurumidroid_config::{Config, ConfigEntry, ConfigError, PendingImport, valid_name};
 use kurumidroid_daemon::{Client, CommandHandle, Operation, Request, Response};
-use kurumidroid_error::{ErrorContext as _, Result, ensure};
+use kurumidroid_error::{Result, ensure};
 use kurumidroid_host::cgroup::ResourceUsage;
 use kurumidroid_host::package::ContainerPackage;
 use kurumidroid_host::terminal::open_session_pty;
@@ -40,6 +40,11 @@ const TRANSPORT_NAME: &str = "uds";
 const TRANSPORT_ENDPOINT: &str = "kurumidroid";
 #[cfg(target_os = "linux")]
 const TRANSPORT_ENDPOINT: &str = kurumidroid_daemon::SOCKET_PATH;
+
+#[cfg(target_os = "android")]
+const DEFAULT_HOME: &str = "/data/adb/kurumidroid";
+#[cfg(target_os = "linux")]
+const DEFAULT_HOME: &str = "/root";
 
 const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024;
 const MAX_REQUEST_LIMIT: u64 = 2 * 1024 * 1024 + 1;
@@ -253,18 +258,29 @@ impl BridgeState {
     }
 }
 
+fn resolve_bridge_home() -> PathBuf {
+    for key in ["HOME", "KURUMIDROID_HOME"] {
+        if let Some(value) = std::env::var_os(key) {
+            let path = PathBuf::from(value);
+            if path.is_absolute() {
+                return path;
+            }
+        }
+    }
+    PathBuf::from(DEFAULT_HOME)
+}
+
 /// Runs the root-verified JSON-RPC stdio bridge for the native app.
 ///
 /// # Errors
-/// Returns an error if the process is not root, `HOME` is invalid, or stdio fails.
+/// Returns an error if the process is not root or stdio fails.
 pub fn run(executable: &Path, verbose: bool) -> Result<()> {
     let euid = effective_uid();
     ensure!(
         euid == 0,
         "app bridge requires root privileges (expected euid=0, got euid={euid})"
     );
-    let home = PathBuf::from(std::env::var_os("HOME").context("HOME is required")?);
-    ensure!(home.is_absolute(), "HOME must be an absolute path");
+    let home = resolve_bridge_home();
 
     let state = Arc::new(BridgeState {
         client: Client::new(executable, verbose),
@@ -275,6 +291,15 @@ pub fn run(executable: &Path, verbose: bool) -> Result<()> {
         mutations: Mutex::new(HashSet::new()),
         tasks: Mutex::new(VecDeque::new()),
     });
+
+    state.writer.send_event(
+        "bridge.ready",
+        &json!({
+            "euid": euid,
+            "transport": TRANSPORT_NAME,
+            "endpoint": TRANSPORT_ENDPOINT,
+        }),
+    );
 
     let stdin = io::stdin();
     let mut reader = stdin.lock();
