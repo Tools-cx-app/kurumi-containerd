@@ -43,6 +43,14 @@ const TRANSPORT_ENDPOINT: &str = "kurumidroid";
 const TRANSPORT_ENDPOINT: &str = kurumidroid_daemon::SOCKET_PATH;
 
 #[cfg(target_os = "android")]
+const LEGACY_API_TOKEN_PATH: &str = "/dev/kurumi/api.token";
+#[cfg(target_os = "linux")]
+const LEGACY_API_TOKEN_PATH: &str = "/var/kurumi/api.token";
+
+const CURRENT_CONFIG_REL: &str = ".kurumidroid/config.json";
+const LEGACY_CONFIG_REL: &str = ".kurumi-containerd/config.json";
+
+#[cfg(target_os = "android")]
 const DEFAULT_HOME: &str = "/data/adb/kurumidroid";
 #[cfg(target_os = "linux")]
 const DEFAULT_HOME: &str = "/root";
@@ -173,6 +181,7 @@ struct TaskRecord {
 struct BridgeState {
     client: Client,
     home: PathBuf,
+    registry_path: PathBuf,
     writer: Writer,
     stats: Mutex<StatsCache>,
     terminals: Mutex<HashMap<String, TerminalSession>>,
@@ -260,28 +269,46 @@ impl BridgeState {
 }
 
 fn read_process_homes(pid: i32) -> Vec<PathBuf> {
-    let Ok(raw) = std::fs::read(format!("/proc/{pid}/environ")) else {
-        return Vec::new();
-    };
     let mut homes = Vec::new();
-    for prefix in [b"KURUMIDROID_HOME=".as_slice(), b"HOME=".as_slice()] {
-        for entry in raw.split(|byte| *byte == 0) {
-            if let Some(value) = entry.strip_prefix(prefix)
-                && let Ok(text) = std::str::from_utf8(value)
-            {
-                let path = PathBuf::from(text);
-                if path.is_absolute() && !homes.contains(&path) {
-                    homes.push(path);
+    if let Ok(raw) = std::fs::read(format!("/proc/{pid}/environ")) {
+        for prefix in [b"KURUMIDROID_HOME=".as_slice(), b"HOME=".as_slice()] {
+            for entry in raw.split(|byte| *byte == 0) {
+                if let Some(value) = entry.strip_prefix(prefix)
+                    && let Ok(text) = std::str::from_utf8(value)
+                {
+                    let path = PathBuf::from(text);
+                    push_unique_home(&mut homes, path);
                 }
+            }
+        }
+    }
+    if let Ok(cwd) = std::fs::read_link(format!("/proc/{pid}/cwd")) {
+        for ancestor in cwd.ancestors() {
+            if has_any_registry(ancestor) {
+                push_unique_home(&mut homes, ancestor.to_path_buf());
             }
         }
     }
     homes
 }
 
+fn has_any_registry(home: &Path) -> bool {
+    home.join(CURRENT_CONFIG_REL).is_file() || home.join(LEGACY_CONFIG_REL).is_file()
+}
+
 fn push_unique_home(candidates: &mut Vec<PathBuf>, path: PathBuf) {
     if path.is_absolute() && !candidates.contains(&path) {
         candidates.push(path);
+    }
+}
+
+fn push_unique_registry(candidates: &mut Vec<(PathBuf, PathBuf)>, home: &Path, relative: &str) {
+    if !home.is_absolute() {
+        return;
+    }
+    let path = home.join(relative);
+    if path.is_file() && !candidates.iter().any(|(_, existing)| existing == &path) {
+        candidates.push((home.to_path_buf(), path));
     }
 }
 
@@ -295,6 +322,42 @@ fn resolve_app_home() -> PathBuf {
         }
     }
     PathBuf::from(DEFAULT_HOME)
+}
+
+fn platform_fallback_homes() -> Vec<PathBuf> {
+    let mut homes = Vec::new();
+    #[cfg(target_os = "android")]
+    for fallback in [
+        "/data/adb/kurumidroid",
+        "/data/adb/kurumi-containerd",
+        "/data/adb",
+        "/data/data/com.termux/files/home",
+        "/data/user/0/com.termux/files/home",
+        "/root",
+        "/data/local/tmp",
+    ] {
+        let path = PathBuf::from(fallback);
+        if has_any_registry(&path) {
+            push_unique_home(&mut homes, path);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let root_home = PathBuf::from("/root");
+        if has_any_registry(&root_home) {
+            push_unique_home(&mut homes, root_home);
+        }
+        if let Ok(entries) = std::fs::read_dir("/home") {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if has_any_registry(&path) {
+                    push_unique_home(&mut homes, path);
+                }
+            }
+        }
+    }
+    homes
 }
 
 fn candidate_homes_for_running_daemon(
@@ -312,7 +375,7 @@ fn candidate_homes_for_running_daemon(
 
     for state in running {
         for ancestor in state.rootfs.ancestors() {
-            if ancestor.join(".kurumidroid/config.json").is_file() {
+            if has_any_registry(ancestor) {
                 push_unique_home(&mut candidates, ancestor.to_path_buf());
             }
         }
@@ -320,56 +383,57 @@ fn candidate_homes_for_running_daemon(
 
     push_unique_home(&mut candidates, app_home.to_path_buf());
 
-    #[cfg(target_os = "android")]
-    for fallback in [
-        "/data/adb/kurumidroid",
-        "/data/adb",
-        "/data/data/com.termux/files/home",
-        "/root",
-        "/data/local/tmp",
-    ] {
-        let path = PathBuf::from(fallback);
-        if path.join(".kurumidroid/config.json").is_file() {
-            push_unique_home(&mut candidates, path);
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        let root_home = PathBuf::from("/root");
-        if root_home.join(".kurumidroid/config.json").is_file() {
-            push_unique_home(&mut candidates, root_home);
-        }
-        if let Ok(entries) = std::fs::read_dir("/home") {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.join(".kurumidroid/config.json").is_file() {
-                    push_unique_home(&mut candidates, path);
-                }
-            }
-        }
+    for home in platform_fallback_homes() {
+        push_unique_home(&mut candidates, home);
     }
 
     candidates
 }
 
-fn select_bridge_home(
+fn candidate_registries_from_homes(
+    homes: &[PathBuf],
+    prefer_legacy: bool,
+) -> Vec<(PathBuf, PathBuf)> {
+    let order = if prefer_legacy {
+        [LEGACY_CONFIG_REL, CURRENT_CONFIG_REL]
+    } else {
+        [CURRENT_CONFIG_REL, LEGACY_CONFIG_REL]
+    };
+    let mut registries = Vec::new();
+    for home in homes {
+        for rel in order {
+            push_unique_registry(&mut registries, home, rel);
+        }
+    }
+    registries
+}
+
+fn select_bridge_location(
     app_home: &Path,
     daemon_was_running: bool,
     daemon_pid: Option<i32>,
+    prefer_legacy: bool,
     running: &[ContainerState],
-) -> PathBuf {
+) -> (PathBuf, PathBuf) {
+    let default_location = (app_home.to_path_buf(), app_home.join(CURRENT_CONFIG_REL));
     if !daemon_was_running {
-        return app_home.to_path_buf();
+        return default_location;
     }
 
-    let candidates = candidate_homes_for_running_daemon(app_home, daemon_pid, running);
+    let homes = candidate_homes_for_running_daemon(app_home, daemon_pid, running);
+    let candidates = candidate_registries_from_homes(&homes, prefer_legacy);
+    let preferred_rel = if prefer_legacy {
+        LEGACY_CONFIG_REL
+    } else {
+        CURRENT_CONFIG_REL
+    };
+
     if !running.is_empty() {
         let running_names: HashSet<&str> =
             running.iter().map(|state| state.name.as_str()).collect();
-        let mut best: Option<(usize, usize, PathBuf)> = None;
-        for candidate in &candidates {
-            let Ok(entries) = ConfigEntry::list_in_home(candidate) else {
+        let mut best: Option<((usize, bool, usize), (PathBuf, PathBuf))> = None;
+        for (home, registry_path) in &candidates {
+            let Ok(entries) = ConfigEntry::list_at(registry_path) else {
                 continue;
             };
             let matches = entries
@@ -377,28 +441,41 @@ fn select_bridge_home(
                 .filter(|entry| running_names.contains(entry.name.as_str()))
                 .count();
             if matches > 0 {
-                let score = (matches, entries.len());
-                if best.as_ref().is_none_or(|(best_matches, best_total, _)| {
-                    score > (*best_matches, *best_total)
-                }) {
-                    best = Some((matches, entries.len(), candidate.clone()));
+                let score = (
+                    matches,
+                    registry_path.ends_with(preferred_rel),
+                    entries.len(),
+                );
+                if best
+                    .as_ref()
+                    .is_none_or(|(best_score, _)| score > *best_score)
+                {
+                    best = Some((score, (home.clone(), registry_path.clone())));
                 }
             }
         }
-        if let Some((_, _, chosen)) = best {
+        if let Some((_, chosen)) = best {
             return chosen;
         }
     }
 
-    for candidate in &candidates {
-        if let Ok(entries) = ConfigEntry::list_in_home(candidate)
+    for (home, registry_path) in candidates {
+        if let Ok(entries) = ConfigEntry::list_at(&registry_path)
             && !entries.is_empty()
         {
-            return candidate.clone();
+            return (home, registry_path);
         }
     }
 
-    app_home.to_path_buf()
+    default_location
+}
+
+fn current_endpoint(client: &Client) -> &'static str {
+    client
+        .peer()
+        .ok()
+        .flatten()
+        .map_or(TRANSPORT_ENDPOINT, |peer| peer.endpoint)
 }
 
 /// Runs the root-verified JSON-RPC stdio bridge for the native app.
@@ -427,13 +504,25 @@ pub fn run(executable: &Path, verbose: bool) -> Result<()> {
     else {
         kurumidroid_error::bail!("unexpected daemon list response");
     };
-    let daemon_pid = client.daemon_status().ok().map(|status| status.pid);
-    let home = select_bridge_home(&app_home, daemon_was_running, daemon_pid, &initial_states);
+    let peer = client.peer().ok().flatten();
+    let daemon_pid = peer
+        .map(|info| info.pid)
+        .or_else(|| client.daemon_status().ok().map(|status| status.pid));
+    let endpoint = peer.map_or(TRANSPORT_ENDPOINT, |info| info.endpoint);
+    let prefer_legacy = endpoint != TRANSPORT_ENDPOINT;
+    let (home, registry_path) = select_bridge_location(
+        &app_home,
+        daemon_was_running,
+        daemon_pid,
+        prefer_legacy,
+        &initial_states,
+    );
     let _ = std::fs::create_dir_all(&home);
 
     let state = Arc::new(BridgeState {
         client,
         home,
+        registry_path,
         writer: Writer::new(),
         stats: Mutex::new(StatsCache::default()),
         terminals: Mutex::new(HashMap::new()),
@@ -446,7 +535,7 @@ pub fn run(executable: &Path, verbose: bool) -> Result<()> {
         &json!({
             "euid": euid,
             "transport": TRANSPORT_NAME,
-            "endpoint": TRANSPORT_ENDPOINT,
+            "endpoint": endpoint,
             "home": state.home.to_string_lossy(),
         }),
     );
@@ -552,23 +641,70 @@ fn validate_container_name(name: &str) -> std::result::Result<(), BridgeError> {
     }
 }
 
+fn list_configured_entries(state: &BridgeState) -> Vec<ConfigEntry> {
+    let mut entries = match ConfigEntry::list_at(&state.registry_path) {
+        Ok(items) => items,
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                path = %state.registry_path.display(),
+                "failed to read container registry; continuing with live daemon state"
+            );
+            Vec::new()
+        }
+    };
+    let current_path = state.home.join(CURRENT_CONFIG_REL);
+    if current_path != state.registry_path
+        && let Ok(extra) = ConfigEntry::list_at(&current_path)
+    {
+        let mut names: HashSet<String> = entries.iter().map(|entry| entry.name.clone()).collect();
+        for entry in extra {
+            if names.insert(entry.name.clone()) {
+                entries.push(entry);
+            }
+        }
+    }
+    entries
+}
+
+fn find_entry_in_path(path: &Path, name: &str) -> Option<ConfigEntry> {
+    if !path.is_file() {
+        return None;
+    }
+    ConfigEntry::list_at(path)
+        .ok()?
+        .into_iter()
+        .find(|entry| entry.name == name)
+}
+
 fn find_entry(state: &BridgeState, name: &str) -> std::result::Result<ConfigEntry, BridgeError> {
     validate_container_name(name)?;
-    if let Some(entry) = ConfigEntry::list_in_home(&state.home)
-        .map_err(BridgeError::internal)?
+    if let Some(entry) = list_configured_entries(state)
         .into_iter()
         .find(|entry| entry.name == name)
     {
         return Ok(entry);
     }
+    let prefer_legacy = current_endpoint(&state.client) != TRANSPORT_ENDPOINT;
+    let rels = if prefer_legacy {
+        [LEGACY_CONFIG_REL, CURRENT_CONFIG_REL]
+    } else {
+        [CURRENT_CONFIG_REL, LEGACY_CONFIG_REL]
+    };
     if let Ok(live) = running_states(&state.client)
         && let Some(active) = live.get(name)
     {
         for ancestor in active.rootfs.ancestors() {
-            if ancestor.join(".kurumidroid/config.json").is_file()
-                && let Ok(entries) = ConfigEntry::list_in_home(ancestor)
-                && let Some(entry) = entries.into_iter().find(|entry| entry.name == name)
-            {
+            for rel in rels {
+                if let Some(entry) = find_entry_in_path(&ancestor.join(rel), name) {
+                    return Ok(entry);
+                }
+            }
+        }
+    }
+    for home in platform_fallback_homes() {
+        for rel in rels {
+            if let Some(entry) = find_entry_in_path(&home.join(rel), name) {
                 return Ok(entry);
             }
         }
@@ -629,10 +765,11 @@ fn live_container_info_json(state: &ContainerState) -> Value {
 fn handle_handshake(state: &BridgeState) -> Value {
     let available = state.client.is_available();
     let status = state.client.daemon_status().ok();
+    let endpoint = current_endpoint(&state.client);
     json!({
         "os": std::env::consts::OS,
         "transport": TRANSPORT_NAME,
-        "endpoint": TRANSPORT_ENDPOINT,
+        "endpoint": endpoint,
         "euid": effective_uid(),
         "root_verified": true,
         "version": env!("CARGO_PKG_VERSION"),
@@ -645,12 +782,13 @@ fn handle_handshake(state: &BridgeState) -> Value {
 fn handle_daemon_status(state: &BridgeState) -> Value {
     let available = state.client.is_available();
     let status = state.client.daemon_status().ok();
+    let endpoint = current_endpoint(&state.client);
     json!({
         "available": available,
         "read_only": false,
         "version": env!("CARGO_PKG_VERSION"),
         "transport": TRANSPORT_NAME,
-        "endpoint": TRANSPORT_ENDPOINT,
+        "endpoint": endpoint,
         "euid": effective_uid(),
         "root_verified": true,
         "status": status,
@@ -721,7 +859,7 @@ fn handle_system_check(state: &BridgeState) -> RpcResult {
 }
 
 fn handle_containers_list(state: &BridgeState) -> RpcResult {
-    let entries = ConfigEntry::list_in_home(&state.home).map_err(BridgeError::internal)?;
+    let entries = list_configured_entries(state);
     let states = running_states(&state.client)?;
     let mut seen: HashSet<&str> = HashSet::with_capacity(entries.len());
     let mut items: Vec<Value> = entries
@@ -878,6 +1016,45 @@ fn format_metric(
     })
 }
 
+fn sample_container_metric(
+    state: &BridgeState,
+    cache: &StatsCache,
+    next_counters: &mut BTreeMap<String, (u64, Instant)>,
+    name: &str,
+    entry: Option<&ConfigEntry>,
+    active: Option<&RunningMeta>,
+    now: u64,
+) -> Value {
+    let usage = active
+        .and_then(|_| {
+            let config = entry?.load_config().ok()?;
+            match daemon_request(&state.client, Some(config), Operation::Stats) {
+                Ok(Response::Stats(usage)) => Some(usage),
+                _ => None,
+            }
+        })
+        .unwrap_or_default();
+    let sampled = Instant::now();
+    let baseline = if cache.running.get(name) == active {
+        cache.counters.get(name).copied()
+    } else {
+        None
+    };
+    let cpu = usage.cpu_usec.and_then(|current| {
+        next_counters.insert(name.to_owned(), (current, sampled));
+        let (before, time) = baseline?;
+        let elapsed = sampled.duration_since(time).as_secs_f64();
+        let used = Duration::from_micros(current.checked_sub(before)?);
+        usage_percent(used.as_secs_f64(), elapsed)
+    });
+    format_metric(
+        name,
+        &usage,
+        cpu,
+        active.map(|meta| now.saturating_sub(meta.started_at_unix)),
+    )
+}
+
 fn handle_containers_stats(state: &BridgeState, params: Value) -> RpcResult {
     #[derive(Default, Deserialize)]
     struct Params {
@@ -892,7 +1069,7 @@ fn handle_containers_stats(state: &BridgeState, params: Value) -> RpcResult {
         validate_container_name(name)?;
     }
 
-    let entries = ConfigEntry::list_in_home(&state.home).map_err(BridgeError::internal)?;
+    let entries = list_configured_entries(state);
     let running: BTreeMap<String, RunningMeta> = running_states(&state.client)?
         .into_iter()
         .map(|(name, item)| (name, running_meta(&item)))
@@ -910,52 +1087,32 @@ fn handle_containers_stats(state: &BridgeState, params: Value) -> RpcResult {
     let mut next_counters = BTreeMap::new();
 
     for entry in entries {
-        let name = &entry.name;
-        let active = running.get(name);
-        let usage = active
-            .and_then(|_| {
-                let config = entry.load_config().ok()?;
-                match daemon_request(&state.client, Some(config), Operation::Stats) {
-                    Ok(Response::Stats(usage)) => Some(usage),
-                    _ => None,
-                }
-            })
-            .unwrap_or_default();
-        let sampled = Instant::now();
-        let baseline = if cache.running.get(name) == active {
-            cache.counters.get(name).copied()
-        } else {
-            None
-        };
-        let cpu = usage.cpu_usec.and_then(|current| {
-            next_counters.insert(name.clone(), (current, sampled));
-            let (before, time) = baseline?;
-            let elapsed = sampled.duration_since(time).as_secs_f64();
-            let used = Duration::from_micros(current.checked_sub(before)?);
-            usage_percent(used.as_secs_f64(), elapsed)
-        });
-        metrics.insert(
-            name.clone(),
-            format_metric(
-                name,
-                &usage,
-                cpu,
-                active.map(|meta| now.saturating_sub(meta.started_at_unix)),
-            ),
+        let active = running.get(&entry.name);
+        let metric = sample_container_metric(
+            state,
+            &cache,
+            &mut next_counters,
+            &entry.name,
+            Some(&entry),
+            active,
+            now,
         );
+        metrics.insert(entry.name, metric);
     }
 
     for (name, meta) in &running {
         if !metrics.contains_key(name) {
-            metrics.insert(
-                name.clone(),
-                format_metric(
-                    name,
-                    &ResourceUsage::default(),
-                    None,
-                    Some(now.saturating_sub(meta.started_at_unix)),
-                ),
+            let fallback = find_entry(state, name).ok();
+            let metric = sample_container_metric(
+                state,
+                &cache,
+                &mut next_counters,
+                name,
+                fallback.as_ref(),
+                Some(meta),
+                now,
             );
+            metrics.insert(name.clone(), metric);
         }
     }
 
@@ -971,11 +1128,11 @@ fn handle_containers_stats(state: &BridgeState, params: Value) -> RpcResult {
     }
 }
 
-fn config_entry_in_home(
+fn config_entry_for_state(
     state: &BridgeState,
     name: String,
 ) -> std::result::Result<ConfigEntry, BridgeError> {
-    ConfigEntry::in_home(&state.home, name).map_err(|e| BridgeError::bad(e.to_string()))
+    ConfigEntry::at_path(&state.registry_path, name).map_err(|e| BridgeError::bad(e.to_string()))
 }
 
 fn handle_config_read(state: &BridgeState, params: Value) -> RpcResult {
@@ -985,7 +1142,8 @@ fn handle_config_read(state: &BridgeState, params: Value) -> RpcResult {
     }
     let params: Params =
         serde_json::from_value(params).map_err(|e| BridgeError::bad(e.to_string()))?;
-    let selected = config_entry_in_home(state, params.name)?;
+    let selected =
+        find_entry(state, &params.name).or_else(|_| config_entry_for_state(state, params.name))?;
     selected
         .source()
         .map_err(BridgeError::internal)?
@@ -1000,7 +1158,7 @@ fn handle_config_validate(state: &BridgeState, params: Value) -> RpcResult {
     }
     let params: Params =
         serde_json::from_value(params).map_err(|e| BridgeError::bad(e.to_string()))?;
-    let selected = config_entry_in_home(state, params.name)?;
+    let selected = config_entry_for_state(state, params.name)?;
     let error = selected
         .validate_source(&params.source)
         .err()
@@ -1015,7 +1173,7 @@ fn handle_config_edit(
     source: Option<&str>,
 ) -> RpcResult {
     let _lease = state.reserve_mutation(&name)?;
-    let selected = config_entry_in_home(state, name)?;
+    let selected = config_entry_for_state(state, name)?;
     if running_states(&state.client)?.contains_key(&selected.name) {
         return Err(BridgeError::conflict(format!(
             "stop container {} before editing its configuration",
@@ -1914,16 +2072,20 @@ fn handle_logs_read(state: &BridgeState, params: Value) -> RpcResult {
         other => return Err(BridgeError::bad(format!("invalid log source: {other:?}"))),
     };
 
-    let Ok(listen) = ConfigEntry::load_listen_in_home(&state.home) else {
+    let Ok(listen) = ConfigEntry::load_listen_at(&state.registry_path) else {
         return Ok(json!({ "available": false, "lines": [] }));
     };
     let token = match listen.token {
         Some(token) if !token.is_empty() => token,
         _ => {
-            let Ok(token_path) = kurumidroid_host::logs::api_token_path() else {
-                return Ok(json!({ "available": false, "lines": [] }));
+            let raw = if current_endpoint(&state.client) != TRANSPORT_ENDPOINT {
+                std::fs::read_to_string(LEGACY_API_TOKEN_PATH).ok()
+            } else {
+                kurumidroid_host::logs::api_token_path()
+                    .ok()
+                    .and_then(|token_path| std::fs::read_to_string(token_path).ok())
             };
-            let Ok(raw) = std::fs::read_to_string(token_path) else {
+            let Some(raw) = raw else {
                 return Ok(json!({ "available": false, "lines": [] }));
             };
             raw.trim_end_matches(['\r', '\n']).to_owned()
@@ -2061,3 +2223,7 @@ fn base64_decode(input: &str) -> std::result::Result<Vec<u8>, String> {
     }
     Ok(out)
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/bridge/tests.rs"]
+mod tests;

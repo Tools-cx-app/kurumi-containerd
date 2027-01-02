@@ -15,6 +15,7 @@ use kurumidroid_abi::signal::{Signal, SignalActionFlags, SignalHandler, set_sign
 use kurumidroid_abi::terminal::{PollEvents, poll};
 use kurumidroid_error::{ErrorContext as _, Result, bail, ensure};
 use kurumidroid_host::process::ProcessHandle;
+use kurumidroid_runtime::ContainerState;
 
 use crate::{
     DaemonStatus, Operation, Request, Response, SERVE_COMMAND, WireRequestRef, read_frame,
@@ -43,7 +44,7 @@ impl ClientLog {
     pub fn finish() {
         let text = Self::take();
         if !text.is_empty()
-            && let Ok(Some(connection)) = transport::lookup()
+            && let Ok(Some(connection)) = transport::lookup_primary()
         {
             let _ = connection.submit(&WireRequestRef {
                 request: None,
@@ -70,6 +71,27 @@ impl Write for ClientLog {
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+/// Root-verified identity and transport endpoint of a running daemon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DaemonPeer {
+    pub pid: i32,
+    pub endpoint: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActiveEndpoint {
+    Primary,
+    Legacy,
+}
+
+fn choose_active_endpoint(primary_containers: usize, legacy_containers: usize) -> ActiveEndpoint {
+    if primary_containers == 0 && legacy_containers > 0 {
+        ActiveEndpoint::Legacy
+    } else {
+        ActiveEndpoint::Primary
     }
 }
 
@@ -168,6 +190,18 @@ impl Client {
             return false;
         };
         probe(connection).is_ok()
+    }
+
+    /// Returns the root-verified PID and endpoint of an already running daemon.
+    /// This never starts a missing daemon.
+    ///
+    /// # Errors
+    /// Returns transport or peer verification errors.
+    pub fn peer(&self) -> Result<Option<DaemonPeer>> {
+        Ok(self.existing()?.map(|connection| DaemonPeer {
+            pid: connection.pid,
+            endpoint: connection.endpoint,
+        }))
     }
 
     #[must_use]
@@ -431,14 +465,32 @@ impl Client {
     }
 
     fn existing(&self) -> Result<Option<transport::Connection>> {
-        let connection = transport::lookup()?;
         if let Some(owner) = self.owner {
+            let connection = transport::lookup_primary()?;
             ensure!(
                 connection.as_ref().is_some_and(|peer| peer.pid == owner),
                 "daemon owner changed"
             );
+            return Ok(connection);
         }
-        Ok(connection)
+        let primary = transport::lookup_primary()?;
+        let legacy = match transport::lookup_legacy() {
+            Ok(connection) => connection,
+            Err(error) => {
+                tracing::debug!(
+                    %error,
+                    endpoint = transport::LEGACY_ENDPOINT,
+                    "ignoring legacy daemon endpoint"
+                );
+                None
+            }
+        };
+        match (primary, legacy) {
+            (Some(primary), None) => Ok(Some(primary)),
+            (None, Some(legacy)) => Ok(Some(legacy)),
+            (None, None) => Ok(None),
+            (Some(primary), Some(legacy)) => select_active_daemon(primary, legacy),
+        }
     }
 
     fn connect(&self) -> Result<transport::Connection> {
@@ -469,15 +521,29 @@ impl Client {
         }
         let status = child.wait().context("failed to reap daemon launcher")?;
         ensure!(status.success(), "daemon launcher failed: {status}");
-        let connection = self
-            .existing()?
+        let connection = transport::lookup_primary()?
             .context("daemon announced readiness but connection failed")?;
         tracing::debug!(endpoint = transport::ENDPOINT, "daemon ready");
         Ok(connection)
     }
 }
 
-fn probe(connection: transport::Connection) -> Result<()> {
+fn select_active_daemon(
+    primary: transport::Connection,
+    legacy: transport::Connection,
+) -> Result<Option<transport::Connection>> {
+    let primary_count = probe_containers(primary).map_or(0, |states| states.len());
+    if primary_count > 0 {
+        return transport::lookup_primary();
+    }
+    let legacy_count = probe_containers(legacy).map_or(0, |states| states.len());
+    match choose_active_endpoint(primary_count, legacy_count) {
+        ActiveEndpoint::Legacy => transport::lookup_legacy(),
+        ActiveEndpoint::Primary => transport::lookup_primary(),
+    }
+}
+
+fn probe_containers(connection: transport::Connection) -> Result<Vec<ContainerState>> {
     let stream = connection.submit(&WireRequestRef {
         request: Some(&Request {
             config: None,
@@ -488,10 +554,14 @@ fn probe(connection: transport::Connection) -> Result<()> {
     })?;
     stream.set_read_timeout(Some(Duration::from_secs(30)))?;
     match read_frame(stream).context("daemon did not answer readiness probe")? {
-        Response::Containers(_) => Ok(()),
+        Response::Containers(states) => Ok(states),
         Response::Error(message) => bail!("{message}"),
         response => bail!("unexpected daemon response: {response:?}"),
     }
+}
+
+fn probe(connection: transport::Connection) -> Result<()> {
+    probe_containers(connection).map(|_| ())
 }
 
 fn wait_command(mut stream: &UnixStream) -> Result<()> {

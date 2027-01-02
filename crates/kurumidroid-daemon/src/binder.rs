@@ -20,6 +20,7 @@ use rsbinder::{
 use crate::{MAX_FRAME, WireRequest, WireRequestRef, read_frame};
 
 pub(crate) const ENDPOINT: &str = "kurumidroid";
+pub(crate) const LEGACY_ENDPOINT: &str = "kurumi.containerd";
 pub(crate) type Listener = UnixStream;
 
 #[interface(descriptor = "kurumidroid.IIdentity")]
@@ -35,6 +36,25 @@ pub trait IDaemon {
         request: &ParcelFileDescriptor,
         stdio: &[ParcelFileDescriptor],
     ) -> BinderResult<ParcelFileDescriptor>;
+}
+
+mod legacy {
+    use rsbinder::{BinderResult, ParcelFileDescriptor, Strong, interface};
+
+    #[interface(descriptor = "kurumi.containerd.IIdentity")]
+    pub trait IIdentity {
+        fn confirm(&self, owner: i32) -> BinderResult<()>;
+    }
+
+    #[interface(descriptor = "kurumi.containerd.IDaemon")]
+    pub trait IDaemon {
+        fn identify(&self, callback: &Strong<dyn IIdentity>) -> BinderResult<()>;
+        fn submit(
+            &self,
+            request: &ParcelFileDescriptor,
+            stdio: &[ParcelFileDescriptor],
+        ) -> BinderResult<ParcelFileDescriptor>;
+    }
 }
 
 fn root_caller(caller: Option<&Caller>) -> BinderResult<i32> {
@@ -55,6 +75,12 @@ impl IIdentity for Identity {
     }
 }
 
+impl legacy::IIdentity for Identity {
+    fn confirm(&self, owner: i32) -> BinderResult<()> {
+        self.confirm_from(calling_caller().as_ref(), owner)
+    }
+}
+
 impl Identity {
     fn confirm_from(&self, caller: Option<&Caller>, owner: i32) -> BinderResult<()> {
         root_caller(caller)?;
@@ -70,12 +96,18 @@ impl Identity {
     }
 }
 
-pub(crate) struct Connection {
-    pub pid: i32,
-    service: Strong<dyn IDaemon>,
+enum DaemonService {
+    Current(Strong<dyn IDaemon>),
+    Legacy(Strong<dyn legacy::IDaemon>),
 }
 
-pub(crate) fn lookup() -> Result<Option<Connection>> {
+pub(crate) struct Connection {
+    pub pid: i32,
+    pub endpoint: &'static str,
+    service: DaemonService,
+}
+
+pub(crate) fn lookup_primary() -> Result<Option<Connection>> {
     ProcessState::init_default().context("failed to initialize Android Binder")?;
     let Some(service) = hub::try_get_interface::<dyn IDaemon>(ENDPOINT)
         .context("failed to look up kurumidroid in Android ServiceManager")?
@@ -90,7 +122,33 @@ pub(crate) fn lookup() -> Result<Option<Connection>> {
         .0
         .load_full()
         .context("missing root Binder callback")?;
-    Ok(Some(Connection { pid, service }))
+    Ok(Some(Connection {
+        pid,
+        endpoint: ENDPOINT,
+        service: DaemonService::Current(service),
+    }))
+}
+
+pub(crate) fn lookup_legacy() -> Result<Option<Connection>> {
+    ProcessState::init_default().context("failed to initialize Android Binder")?;
+    let Some(service) = hub::try_get_interface::<dyn legacy::IDaemon>(LEGACY_ENDPOINT)
+        .context("failed to look up kurumi.containerd in Android ServiceManager")?
+    else {
+        return Ok(None);
+    };
+    let identity = Identity::default();
+    service
+        .identify(&legacy::BnIdentity::new_binder(identity.clone()))
+        .context("legacy daemon Binder identity check failed")?;
+    let pid = *identity
+        .0
+        .load_full()
+        .context("missing root Binder callback")?;
+    Ok(Some(Connection {
+        pid,
+        endpoint: LEGACY_ENDPOINT,
+        service: DaemonService::Legacy(service),
+    }))
 }
 
 impl Connection {
@@ -110,10 +168,11 @@ impl Connection {
         } else {
             Vec::new()
         };
-        let reply = self
-            .service
-            .submit(&payload.into(), &stdio)
-            .context("Binder transaction failed")?;
+        let reply = match &self.service {
+            DaemonService::Current(service) => service.submit(&payload.into(), &stdio),
+            DaemonService::Legacy(service) => service.submit(&payload.into(), &stdio),
+        }
+        .context("Binder transaction failed")?;
         Ok(UnixStream::from(OwnedFd::from(reply)))
     }
 }

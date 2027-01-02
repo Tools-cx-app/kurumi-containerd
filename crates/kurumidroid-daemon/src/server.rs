@@ -223,7 +223,7 @@ fn bind(
         match FileExt::try_lock_exclusive(&lock) {
             Ok(()) => break,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                if transport::lookup()?.is_some() {
+                if transport::lookup_primary()?.is_some() {
                     return Ok(None);
                 }
                 if Instant::now() >= deadline {

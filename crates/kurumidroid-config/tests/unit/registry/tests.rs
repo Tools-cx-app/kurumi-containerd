@@ -254,3 +254,34 @@ fn install_updates_symlink_target_without_replacing_the_link() {
         "new"
     );
 }
+
+#[test]
+fn explicit_registry_path_reads_and_validates_legacy_locations() {
+    let dir = tempfile::tempdir().unwrap();
+    let legacy = dir.path().join(".kurumi-containerd/config.json");
+    assert!(ConfigEntry::list_at(&legacy).unwrap().is_empty());
+    assert_eq!(
+        ConfigEntry::load_listen_at(&legacy).unwrap(),
+        ListenConfig::default()
+    );
+    assert!(ConfigEntry::at_path("relative/config.json", "arch".into()).is_err());
+
+    fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    fs::write(
+        &legacy,
+        r#"{"listen":{"port":9090},"containers":[{"runtime":{},"container":{"name":"arch","rootfs":"arch.rootfs"}}]}"#,
+    )
+    .unwrap();
+
+    let entries = ConfigEntry::list_at(&legacy).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name, "arch");
+    assert_eq!(entries[0].path, legacy);
+    assert_eq!(ConfigEntry::load_listen_at(&legacy).unwrap().port, 9090);
+
+    let entry = ConfigEntry::at_path(&legacy, "arch".into()).unwrap();
+    assert_eq!(
+        entry.source().unwrap().unwrap()["container"]["name"],
+        "arch"
+    );
+}

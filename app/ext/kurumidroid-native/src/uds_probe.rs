@@ -13,10 +13,12 @@ use uds::UnixStreamExt as _;
 use crate::bridge::{DirectProbe, effective_uid};
 
 pub(crate) const SOCKET_PATH: &str = "/var/kurumidroid/socket.sock";
+pub(crate) const LEGACY_SOCKET_PATH: &str = "/var/kurumi/socket.sock";
 const MAX_FRAME: usize = 4 * 1024 * 1024;
 
-/// Verifies local root privilege and probes `/var/kurumidroid/socket.sock` using
-/// `SO_PEERCRED` (`euid == 0`). Returns `Ok(None)` if no daemon is listening yet.
+/// Verifies local root privilege and probes `/var/kurumidroid/socket.sock` (or
+/// legacy `/var/kurumi/socket.sock`) using `SO_PEERCRED` (`euid == 0`).
+/// Returns `Ok(None)` if no daemon is listening yet.
 pub(crate) fn probe_daemon() -> Result<Option<DirectProbe>, String> {
     let euid = effective_uid();
     if euid != 0 {
@@ -25,7 +27,14 @@ pub(crate) fn probe_daemon() -> Result<Option<DirectProbe>, String> {
         ));
     }
 
-    let mut stream = match UnixStream::connect(SOCKET_PATH) {
+    if let Some(probe) = probe_socket(SOCKET_PATH)? {
+        return Ok(Some(probe));
+    }
+    probe_socket(LEGACY_SOCKET_PATH)
+}
+
+fn probe_socket(path: &'static str) -> Result<Option<DirectProbe>, String> {
+    let mut stream = match UnixStream::connect(path) {
         Ok(stream) => stream,
         Err(error)
             if matches!(
@@ -36,7 +45,7 @@ pub(crate) fn probe_daemon() -> Result<Option<DirectProbe>, String> {
             return Ok(None);
         }
         Err(error) => {
-            return Err(format!("failed to connect to {SOCKET_PATH}: {error}"));
+            return Err(format!("failed to connect to {path}: {error}"));
         }
     };
 
@@ -61,7 +70,7 @@ pub(crate) fn probe_daemon() -> Result<Option<DirectProbe>, String> {
     let wire = json!({
         "request": {
             "config": null,
-            "operation": { "operation": "daemon_status" },
+            "operation": { "operation": "list" },
         },
         "attach_stdio": false,
     });
@@ -96,7 +105,7 @@ pub(crate) fn probe_daemon() -> Result<Option<DirectProbe>, String> {
 
     Ok(Some(DirectProbe {
         transport: "uds",
-        endpoint: SOCKET_PATH,
+        endpoint: path,
         daemon_pid,
         peer_root_verified: true,
     }))

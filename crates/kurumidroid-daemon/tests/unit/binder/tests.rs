@@ -37,6 +37,13 @@ fn identity_accepts_only_the_first_valid_root_confirmation() {
     assert_eq!(identity.0.load().as_deref(), Some(&10));
 }
 
+#[test]
+fn legacy_binder_descriptor_differs_from_current_and_uses_same_identity_type() {
+    assert_eq!(ENDPOINT, "kurumidroid");
+    assert_eq!(LEGACY_ENDPOINT, "kurumi.containerd");
+    let _legacy_binder = legacy::BnIdentity::new_binder(Identity::default());
+}
+
 fn payload(attach_stdio: bool) -> ParcelFileDescriptor {
     let mut file = anonymous_memory_file("request").unwrap();
     let request = Request {
