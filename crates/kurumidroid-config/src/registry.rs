@@ -160,11 +160,27 @@ impl ConfigEntry {
         Ok(read_install_document(&path, true)?.listen)
     }
 
+    /// Loads the API listener settings under an explicit home directory, using defaults before installation.
+    /// # Errors
+    /// Returns an error for an invalid home directory, registry, or listener settings.
+    pub fn load_listen_in_home(home: &Path) -> Result<ListenConfig> {
+        let path = path_from_home(Some(home.into()))?;
+        Ok(read_install_document(&path, true)?.listen)
+    }
+
     /// Lists available entries, allowing a fresh or empty registry.
     /// # Errors
     /// Returns errors for invalid HOME, malformed registries or I/O failures.
     pub fn list_home() -> Result<Vec<Self>> {
         let path = path_from_home(std::env::var_os("HOME"))?;
+        Self::entries(&path, &read_install_document(&path, true)?)
+    }
+
+    /// Lists available entries under an explicit home directory, allowing a fresh or empty registry.
+    /// # Errors
+    /// Returns errors for an invalid home directory, malformed registries, or I/O failures.
+    pub fn list_in_home(home: &Path) -> Result<Vec<Self>> {
+        let path = path_from_home(Some(home.into()))?;
         Self::entries(&path, &read_install_document(&path, true)?)
     }
 
@@ -174,6 +190,13 @@ impl ConfigEntry {
     /// Returns an error for invalid registries, ambiguous names, or failed writes.
     pub fn prepare_install_home(name: Option<&str>, image: bool) -> Result<Self> {
         Self::prepare_install(&path_from_home(std::env::var_os("HOME"))?, name, image)
+    }
+
+    /// Selects an install target under an explicit home directory, creating a default entry when absent.
+    /// # Errors
+    /// Returns an error for an invalid home directory, registry, ambiguous name, or failed write.
+    pub fn prepare_install_in_home(home: &Path, name: Option<&str>, image: bool) -> Result<Self> {
+        Self::prepare_install(&path_from_home(Some(home.into()))?, name, image)
     }
 
     fn prepare_install(path: &Path, name: Option<&str>, image: bool) -> Result<Self> {

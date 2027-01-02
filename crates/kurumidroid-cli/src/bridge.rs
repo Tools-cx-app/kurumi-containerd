@@ -27,6 +27,7 @@ use kurumidroid_error::{Result, ensure};
 use kurumidroid_host::cgroup::ResourceUsage;
 use kurumidroid_host::package::ContainerPackage;
 use kurumidroid_host::terminal::open_session_pty;
+use kurumidroid_runtime::ContainerState;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -258,21 +259,33 @@ impl BridgeState {
     }
 }
 
-fn read_process_home(pid: i32) -> Option<PathBuf> {
-    let raw = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-    for entry in raw.split(|byte| *byte == 0) {
-        if let Some(value) = entry.strip_prefix(b"HOME=") {
-            let text = std::str::from_utf8(value).ok()?;
-            let path = PathBuf::from(text);
-            if path.is_absolute() {
-                return Some(path);
+fn read_process_homes(pid: i32) -> Vec<PathBuf> {
+    let Ok(raw) = std::fs::read(format!("/proc/{pid}/environ")) else {
+        return Vec::new();
+    };
+    let mut homes = Vec::new();
+    for prefix in [b"KURUMIDROID_HOME=".as_slice(), b"HOME=".as_slice()] {
+        for entry in raw.split(|byte| *byte == 0) {
+            if let Some(value) = entry.strip_prefix(prefix)
+                && let Ok(text) = std::str::from_utf8(value)
+            {
+                let path = PathBuf::from(text);
+                if path.is_absolute() && !homes.contains(&path) {
+                    homes.push(path);
+                }
             }
         }
     }
-    None
+    homes
 }
 
-fn resolve_bridge_home(daemon_pid: Option<i32>) -> PathBuf {
+fn push_unique_home(candidates: &mut Vec<PathBuf>, path: PathBuf) {
+    if path.is_absolute() && !candidates.contains(&path) {
+        candidates.push(path);
+    }
+}
+
+fn resolve_app_home() -> PathBuf {
     for key in ["KURUMIDROID_HOME", "HOME"] {
         if let Some(value) = std::env::var_os(key) {
             let path = PathBuf::from(value);
@@ -281,10 +294,111 @@ fn resolve_bridge_home(daemon_pid: Option<i32>) -> PathBuf {
             }
         }
     }
-    if let Some(path) = daemon_pid.and_then(read_process_home) {
-        return path;
-    }
     PathBuf::from(DEFAULT_HOME)
+}
+
+fn candidate_homes_for_running_daemon(
+    app_home: &Path,
+    daemon_pid: Option<i32>,
+    running: &[ContainerState],
+) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+
+    if let Some(pid) = daemon_pid {
+        for home in read_process_homes(pid) {
+            push_unique_home(&mut candidates, home);
+        }
+    }
+
+    for state in running {
+        for ancestor in state.rootfs.ancestors() {
+            if ancestor.join(".kurumidroid/config.json").is_file() {
+                push_unique_home(&mut candidates, ancestor.to_path_buf());
+            }
+        }
+    }
+
+    push_unique_home(&mut candidates, app_home.to_path_buf());
+
+    #[cfg(target_os = "android")]
+    for fallback in [
+        "/data/adb/kurumidroid",
+        "/data/adb",
+        "/data/data/com.termux/files/home",
+        "/root",
+        "/data/local/tmp",
+    ] {
+        let path = PathBuf::from(fallback);
+        if path.join(".kurumidroid/config.json").is_file() {
+            push_unique_home(&mut candidates, path);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let root_home = PathBuf::from("/root");
+        if root_home.join(".kurumidroid/config.json").is_file() {
+            push_unique_home(&mut candidates, root_home);
+        }
+        if let Ok(entries) = std::fs::read_dir("/home") {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.join(".kurumidroid/config.json").is_file() {
+                    push_unique_home(&mut candidates, path);
+                }
+            }
+        }
+    }
+
+    candidates
+}
+
+fn select_bridge_home(
+    app_home: &Path,
+    daemon_was_running: bool,
+    daemon_pid: Option<i32>,
+    running: &[ContainerState],
+) -> PathBuf {
+    if !daemon_was_running {
+        return app_home.to_path_buf();
+    }
+
+    let candidates = candidate_homes_for_running_daemon(app_home, daemon_pid, running);
+    if !running.is_empty() {
+        let running_names: HashSet<&str> =
+            running.iter().map(|state| state.name.as_str()).collect();
+        let mut best: Option<(usize, usize, PathBuf)> = None;
+        for candidate in &candidates {
+            let Ok(entries) = ConfigEntry::list_in_home(candidate) else {
+                continue;
+            };
+            let matches = entries
+                .iter()
+                .filter(|entry| running_names.contains(entry.name.as_str()))
+                .count();
+            if matches > 0 {
+                let score = (matches, entries.len());
+                if best.as_ref().is_none_or(|(best_matches, best_total, _)| {
+                    score > (*best_matches, *best_total)
+                }) {
+                    best = Some((matches, entries.len(), candidate.clone()));
+                }
+            }
+        }
+        if let Some((_, _, chosen)) = best {
+            return chosen;
+        }
+    }
+
+    for candidate in &candidates {
+        if let Ok(entries) = ConfigEntry::list_in_home(candidate)
+            && !entries.is_empty()
+        {
+            return candidate.clone();
+        }
+    }
+
+    app_home.to_path_buf()
 }
 
 /// Runs the root-verified JSON-RPC stdio bridge for the native app.
@@ -301,16 +415,20 @@ pub fn run(executable: &Path, verbose: bool) -> Result<()> {
         euid == 0,
         "app bridge requires root privileges (expected euid=0, got euid={euid})"
     );
-    let initial_home = resolve_bridge_home(None);
-    let _ = std::fs::create_dir_all(&initial_home);
+    let app_home = resolve_app_home();
+    let _ = std::fs::create_dir_all(&app_home);
 
     let client = Client::new(executable, verbose);
-    let _ = client.request(&Request {
+    let daemon_was_running = client.is_available();
+    let Response::Containers(initial_states) = client.request(&Request {
         config: None,
         operation: Operation::List,
-    })?;
+    })?
+    else {
+        kurumidroid_error::bail!("unexpected daemon list response");
+    };
     let daemon_pid = client.daemon_status().ok().map(|status| status.pid);
-    let home = resolve_bridge_home(daemon_pid);
+    let home = select_bridge_home(&app_home, daemon_was_running, daemon_pid, &initial_states);
     let _ = std::fs::create_dir_all(&home);
 
     let state = Arc::new(BridgeState {
@@ -421,7 +539,7 @@ fn dispatch(state: &Arc<BridgeState>, method: &str, params: Value) -> RpcResult 
         "archives.import" => handle_archive_import(state, params),
         "tasks.list" => handle_tasks_list(state),
         "tasks.detail" => handle_tasks_detail(state, params),
-        "logs.read" => handle_logs_read(params),
+        "logs.read" => handle_logs_read(state, params),
         _ => Err(BridgeError::bad(format!("unknown bridge method: {method}"))),
     }
 }
@@ -434,13 +552,30 @@ fn validate_container_name(name: &str) -> std::result::Result<(), BridgeError> {
     }
 }
 
-fn find_entry(name: &str) -> std::result::Result<ConfigEntry, BridgeError> {
+fn find_entry(state: &BridgeState, name: &str) -> std::result::Result<ConfigEntry, BridgeError> {
     validate_container_name(name)?;
-    ConfigEntry::list_home()
+    if let Some(entry) = ConfigEntry::list_in_home(&state.home)
         .map_err(BridgeError::internal)?
         .into_iter()
         .find(|entry| entry.name == name)
-        .ok_or_else(|| BridgeError::not_found(format!("container {name} not found")))
+    {
+        return Ok(entry);
+    }
+    if let Ok(live) = running_states(&state.client)
+        && let Some(active) = live.get(name)
+    {
+        for ancestor in active.rootfs.ancestors() {
+            if ancestor.join(".kurumidroid/config.json").is_file()
+                && let Ok(entries) = ConfigEntry::list_in_home(ancestor)
+                && let Some(entry) = entries.into_iter().find(|entry| entry.name == name)
+            {
+                return Ok(entry);
+            }
+        }
+    }
+    Err(BridgeError::not_found(format!(
+        "container {name} not found"
+    )))
 }
 
 fn daemon_request(
@@ -453,23 +588,42 @@ fn daemon_request(
         .map_err(BridgeError::internal)
 }
 
-fn running_map(client: &Client) -> std::result::Result<BTreeMap<String, RunningMeta>, BridgeError> {
+fn running_states(
+    client: &Client,
+) -> std::result::Result<BTreeMap<String, ContainerState>, BridgeError> {
     let Response::Containers(states) = daemon_request(client, None, Operation::List)? else {
         return Err(BridgeError::internal("unexpected daemon list response"));
     };
     Ok(states
         .into_iter()
-        .map(|state| {
-            (
-                state.name,
-                RunningMeta {
-                    pid: state.init_pid,
-                    generation: state.generation,
-                    started_at_unix: state.started_at_unix,
-                },
-            )
-        })
+        .map(|state| (state.name.clone(), state))
         .collect())
+}
+
+fn running_meta(state: &ContainerState) -> RunningMeta {
+    RunningMeta {
+        pid: state.init_pid,
+        generation: state.generation,
+        started_at_unix: state.started_at_unix,
+    }
+}
+
+fn live_container_info_json(state: &ContainerState) -> Value {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    json!({
+        "name": state.name,
+        "active": true,
+        "pid": state.init_pid,
+        "uuid": state.uuid,
+        "isolation": state.isolation,
+        "init_system": state.init_system,
+        "generation": state.generation,
+        "uptime_seconds": now.saturating_sub(state.started_at_unix),
+        "memory_kb": null,
+        "processes": null,
+    })
 }
 
 fn handle_handshake(state: &BridgeState) -> Value {
@@ -567,19 +721,30 @@ fn handle_system_check(state: &BridgeState) -> RpcResult {
 }
 
 fn handle_containers_list(state: &BridgeState) -> RpcResult {
-    let entries = ConfigEntry::list_home().map_err(BridgeError::internal)?;
-    let states = running_map(&state.client)?;
-    let items: Vec<Value> = entries
+    let entries = ConfigEntry::list_in_home(&state.home).map_err(BridgeError::internal)?;
+    let states = running_states(&state.client)?;
+    let mut seen: HashSet<&str> = HashSet::with_capacity(entries.len());
+    let mut items: Vec<Value> = entries
         .iter()
         .map(|entry| {
+            seen.insert(entry.name.as_str());
             let active = states.get(&entry.name);
             json!({
                 "name": entry.name,
                 "active": active.is_some(),
-                "pid": active.map(|meta| meta.pid),
+                "pid": active.map(|meta| meta.init_pid),
             })
         })
         .collect();
+    for (name, live) in &states {
+        if !seen.contains(name.as_str()) {
+            items.push(json!({
+                "name": name,
+                "active": true,
+                "pid": live.init_pid,
+            }));
+        }
+    }
     Ok(Value::Array(items))
 }
 
@@ -596,7 +761,21 @@ fn handle_container_op(state: &Arc<BridgeState>, params: Value, operation: Opera
     )
     .then(|| state.reserve_mutation(&params.name))
     .transpose()?;
-    let selected = find_entry(&params.name)?;
+    let selected = match find_entry(state, &params.name) {
+        Ok(entry) => entry,
+        Err(error) => {
+            if matches!(operation, Operation::Info | Operation::Pid)
+                && let Some(live) = running_states(&state.client)?.get(&params.name)
+            {
+                return Ok(match operation {
+                    Operation::Info => live_container_info_json(live),
+                    Operation::Pid => json!({ "name": params.name, "pid": live.init_pid }),
+                    _ => unreachable!(),
+                });
+            }
+            return Err(error);
+        }
+    };
     let config = if matches!(
         operation,
         Operation::Start { .. } | Operation::Restart { .. }
@@ -618,7 +797,7 @@ fn handle_container_op(state: &Arc<BridgeState>, params: Value, operation: Opera
     if matches!(
         operation,
         Operation::Pid | Operation::Stop | Operation::Start { .. }
-    ) && running_map(&state.client)?.contains_key(&params.name)
+    ) && running_states(&state.client)?.contains_key(&params.name)
         == matches!(operation, Operation::Start { .. })
     {
         return Err(BridgeError::conflict(format!(
@@ -713,8 +892,11 @@ fn handle_containers_stats(state: &BridgeState, params: Value) -> RpcResult {
         validate_container_name(name)?;
     }
 
-    let entries = ConfigEntry::list_home().map_err(BridgeError::internal)?;
-    let running = running_map(&state.client)?;
+    let entries = ConfigEntry::list_in_home(&state.home).map_err(BridgeError::internal)?;
+    let running: BTreeMap<String, RunningMeta> = running_states(&state.client)?
+        .into_iter()
+        .map(|(name, item)| (name, running_meta(&item)))
+        .collect();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(BridgeError::internal)?
@@ -761,6 +943,20 @@ fn handle_containers_stats(state: &BridgeState, params: Value) -> RpcResult {
                 active.map(|meta| now.saturating_sub(meta.started_at_unix)),
             ),
         );
+    }
+
+    for (name, meta) in &running {
+        if !metrics.contains_key(name) {
+            metrics.insert(
+                name.clone(),
+                format_metric(
+                    name,
+                    &ResourceUsage::default(),
+                    None,
+                    Some(now.saturating_sub(meta.started_at_unix)),
+                ),
+            );
+        }
     }
 
     cache.running = running;
@@ -820,7 +1016,7 @@ fn handle_config_edit(
 ) -> RpcResult {
     let _lease = state.reserve_mutation(&name)?;
     let selected = config_entry_in_home(state, name)?;
-    if running_map(&state.client)?.contains_key(&selected.name) {
+    if running_states(&state.client)?.contains_key(&selected.name) {
         return Err(BridgeError::conflict(format!(
             "stop container {} before editing its configuration",
             selected.name
@@ -911,12 +1107,12 @@ struct CapturedOutput {
 }
 
 fn capture_command(
-    client: &Client,
+    state: &BridgeState,
     name: &str,
     args: &[&str],
 ) -> std::result::Result<CapturedOutput, BridgeError> {
-    let selected = find_entry(name)?;
-    if !running_map(client)?.contains_key(name) {
+    let selected = find_entry(state, name)?;
+    if !running_states(&state.client)?.contains_key(name) {
         return Err(BridgeError::conflict(format!(
             "container {name} is not running"
         )));
@@ -926,7 +1122,8 @@ fn capture_command(
     let (mut reader, writer) = UnixStream::pair().map_err(BridgeError::internal)?;
     set_nonblocking(reader.as_fd()).map_err(BridgeError::internal)?;
 
-    let command = client
+    let command = state
+        .client
         .start_command(
             &Request {
                 config: Some(config),
@@ -1050,15 +1247,15 @@ fn parse_openrc_units(
     Ok(units)
 }
 
-fn list_services(client: &Client, name: &str, manager: ServiceManager) -> RpcResult {
+fn list_services(state: &BridgeState, name: &str, manager: ServiceManager) -> RpcResult {
     match manager {
         ServiceManager::Servicectl => {
-            let captured = capture_command(client, name, &["servicectl", "list", "--json"])?;
+            let captured = capture_command(state, name, &["servicectl", "list", "--json"])?;
             Ok(json!({ "status": captured.status, "output": captured.output }))
         }
         ServiceManager::OpenRc => {
             let runtime = capture_command(
-                client,
+                state,
                 name,
                 &["rc-status", "--format", "ini", "--servicelist"],
             )?;
@@ -1066,7 +1263,7 @@ fn list_services(client: &Client, name: &str, manager: ServiceManager) -> RpcRes
                 return Ok(json!({ "status": runtime.status, "output": runtime.output }));
             }
             let startup =
-                capture_command(client, name, &["rc-status", "--format", "ini", "default"])?;
+                capture_command(state, name, &["rc-status", "--format", "ini", "default"])?;
             if startup.status != 0 {
                 return Ok(json!({ "status": startup.status, "output": startup.output }));
             }
@@ -1076,7 +1273,7 @@ fn list_services(client: &Client, name: &str, manager: ServiceManager) -> RpcRes
         }
         ServiceManager::Systemd => {
             let runtime = capture_command(
-                client,
+                state,
                 name,
                 &[
                     "systemctl",
@@ -1093,7 +1290,7 @@ fn list_services(client: &Client, name: &str, manager: ServiceManager) -> RpcRes
                 return Ok(json!({ "status": runtime.status, "output": runtime.output }));
             }
             let startup = capture_command(
-                client,
+                state,
                 name,
                 &[
                     "systemctl",
@@ -1128,7 +1325,7 @@ fn handle_services_run(state: &BridgeState, params: Value) -> RpcResult {
         serde_json::from_value(params).map_err(|e| BridgeError::bad(e.to_string()))?;
 
     if params.action == "list" && params.unit.is_none() {
-        return list_services(&state.client, &params.name, params.manager);
+        return list_services(state, &params.name, params.manager);
     }
 
     let action = params.action.as_str();
@@ -1165,7 +1362,7 @@ fn handle_services_run(state: &BridgeState, params: Value) -> RpcResult {
             return Err(BridgeError::bad("systemd units must end in .service"));
         }
     };
-    let captured = capture_command(&state.client, &params.name, &command)?;
+    let captured = capture_command(state, &params.name, &command)?;
     Ok(json!({ "status": captured.status, "output": captured.output }))
 }
 
@@ -1191,8 +1388,8 @@ fn handle_terminal_open(state: &Arc<BridgeState>, params: Value) -> RpcResult {
     let params: Params =
         serde_json::from_value(params).map_err(|e| BridgeError::bad(e.to_string()))?;
     let window = validate_window_size(params.rows, params.columns)?;
-    let selected = find_entry(&params.name)?;
-    if !running_map(&state.client)?.contains_key(&params.name) {
+    let selected = find_entry(state, &params.name)?;
+    if !running_states(&state.client)?.contains_key(&params.name) {
         return Err(BridgeError::conflict(format!(
             "container {} is not running",
             params.name
@@ -1468,9 +1665,12 @@ fn handle_archive_install(state: &Arc<BridgeState>, params: Value) -> RpcResult 
         .map_err(|e| BridgeError::bad(e.to_string()))?;
     let container = params.name.clone();
     spawn_task(state, container, "install", move |state, task_id| {
-        let selected =
-            ConfigEntry::prepare_install_home(Some(&params.name), params.size_bytes.is_some())
-                .map_err(BridgeError::internal)?;
+        let selected = ConfigEntry::prepare_install_in_home(
+            &state.home,
+            Some(&params.name),
+            params.size_bytes.is_some(),
+        )
+        .map_err(BridgeError::internal)?;
         let config = selected.load_for_install().map_err(BridgeError::internal)?;
         state.update_task(task_id, |task| task.phase = "installing");
         let response = daemon_request(
@@ -1520,7 +1720,7 @@ fn handle_archive_backup(state: &Arc<BridgeState>, params: Value) -> RpcResult {
         if let Some(parent) = output.parent() {
             std::fs::create_dir_all(parent).map_err(BridgeError::internal)?;
         }
-        let selected = find_entry(&params.name)?;
+        let selected = find_entry(state, &params.name)?;
         let config = selected.load_config().map_err(BridgeError::internal)?;
         state.update_task(task_id, |task| task.phase = "archiving");
         let response = daemon_request(
@@ -1554,7 +1754,7 @@ fn handle_archive_export(state: &Arc<BridgeState>, params: Value) -> RpcResult {
         if let Some(parent) = output.parent() {
             std::fs::create_dir_all(parent).map_err(BridgeError::internal)?;
         }
-        let selected = find_entry(&params.name)?;
+        let selected = find_entry(state, &params.name)?;
         let config = selected.load_for_export().map_err(BridgeError::internal)?;
         state.update_task(task_id, |task| task.phase = "archiving");
         let response = daemon_request(
@@ -1635,7 +1835,8 @@ fn handle_archive_import(state: &Arc<BridgeState>, params: Value) -> RpcResult {
     let target_name = container_name.clone();
     spawn_task(state, container_name, "import", move |state, task_id| {
         let mut package = ContainerPackage::open(&path).map_err(BridgeError::internal)?;
-        let pending = PendingImport::prepare_home(
+        let pending = PendingImport::prepare_in_home(
+            &state.home,
             package.manifest().config.clone(),
             Some(&target_name),
             &mappings,
@@ -1693,7 +1894,7 @@ fn handle_tasks_detail(state: &BridgeState, params: Value) -> RpcResult {
     serde_json::to_value(task).map_err(BridgeError::internal)
 }
 
-fn handle_logs_read(params: Value) -> RpcResult {
+fn handle_logs_read(state: &BridgeState, params: Value) -> RpcResult {
     #[derive(Deserialize)]
     struct Params {
         source: String,
@@ -1713,7 +1914,7 @@ fn handle_logs_read(params: Value) -> RpcResult {
         other => return Err(BridgeError::bad(format!("invalid log source: {other:?}"))),
     };
 
-    let Ok(listen) = ConfigEntry::load_listen_home() else {
+    let Ok(listen) = ConfigEntry::load_listen_in_home(&state.home) else {
         return Ok(json!({ "available": false, "lines": [] }));
     };
     let token = match listen.token {
