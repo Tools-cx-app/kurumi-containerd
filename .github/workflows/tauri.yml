@@ -143,18 +143,6 @@ jobs:
         with:
           targets: ${{ matrix.rust_target }}
 
-      - name: Configure Android SDK and NDK
-        run: |
-          set -euo pipefail
-          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
-          test -d "$ndk"
-          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
-          test -x "$sdkmanager"
-          yes | "$sdkmanager" --licenses >/dev/null || true
-          "$sdkmanager" "platforms;android-37"
-
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
