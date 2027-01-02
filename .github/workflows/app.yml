@@ -11,8 +11,8 @@ on:
         required: false
         type: string
         default: ""
-      use_prebuilt_binaries:
-        description: "Download prebuilt kurumidroid binaries from caller workflow artifacts"
+      raw_only:
+        description: "Build and upload base app packages without bundling kurumidroid (for parallel CI + repack)"
         required: false
         type: boolean
         default: false
@@ -42,7 +42,7 @@ jobs:
       - name: Install GTK 4 and Clang
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libclang-dev build-essential pkg-config libgtk-4-dev
+          sudo apt-get install -y --no-install-recommends clang libclang-dev build-essential pkg-config libgtk-4-dev
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -61,38 +61,22 @@ jobs:
             ~/.cargo/git/db
             ~/.nsh/nshms
             app/target
-          key: ${{ runner.os }}-nsh-app-linux-${{ hashFiles('app/ext/kurumidroid-native/Cargo.toml', 'app/nsh.json') }}
+          key: ${{ runner.os }}-nsh-app-linux-${{ hashFiles('app/ext/kurumidroid-native/Cargo.toml', 'app/nsh.json', 'app/nsh.lock') }}
           restore-keys: |
             ${{ runner.os }}-nsh-app-linux-
 
-      - name: Download prebuilt Linux kurumidroid binary
-        if: ${{ inputs.use_prebuilt_binaries == true }}
-        uses: actions/download-artifact@v8
-        with:
-          name: kurumidroid-linux-x86_64-unknown-linux-musl
-          path: prebuilt-daemon/linux
-
       - name: Build Linux kurumidroid binary
-        if: ${{ inputs.use_prebuilt_binaries != true }}
+        if: ${{ inputs.raw_only != true }}
         run: |
           set -euo pipefail
           cargo xtask build --release
           mkdir -p prebuilt-daemon/linux
           cp target/release/kurumidroid prebuilt-daemon/linux/kurumidroid
 
-      - name: Bundle kurumidroid into Linux app assets
-        run: |
-          set -euo pipefail
-          binary="prebuilt-daemon/linux/kurumidroid"
-          test -s "$binary"
-          mkdir -p app/bin
-          install -m 0755 "$binary" app/bin/kurumidroid
-          jq '.linux.assets = ((.linux.assets // []) + ["bin/kurumidroid"] | unique)' app/nsh.json > app/nsh.json.tmp
-          mv app/nsh.json.tmp app/nsh.json
-
       - name: Package Linux native app
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          RAW_ONLY: ${{ inputs.raw_only == true }}
         run: |
           set -euo pipefail
           version="$INPUT_VERSION"
@@ -107,11 +91,31 @@ jobs:
           deb=$(find dist/app-linux -maxdepth 1 -name '*.deb' | head -1)
           test -s "$tarball"
           test -s "$deb"
-          tar -tzf "$tarball" | grep -q '/nsh/assets/bin/kurumidroid$'
-          cp "$tarball" "dist/out/kurumidroid-${version}-app-linux-x86_64.tar.gz"
-          cp "$deb" "dist/out/kurumidroid-${version}-app-linux-x86_64.deb"
+          out_tar="dist/out/kurumidroid-${version}-app-linux-x86_64.tar.gz"
+          out_deb="dist/out/kurumidroid-${version}-app-linux-x86_64.deb"
+          if [[ "$RAW_ONLY" == "true" ]]; then
+            cp "$tarball" "$out_tar"
+            cp "$deb" "$out_deb"
+          else
+            python3 .github/scripts/repack-app.py linux \
+              --tarball "$tarball" \
+              --deb "$deb" \
+              --binary prebuilt-daemon/linux/kurumidroid \
+              --out-tarball "$out_tar" \
+              --out-deb "$out_deb"
+          fi
+
+      - name: Upload raw Linux app artifacts
+        if: ${{ inputs.raw_only == true }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-raw-linux-x86_64
+          path: dist/out/*
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Upload Linux app artifacts
+        if: ${{ inputs.raw_only != true }}
         uses: actions/upload-artifact@v7
         with:
           name: kurumidroid-app-linux-x86_64
@@ -139,7 +143,7 @@ jobs:
       - name: Install Clang for QuickJS bindgen
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libclang-dev
+          sudo apt-get install -y --no-install-recommends clang libclang-dev
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -162,7 +166,7 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Install cargo-ndk
-        if: ${{ inputs.use_prebuilt_binaries != true }}
+        if: ${{ inputs.raw_only != true }}
         uses: taiki-e/install-action@v2.87.28
         with:
           tool: cargo-ndk
@@ -182,19 +186,12 @@ jobs:
             ~/.cargo/git/db
             ~/.nsh/nshms
             app/target
-          key: ${{ runner.os }}-nsh-app-android-${{ matrix.abi }}-${{ hashFiles('app/ext/kurumidroid-native/Cargo.toml', 'app/nsh.json') }}
+          key: ${{ runner.os }}-nsh-app-android-${{ matrix.abi }}-${{ hashFiles('app/ext/kurumidroid-native/Cargo.toml', 'app/nsh.json', 'app/nsh.lock') }}
           restore-keys: |
             ${{ runner.os }}-nsh-app-android-${{ matrix.abi }}-
 
-      - name: Download prebuilt Android kurumidroid binary
-        if: ${{ inputs.use_prebuilt_binaries == true }}
-        uses: actions/download-artifact@v8
-        with:
-          name: kurumidroid-android-${{ matrix.abi }}
-          path: prebuilt-daemon/${{ matrix.abi }}
-
       - name: Build Android kurumidroid binary
-        if: ${{ inputs.use_prebuilt_binaries != true }}
+        if: ${{ inputs.raw_only != true }}
         run: |
           set -euo pipefail
           unset CARGO_BUILD_TARGET
@@ -202,36 +199,10 @@ jobs:
           mkdir -p "prebuilt-daemon/${{ matrix.abi }}"
           cp "target/${{ matrix.target }}/release/kurumidroid" "prebuilt-daemon/${{ matrix.abi }}/kurumidroid"
 
-      - name: Bundle kurumidroid as Android jniLibs AAR
-        run: |
-          set -euo pipefail
-          binary="prebuilt-daemon/${{ matrix.abi }}/kurumidroid"
-          test -s "$binary"
-          stage="$(mktemp -d)"
-          mkdir -p "$stage/jni/${{ matrix.abi }}" app/android
-          install -m 0755 "$binary" "$stage/jni/${{ matrix.abi }}/libkurumidroid.so"
-          cat > "$stage/AndroidManifest.xml" <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.hutao.kurumidroid.daemon" />
-          EOF
-          rm -f app/android/kurumidroid-jnilibs.aar
-          python3 - "$stage" "app/android/kurumidroid-jnilibs.aar" "${{ matrix.abi }}" <<'PY'
-          import sys
-          import zipfile
-          from pathlib import Path
-
-          stage, out_aar, abi = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
-          with zipfile.ZipFile(out_aar, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-              zf.write(stage / "AndroidManifest.xml", "AndroidManifest.xml")
-              zf.write(stage / "jni" / abi / "libkurumidroid.so", f"jni/{abi}/libkurumidroid.so")
-          PY
-          rm -rf "$stage"
-          jq '.android.extractNativeLibs = true | .android.libraries = ((.android.libraries // []) + ["android/kurumidroid-jnilibs.aar"] | unique)' app/nsh.json > app/nsh.json.tmp
-          mv app/nsh.json.tmp app/nsh.json
-
       - name: Package Android APK
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          RAW_ONLY: ${{ inputs.raw_only == true }}
         run: |
           set -euo pipefail
           version="$INPUT_VERSION"
@@ -244,18 +215,28 @@ jobs:
           mkdir -p dist/out
           apk=$(find dist/app-android -maxdepth 1 -name '*.apk' | head -1)
           test -s "$apk"
-          python3 - "$apk" "lib/${{ matrix.abi }}/libkurumidroid.so" <<'PY'
-          import sys
-          import zipfile
+          out_apk="dist/out/kurumidroid-${version}-app-android-${{ matrix.abi }}.apk"
+          if [[ "$RAW_ONLY" == "true" ]]; then
+            cp "$apk" "$out_apk"
+          else
+            python3 .github/scripts/repack-app.py apk \
+              --apk "$apk" \
+              --binary "prebuilt-daemon/${{ matrix.abi }}/kurumidroid" \
+              --abi "${{ matrix.abi }}" \
+              --out-apk "$out_apk"
+          fi
 
-          apk_path, expected = sys.argv[1], sys.argv[2]
-          with zipfile.ZipFile(apk_path, "r") as zf:
-              names = set(zf.namelist())
-          assert expected in names, f"missing bundled jniLib {expected} in {sorted(n for n in names if n.startswith('lib/'))}"
-          PY
-          cp "$apk" "dist/out/kurumidroid-${version}-app-android-${{ matrix.abi }}.apk"
+      - name: Upload raw Android APK artifact
+        if: ${{ inputs.raw_only == true }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-raw-android-${{ matrix.abi }}
+          path: dist/out/*.apk
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Upload Android APK artifact
+        if: ${{ inputs.raw_only != true }}
         uses: actions/upload-artifact@v7
         with:
           name: kurumidroid-app-android-${{ matrix.abi }}

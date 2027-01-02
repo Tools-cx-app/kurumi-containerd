@@ -12,6 +12,8 @@ on:
       - "xtask/**"
       - "app/**"
       - ".github/workflows/app.yml"
+      - ".github/workflows/app-repack.yml"
+      - ".github/scripts/**"
       - ".cargo/**"
       - "android/**"
       - ".github/workflows/ci.yml"
@@ -24,6 +26,8 @@ on:
       - "xtask/**"
       - "app/**"
       - ".github/workflows/app.yml"
+      - ".github/workflows/app-repack.yml"
+      - ".github/scripts/**"
       - ".cargo/**"
       - "android/**"
       - ".github/workflows/ci.yml"
@@ -38,10 +42,13 @@ env:
 
 jobs:
   app:
-    needs: [android, linux]
     uses: ./.github/workflows/app.yml
     with:
-      use_prebuilt_binaries: true
+      raw_only: true
+
+  app-repack:
+    needs: [app, android, linux]
+    uses: ./.github/workflows/app-repack.yml
 
   qemu:
     uses: ./.github/workflows/qemu.yml
@@ -231,7 +238,7 @@ jobs:
   artifacts:
     name: Send CI builds to Telegram
     runs-on: ubuntu-latest
-    needs: [android, android-module, linux, with-tui, app]
+    needs: [android, android-module, linux, with-tui, app-repack]
     if: github.event_name != 'pull_request'
     concurrency: telegram-notification-bot
     permissions:

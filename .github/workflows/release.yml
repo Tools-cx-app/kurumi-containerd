@@ -34,11 +34,15 @@ jobs:
     uses: ./.github/workflows/qemu.yml
 
   app:
-    needs: [validate, build]
+    needs: validate
     uses: ./.github/workflows/app.yml
     with:
       version: ${{ needs.validate.outputs.version }}
-      use_prebuilt_binaries: true
+      raw_only: true
+
+  app-repack:
+    needs: [validate, app, build]
+    uses: ./.github/workflows/app-repack.yml
 
   build:
     name: Build (${{ matrix.target }})
@@ -175,7 +179,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [validate, build, with-tui, module, app]
+    needs: [validate, build, with-tui, module, app-repack]
     runs-on: ubuntu-latest
     permissions:
       contents: write
