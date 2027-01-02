@@ -1,4 +1,17 @@
-import { Image, Scroll, Text, View } from "nsh";
+import { Image, View } from "nsh";
+import {
+  BasicComponent,
+  Button,
+  Card,
+  HorizontalDivider,
+  Icon,
+  MiuixText,
+  ScrollArea,
+  SmallTitle,
+  Tab,
+  TabRow,
+  TextButton,
+} from "nsh-miuix";
 import appIcon from "../../assets/icon.svg";
 import type { AppearanceMode } from "../api/types";
 import { toggleAppLocale, tr } from "../i18n";
@@ -10,14 +23,7 @@ import {
   platformInfo,
   updateAppearance,
 } from "../state/store";
-import {
-  UiBadge,
-  UiButton,
-  UiCard,
-  UiKeyValue,
-  UiNotice,
-  UiTabs,
-} from "../ui/primitives";
+import { MiuixBanner, MiuixKeyValueRow, StatusBadge } from "../ui/miuix";
 
 export function ConnectPage() {
   const info = () => platformInfo();
@@ -28,63 +34,74 @@ export function ConnectPage() {
     connectDaemon().catch(() => {});
   };
 
-  const appearanceItems = () =>
-    [
-      { value: "system", label: tr("themeSystem") },
-      { value: "light", label: tr("themeLight") },
-      { value: "dark", label: tr("themeDark") },
-    ] as const satisfies readonly { value: AppearanceMode; label: string }[];
-
   return (
-    <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
-      <View class="flex-row items-center justify-end gap-2 px-4 py-3">
-        <UiButton
-          label={tr("language")}
-          variant="ghost"
+    <View class="w-full h-full flex-1 min-h-0 flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+      <View class="flex-row items-center justify-end px-4 py-2.5">
+        <TextButton
+          variant="primary"
           size="sm"
-          icon="globe"
           testID="connect-language-toggle"
           onPress={toggleAppLocale}
-        />
+        >
+          {tr("language")}
+        </TextButton>
       </View>
 
-      <Scroll class="flex-1" contentClass="grow items-center justify-center px-5 pb-10">
-        <View class="w-full max-w-[460px] gap-5">
-          <View class="items-center gap-3">
-            <Image src={appIcon} class="h-16 w-16 rounded-2xl" />
-            <View class="items-center gap-1">
-              <Text class="text-2xl font-bold text-foreground">{tr("appName")}</Text>
-              <Text class="text-sm text-muted-foreground">{tr("appSubtitle")}</Text>
-            </View>
-          </View>
-
-          <UiCard class="p-5 gap-4">
-            <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-base font-semibold text-foreground">{tr("signIn")}</Text>
-              <UiBadge
-                label={info().is_root ? tr("rootVerified") : tr("rootRequired")}
-                tone={info().is_root ? "success" : "warning"}
-              />
+      <ScrollArea autoInsets={false} emitScroll={false}>
+        <View class="w-full items-center px-4 pb-10 pt-2">
+          <View class="w-full max-w-[460px] flex-col gap-4">
+            <View class="items-center gap-3 py-2">
+              <Image src={appIcon} class="h-16 w-16 rounded-[18px]" />
+              <View class="items-center gap-1">
+                <MiuixText textType="title2" weight="bold">
+                  {tr("appName")}
+                </MiuixText>
+                <MiuixText textType="body2" tone="muted">
+                  {tr("appSubtitle")}
+                </MiuixText>
+              </View>
             </View>
 
-            <Text class="text-xs text-muted-foreground">{tr("rootElevationHint")}</Text>
-
-            <View class="rounded-lg bg-muted/60 px-3 py-2 gap-0.5">
-              <UiKeyValue
-                label={tr("transport")}
-                value={isBinder() ? tr("transportBinder") : tr("transportUds")}
-              />
-              <UiKeyValue label={tr("endpoint")} value={info().endpoint} mono />
-              <UiKeyValue
-                label={tr("rootStatus")}
-                value={`uid=${info().uid} / euid=${info().euid}`}
-                mono
-              />
+            <View class="flex-col gap-1">
+              <SmallTitle text={tr("signIn")} />
+              <Card>
+                <BasicComponent
+                  title={tr("rootStatus")}
+                  summary={`uid=${info().uid} / euid=${info().euid}`}
+                  interactive={false}
+                  startAction={
+                    <Icon name={info().is_root ? "SecurityCheck" : "Shield"} size="md" />
+                  }
+                  endAction={
+                    <StatusBadge
+                      label={info().is_root ? tr("rootVerified") : tr("rootRequired")}
+                      tone={info().is_root ? "success" : "warning"}
+                    />
+                  }
+                />
+                <HorizontalDivider />
+                <MiuixKeyValueRow
+                  label={tr("transport")}
+                  value={isBinder() ? tr("transportBinder") : tr("transportUds")}
+                  icon="Link"
+                />
+                <HorizontalDivider />
+                <MiuixKeyValueRow
+                  label={tr("endpoint")}
+                  value={info().endpoint}
+                  icon="Device"
+                  mono
+                />
+              </Card>
             </View>
+
+            <MiuixText textType="footnote1" tone="muted" class="px-2">
+              {tr("rootElevationHint")}
+            </MiuixText>
 
             <If when={loginError()}>
               {(msg) => (
-                <UiNotice
+                <MiuixBanner
                   message={msg()}
                   tone="error"
                   onDismiss={() => loginError.set(null)}
@@ -92,27 +109,36 @@ export function ConnectPage() {
               )}
             </If>
 
-            <UiButton
-              label={connecting() ? tr("connecting") : tr("rootConnect")}
+            <Button
               variant="primary"
               size="lg"
-              fullWidth
-              busy={connecting()}
+              loading={connecting()}
               testID="connect-button"
+              class="w-full"
               onPress={submit}
-            />
-          </UiCard>
+            >
+              {connecting() ? tr("connecting") : tr("rootConnect")}
+            </Button>
 
-          <View class="items-center gap-2">
-            <UiTabs
-              items={appearanceItems()}
-              value={appearance()}
-              onChange={updateAppearance}
-              accessibilityLabel={tr("appearance")}
-            />
+            <View class="pt-2">
+              <TabRow
+                variant="glassSegmented"
+                value={appearance()}
+                accessibilityLabel={tr("appearance")}
+                onChange={(e) => {
+                  if (e.value === "system" || e.value === "light" || e.value === "dark") {
+                    updateAppearance(e.value as AppearanceMode);
+                  }
+                }}
+              >
+                <Tab value="system">{tr("themeSystem")}</Tab>
+                <Tab value="light">{tr("themeLight")}</Tab>
+                <Tab value="dark">{tr("themeDark")}</Tab>
+              </TabRow>
+            </View>
           </View>
         </View>
-      </Scroll>
+      </ScrollArea>
     </View>
   );
 }

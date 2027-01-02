@@ -1,5 +1,15 @@
-import { Scroll, Text, View } from "nsh";
-import { AlertDialog } from "nsh/base";
+import { platform, signal, View } from "nsh";
+import {
+  ArrowPreference,
+  BasicComponent,
+  Button,
+  Card,
+  Dialog,
+  HorizontalDivider,
+  Icon,
+  IconButton,
+  SmallTitle,
+} from "nsh-miuix";
 import { tr } from "../i18n";
 import {
   canWrite,
@@ -15,9 +25,11 @@ import {
   selectedDetail,
   statsMap,
 } from "../state/store";
-import { UiBadge, UiButton, UiCard, UiEmpty, UiKeyValue, UiSectionTitle } from "../ui/primitives";
+import { MiuixEmpty, MiuixKeyValueRow, MiuixPage, StatusBadge } from "../ui/miuix";
 
 export function ContainerDetailPage(props: { name: string }) {
+  const pendingAction = signal<"stop" | "restart" | null>(null);
+
   const detail = () => {
     const current = selectedDetail();
     return current && current.name === props.name ? current : null;
@@ -27,93 +39,89 @@ export function ContainerDetailPage(props: { name: string }) {
   const busy = () => isContainerBusy(props.name);
   const writable = () => canWrite(props.name);
 
-  const confirmAndRun = async (action: "stop" | "restart") => {
-    const result = await AlertDialog.show({
-      title: tr(action === "stop" ? "confirmStop" : "confirmRestart", { name: props.name }),
-      actions: [
-        { id: "cancel", label: tr("cancel"), role: "cancel" },
-        {
-          id: "confirm",
-          label: tr(action),
-          role: action === "stop" ? "destructive" : "default",
-        },
-      ],
-    });
-    if (result.action === "confirm") {
-      await runContainerAction(props.name, action);
-    }
-  };
-
   return (
-    <Scroll class="flex-1" contentClass="p-4 gap-4 pb-8">
-      <View class="flex-row flex-wrap items-center justify-between gap-2">
-        <View class="flex-row items-center gap-2.5">
-          <Text class="text-xl font-bold text-foreground">{props.name}</Text>
-          <UiBadge
-            label={busy() ? tr("working") : active() ? tr("running") : tr("stopped")}
-            tone={busy() ? "warning" : active() ? "success" : "neutral"}
+    <View class="flex-1 min-h-0 flex-col">
+      <MiuixPage
+        title={props.name}
+        actions={
+          <IconButton
+            icon="Refresh"
+            accessibilityLabel={tr("refresh")}
+            onPress={() => loadContainerDetail(props.name).catch(() => {})}
           />
-        </View>
-        <UiButton
-          label={tr("refresh")}
-          variant="outline"
-          size="sm"
-          icon="refresh"
-          onPress={() => loadContainerDetail(props.name).catch(() => {})}
-        />
-      </View>
+        }
+      >
+        <Card>
+          <BasicComponent
+            title={props.name}
+            summary={
+              detail()?.pid !== null && detail()?.pid !== undefined
+                ? `PID ${detail()!.pid}`
+                : undefined
+            }
+            interactive={false}
+            startAction={<Icon name="Layers" size="md" />}
+            endAction={
+              <StatusBadge
+                label={busy() ? tr("working") : active() ? tr("running") : tr("stopped")}
+                tone={busy() ? "warning" : active() ? "success" : "neutral"}
+              />
+            }
+          />
+          <HorizontalDivider />
+          <View class="flex-row flex-wrap items-center gap-2 px-4 py-3">
+            <If when={!active()}>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!writable()}
+                onPress={() => runContainerAction(props.name, "start").catch(() => {})}
+              >
+                {tr("start")}
+              </Button>
+            </If>
+            <If when={active()}>
+              <Button
+                variant="default"
+                size="sm"
+                disabled={!writable()}
+                onPress={() => pendingAction.set("restart")}
+              >
+                {tr("restart")}
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={!writable()}
+                onPress={() => pendingAction.set("stop")}
+              >
+                {tr("stop")}
+              </Button>
+            </If>
+          </View>
+        </Card>
 
-      <UiCard>
-        <View class="flex-row flex-wrap items-center gap-2">
-          <If when={!active()}>
-            <UiButton
-              label={tr("start")}
-              variant="primary"
-              size="sm"
-              icon="play"
-              disabled={!writable()}
-              onPress={() => runContainerAction(props.name, "start")}
-            />
-          </If>
-          <If when={active()}>
-            <UiButton
-              label={tr("restart")}
-              variant="secondary"
-              size="sm"
-              icon="restart"
-              disabled={!writable()}
-              onPress={() => confirmAndRun("restart").catch(() => {})}
-            />
-            <UiButton
-              label={tr("stop")}
-              variant="destructive"
-              size="sm"
-              icon="stop"
-              disabled={!writable()}
-              onPress={() => confirmAndRun("stop").catch(() => {})}
-            />
-          </If>
-          <UiButton
-            label={tr("logs")}
-            variant="outline"
-            size="sm"
-            icon="logs"
-            onPress={() => navigateTo({ name: "logs", source: { kind: "container", name: props.name } })}
+        <SmallTitle text={tr("navigation")} />
+        <Card>
+          <ArrowPreference
+            title={tr("logs")}
+            startAction={<Icon name="Log" size="md" />}
+            onPress={() =>
+              navigateTo({ name: "logs", source: { kind: "container", name: props.name } })
+            }
           />
-          <UiButton
-            label={tr("config")}
-            variant="outline"
-            size="sm"
-            icon="config"
+          <HorizontalDivider />
+          <ArrowPreference
+            title={tr("config")}
+            startAction={<Icon name="Edit" size="md" />}
             onPress={() => navigateTo({ name: "config", container: props.name })}
           />
           <If when={active()}>
-            <UiButton
-              label={tr("services")}
-              variant="outline"
-              size="sm"
-              icon="services"
+            <HorizontalDivider />
+            <ArrowPreference
+              title={tr("services")}
               disabled={!writable()}
+              startAction={<Icon name="Tune" size="md" />}
               onPress={() =>
                 navigateTo({
                   name: "services",
@@ -122,71 +130,123 @@ export function ContainerDetailPage(props: { name: string }) {
                 })
               }
             />
-            <UiButton
-              label={tr("terminal")}
-              variant="primary"
-              size="sm"
-              icon="terminal"
+            <HorizontalDivider />
+            <ArrowPreference
+              title={tr("terminal")}
               disabled={!writable()}
+              startAction={<Icon name="Keyboard" size="md" />}
               onPress={() => navigateTo({ name: "terminal", container: props.name })}
             />
           </If>
-        </View>
-      </UiCard>
+        </Card>
 
-      <If
-        when={detail()}
-        else={
-          <UiEmpty
-            icon="containers"
-            title={detailLoading() ? tr("loading") : tr("missing")}
-          />
+        <If
+          when={detail()}
+          else={
+            <MiuixEmpty
+              icon="Layers"
+              title={detailLoading() ? tr("loading") : tr("missing")}
+            />
+          }
+        >
+          {(info) => (
+            <View class="flex-col gap-3">
+              <SmallTitle text={tr("runtimeInfo")} />
+              <Card>
+                <MiuixKeyValueRow label="UUID" value={info().uuid ?? "—"} mono />
+                <HorizontalDivider />
+                <MiuixKeyValueRow
+                  label="PID"
+                  value={info().pid !== null ? String(info().pid) : "—"}
+                  mono
+                />
+                <HorizontalDivider />
+                <MiuixKeyValueRow label={tr("isolation")} value={info().isolation ?? "—"} />
+                <HorizontalDivider />
+                <MiuixKeyValueRow label={tr("init")} value={info().init_system ?? "—"} />
+                <HorizontalDivider />
+                <MiuixKeyValueRow
+                  label={tr("generation")}
+                  value={info().generation !== null ? String(info().generation) : "—"}
+                  mono
+                />
+                <HorizontalDivider />
+                <MiuixKeyValueRow
+                  label={tr("uptime")}
+                  value={formatUptime(metrics()?.uptime_seconds ?? info().uptime_seconds)}
+                  mono
+                />
+              </Card>
+
+              <SmallTitle text={tr("resources")} />
+              <Card>
+                <MiuixKeyValueRow
+                  label={tr("cpu")}
+                  value={formatPercent(metrics()?.cpu?.usage_percent)}
+                  mono
+                />
+                <HorizontalDivider />
+                <MiuixKeyValueRow
+                  label={tr("memory")}
+                  value={`${formatBytes(metrics()?.memory?.usage_bytes)} / ${formatBytes(metrics()?.memory?.limit_bytes)}`}
+                  mono
+                />
+                <HorizontalDivider />
+                <MiuixKeyValueRow
+                  label={tr("swap")}
+                  value={`${formatBytes(metrics()?.swap?.usage_bytes)} / ${formatBytes(metrics()?.swap?.limit_bytes)}`}
+                  mono
+                />
+                <HorizontalDivider />
+                <MiuixKeyValueRow
+                  label={tr("pids")}
+                  value={`${metrics()?.pids?.current ?? info().processes ?? "—"} / ${metrics()?.pids?.limit ?? "—"}`}
+                  mono
+                />
+                <HorizontalDivider />
+                <MiuixKeyValueRow
+                  label={tr("read")}
+                  value={formatBytes(metrics()?.io?.read_bytes)}
+                  mono
+                />
+                <HorizontalDivider />
+                <MiuixKeyValueRow
+                  label={tr("write")}
+                  value={formatBytes(metrics()?.io?.write_bytes)}
+                  mono
+                />
+              </Card>
+            </View>
+          )}
+        </If>
+      </MiuixPage>
+
+      <Dialog
+        open={pendingAction() !== null}
+        title={
+          pendingAction()
+            ? tr(
+                pendingAction() === "stop" ? "confirmStop" : "confirmRestart",
+                { name: props.name },
+              )
+            : undefined
         }
-      >
-        {(info) => (
-          <View class="gap-4">
-            <UiSectionTitle title={tr("details")} />
-            <UiCard class="gap-1">
-              <UiKeyValue label="UUID" value={info().uuid ?? "—"} mono />
-              <UiKeyValue label="PID" value={info().pid !== null ? String(info().pid) : "—"} mono />
-              <UiKeyValue label={tr("isolation")} value={info().isolation ?? "—"} />
-              <UiKeyValue label={tr("init")} value={info().init_system ?? "—"} />
-              <UiKeyValue
-                label={tr("generation")}
-                value={info().generation !== null ? String(info().generation) : "—"}
-                mono
-              />
-              <UiKeyValue
-                label={tr("uptime")}
-                value={formatUptime(metrics()?.uptime_seconds ?? info().uptime_seconds)}
-                mono
-              />
-            </UiCard>
-
-            <UiSectionTitle title={tr("resources")} />
-            <UiCard class="gap-1">
-              <UiKeyValue label={tr("cpu")} value={formatPercent(metrics()?.cpu?.usage_percent)} mono />
-              <UiKeyValue
-                label={tr("memory")}
-                value={`${formatBytes(metrics()?.memory?.usage_bytes)} / ${formatBytes(metrics()?.memory?.limit_bytes)}`}
-                mono
-              />
-              <UiKeyValue
-                label={tr("swap")}
-                value={`${formatBytes(metrics()?.swap?.usage_bytes)} / ${formatBytes(metrics()?.swap?.limit_bytes)}`}
-                mono
-              />
-              <UiKeyValue
-                label={tr("pids")}
-                value={`${metrics()?.pids?.current ?? info().processes ?? "—"} / ${metrics()?.pids?.limit ?? "—"}`}
-                mono
-              />
-              <UiKeyValue label={tr("read")} value={formatBytes(metrics()?.io?.read_bytes)} mono />
-              <UiKeyValue label={tr("write")} value={formatBytes(metrics()?.io?.write_bytes)} mono />
-            </UiCard>
-          </View>
-        )}
-      </If>
-    </Scroll>
+        cancelText={tr("cancel")}
+        confirmText={pendingAction() ? tr(pendingAction()!) : tr("confirm")}
+        destructive={pendingAction() === "stop"}
+        centerInContent={platform.desktop}
+        onOpenChange={(e) => {
+          if (!e.open) pendingAction.set(null);
+        }}
+        onCancel={() => pendingAction.set(null)}
+        onConfirm={() => {
+          const action = pendingAction();
+          pendingAction.set(null);
+          if (action) {
+            runContainerAction(props.name, action).catch(() => {});
+          }
+        }}
+      />
+    </View>
   );
 }

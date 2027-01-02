@@ -17,6 +17,7 @@ import {
   type ServiceManager,
   type SystemReport,
   type TaskRecord,
+  type ThemeStyleMode,
 } from "../api/types";
 import { tr, type MessageKey } from "../i18n";
 
@@ -41,6 +42,9 @@ export interface NoticeState {
 }
 
 const APPEARANCE_STORAGE_KEY = "kurumidroid.appearance";
+const THEME_STYLE_STORAGE_KEY = "kurumidroid.themeStyle";
+const MONET_ENABLED_STORAGE_KEY = "kurumidroid.monetEnabled";
+const MONET_KEY_COLOR_STORAGE_KEY = "kurumidroid.monetKeyColor";
 const HISTORY_LEN = 40;
 const MAX_LOG_LINES = 1000;
 
@@ -124,6 +128,10 @@ export function errorMessage(error: unknown): string {
 const initialPlatform = readPlatformInfo();
 export const platformInfo = signal<PlatformBridgeInfo>(initialPlatform);
 export const appearance = signal<AppearanceMode>("system");
+export const themeStyle = signal<ThemeStyleMode>("os4");
+export const monetEnabled = signal<boolean>(false);
+export const monetKeyColor = signal<number>(1);
+export const sidebarExpanded = signal<boolean>(true);
 
 export const connected = signal<boolean>(false);
 export const connecting = signal<boolean>(false);
@@ -199,10 +207,27 @@ export function clearNotice(): void {
 export async function initPreferences(): Promise<void> {
   platformInfo.set(readPlatformInfo());
   try {
-    const savedAppearance = await Storage.getItem(APPEARANCE_STORAGE_KEY);
+    const [savedAppearance, savedStyle, savedMonet, savedKeyColor] = await Promise.all([
+      Storage.getItem(APPEARANCE_STORAGE_KEY),
+      Storage.getItem(THEME_STYLE_STORAGE_KEY),
+      Storage.getItem(MONET_ENABLED_STORAGE_KEY),
+      Storage.getItem(MONET_KEY_COLOR_STORAGE_KEY),
+    ]);
     if (savedAppearance === "system" || savedAppearance === "light" || savedAppearance === "dark") {
       appearance.set(savedAppearance);
       setColorScheme(savedAppearance);
+    }
+    if (savedStyle === "os4" || savedStyle === "os3") {
+      themeStyle.set(savedStyle);
+    }
+    if (savedMonet === "true" || savedMonet === "false") {
+      monetEnabled.set(savedMonet === "true");
+    }
+    if (savedKeyColor !== null) {
+      const parsed = Number.parseInt(savedKeyColor, 10);
+      if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 7) {
+        monetKeyColor.set(parsed);
+      }
     }
   } catch {
     // Ignore initial storage read failures.
@@ -213,6 +238,30 @@ export function updateAppearance(mode: AppearanceMode): void {
   appearance.set(mode);
   setColorScheme(mode);
   Storage.setItem(APPEARANCE_STORAGE_KEY, mode).catch(() => {});
+}
+
+export function updateThemeStyle(style: ThemeStyleMode): void {
+  themeStyle.set(style);
+  Storage.setItem(THEME_STYLE_STORAGE_KEY, style).catch(() => {});
+}
+
+export function updateMonetEnabled(enabled: boolean): void {
+  monetEnabled.set(enabled);
+  Storage.setItem(MONET_ENABLED_STORAGE_KEY, String(enabled)).catch(() => {});
+}
+
+export function updateMonetKeyColor(color: number): void {
+  const clamped = Math.max(0, Math.min(7, Math.trunc(color)));
+  monetKeyColor.set(clamped);
+  Storage.setItem(MONET_KEY_COLOR_STORAGE_KEY, String(clamped)).catch(() => {});
+}
+
+export function transportLabel(): string {
+  const info = bridgeInfo();
+  if (!info) {
+    return platformInfo().transport === "binder" ? "Binder · root" : "UDS · root";
+  }
+  return info.transport === "binder" ? "Binder · root" : "UDS · root";
 }
 
 export function primaryDestinationFor(r: Route): PrimaryDestination | null {

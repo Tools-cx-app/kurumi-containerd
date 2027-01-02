@@ -1,4 +1,5 @@
-import { Clipboard, List, Text, View } from "nsh";
+import { Clipboard, List, View } from "nsh";
+import { Card, IconButton, MiuixText, Tab, TabRow } from "nsh-miuix";
 import type { LogSource } from "../api/types";
 import { tr } from "../i18n";
 import {
@@ -13,7 +14,7 @@ import {
   showNotice,
   startLogs,
 } from "../state/store";
-import { UiButton, UiEmpty, UiNotice, UiTabs } from "../ui/primitives";
+import { MiuixBanner, MiuixEmpty, MiuixFixedPage } from "../ui/miuix";
 
 function sourceKey(source: LogSource): string {
   return source.kind === "container" ? `container:${source.name}` : source.kind;
@@ -38,21 +39,19 @@ export function LogsPage() {
   };
 
   return (
-    <View class="flex-1 p-4 gap-3">
-      <View class="flex-row flex-wrap items-center justify-between gap-2">
-        <Text class="text-lg font-bold text-foreground">{tr("logs")}</Text>
-        <View class="flex-row flex-wrap items-center gap-2">
-          <UiButton
-            label={logFollow() ? tr("pause") : tr("follow")}
-            variant={logFollow() ? "primary" : "secondary"}
-            size="sm"
+    <MiuixFixedPage
+      title={tr("logs")}
+      primary
+      actions={
+        <View class="flex-row items-center gap-1">
+          <IconButton
+            icon={logFollow() ? "PauseCircle" : "Play"}
+            accessibilityLabel={logFollow() ? tr("pause") : tr("follow")}
             onPress={() => setLogFollowing(!logFollow())}
           />
-          <UiButton
-            label={tr("refresh")}
-            variant="outline"
-            size="sm"
-            icon="refresh"
+          <IconButton
+            icon="Refresh"
+            accessibilityLabel={tr("refresh")}
             onPress={() => {
               if (logFollow()) {
                 startLogs(logSource());
@@ -61,11 +60,10 @@ export function LogsPage() {
               }
             }}
           />
-          <UiButton
-            label={tr("copyOutput")}
-            variant="outline"
-            size="sm"
+          <IconButton
+            icon="Copy"
             disabled={logLines().length === 0}
+            accessibilityLabel={tr("copyOutput")}
             onPress={() => {
               const text = logLines()
                 .map((line) => line.message)
@@ -75,47 +73,55 @@ export function LogsPage() {
                 .catch(() => {});
             }}
           />
-          <UiButton
-            label={tr("clear")}
-            variant="ghost"
-            size="sm"
+          <IconButton
+            icon="Cleanup"
             disabled={logLines().length === 0}
+            accessibilityLabel={tr("clear")}
             onPress={() => logLines.set([])}
           />
         </View>
-      </View>
-
-      <UiTabs
-        items={sourceItems()}
-        value={sourceKey(logSource())}
-        onChange={(key) => startLogs(parseSourceKey(key))}
-        accessibilityLabel={tr("logs")}
-      />
-
-      <If when={!logsAvailable()}>
-        <UiNotice message={tr("logsUnavailable")} tone="info" />
-      </If>
-
-      <View class="flex-1 overflow-hidden rounded-xl border border-border bg-card">
-        <List
-          each={logLines()}
-          keyExtractor={(item) => item.id}
-          estimatedItemSize={22}
-          maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 40 }}
-          class="flex-1"
-          contentClass="p-3 gap-1"
-          empty={
-            <UiEmpty
-              icon="logs"
-              title={logLoading() ? tr("loading") : tr("noLogs")}
-            />
-          }
+      }
+    >
+      <View class="flex-1 min-h-0 flex-col px-3 py-2.5 gap-2.5">
+        <TabRow
+          variant="contour"
+          scrollable
+          value={sourceKey(logSource())}
+          accessibilityLabel={tr("logs")}
+          onChange={(e) => startLogs(parseSourceKey(e.value))}
         >
-          {(line) => (
-            <Text class="text-xs font-mono text-foreground">{line().message}</Text>
-          )}
-        </List>
+          <Each of={sourceItems()} key={(item) => item.value}>
+            {(item) => <Tab value={item().value}>{item().label}</Tab>}
+          </Each>
+        </TabRow>
+
+        <If when={!logsAvailable()}>
+          <MiuixBanner message={tr("logsUnavailable")} tone="info" />
+        </If>
+
+        <Card class="flex-1 min-h-0 overflow-hidden">
+          <List
+            each={logLines()}
+            keyExtractor={(item) => item.id}
+            estimatedItemSize={22}
+            maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 40 }}
+            class="flex-1"
+            contentClass="p-3 gap-1"
+            empty={
+              <MiuixEmpty
+                icon="Log"
+                title={logLoading() ? tr("loading") : tr("noLogs")}
+              />
+            }
+          >
+            {(line) => (
+              <MiuixText textType="footnote1" class="font-mono">
+                {line().message}
+              </MiuixText>
+            )}
+          </List>
+        </Card>
       </View>
-    </View>
+    </MiuixFixedPage>
   );
 }

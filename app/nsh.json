@@ -5,8 +5,10 @@
   "build": 1,
   "nsh": ">=0.12",
   "rust": "ext/kurumidroid-native",
+  "dependencies": {
+    "nsh-miuix": "0.4"
+  },
   "appearance": "system",
-  "theme": "theme.json",
   "icon": {
     "linux": "assets/icon.svg",
     "android": {

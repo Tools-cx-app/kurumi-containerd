@@ -1,19 +1,31 @@
-import { Scroll, signal, Text, View } from "nsh";
-import { AlertDialog } from "nsh/base";
+import { platform, signal, View } from "nsh";
+import { Input } from "nsh/base";
+import {
+  Button,
+  Card,
+  Dialog,
+  DropdownPreference,
+  HorizontalDivider,
+  MiuixText,
+  SmallTitle,
+  SwitchPreference,
+  Tab,
+  TabRow,
+  TextFieldPreference,
+} from "nsh-miuix";
+import type { ConfigMutationReply } from "../api/types";
 import { tr } from "../i18n";
 import {
   canWrite,
   containers,
   errorMessage,
   getClient,
-  goBack,
   navigateTo,
   refreshContainers,
   showNotice,
   validContainerName,
 } from "../state/store";
-import type { ConfigMutationReply } from "../api/types";
-import { UiButton, UiCard, UiField, UiNotice, UiSwitchRow, UiTabs } from "../ui/primitives";
+import { MiuixBanner, MiuixPage } from "../ui/miuix";
 
 type Section = "general" | "network" | "mounts" | "devices" | "resources" | "json";
 type NetworkMode = "host" | "none" | "nat" | "gateway" | "dhcp";
@@ -71,6 +83,14 @@ interface ConfigDocument {
   };
   [key: string]: unknown;
 }
+
+const NETWORK_MODE_ITEMS = [
+  { value: "host", title: "host" },
+  { value: "none", title: "none" },
+  { value: "nat", title: "nat" },
+  { value: "gateway", title: "gateway" },
+  { value: "dhcp", title: "dhcp" },
+];
 
 function defaultDocument(): ConfigDocument {
   return {
@@ -131,6 +151,7 @@ export function ConfigEditorPage(props: { container: string | null }) {
   const busy = signal<boolean>(false);
   const validFlag = signal<boolean>(false);
   const feedback = signal<string | null>(null);
+  const deleteDialogOpen = signal<boolean>(false);
   const previousValue = signal<unknown>(null);
   const doc = signal<ConfigDocument>(defaultDocument());
   const jsonText = signal<string>(toJsonString(defaultDocument()));
@@ -206,7 +227,8 @@ export function ConfigEditorPage(props: { container: string | null }) {
     if (!isExisting) {
       try {
         const parsed = JSON.parse(source) as { container?: { name?: unknown } };
-        targetName = typeof parsed?.container?.name === "string" ? parsed.container.name.trim() : "";
+        targetName =
+          typeof parsed?.container?.name === "string" ? parsed.container.name.trim() : "";
       } catch {
         targetName = doc().container.name.trim();
       }
@@ -278,17 +300,9 @@ export function ConfigEditorPage(props: { container: string | null }) {
     }
   };
 
-  const deleteConfig = async () => {
+  const performDeleteConfig = async () => {
     const client = getClient();
     if (!client || !props.container || !writable()) return;
-    const confirmed = await AlertDialog.show({
-      title: tr("confirmDeleteConfig", { name: props.container }),
-      actions: [
-        { id: "cancel", label: tr("cancel"), role: "cancel" },
-        { id: "delete", label: tr("deleteConfig"), role: "destructive" },
-      ],
-    });
-    if (confirmed.action !== "delete") return;
     busy.set(true);
     try {
       await client.call("configs.delete", {
@@ -304,549 +318,644 @@ export function ConfigEditorPage(props: { container: string | null }) {
     }
   };
 
-  const sectionItems = () =>
-    [
-      { value: "general", label: tr("general") },
-      { value: "network", label: tr("networkSettings") },
-      { value: "mounts", label: tr("mounts") },
-      { value: "devices", label: tr("devices") },
-      { value: "resources", label: tr("resources") },
-      { value: "json", label: tr("json") },
-    ] as const satisfies readonly { value: Section; label: string }[];
-
-  const networkModes = () =>
-    [
-      { value: "host", label: "host" },
-      { value: "none", label: "none" },
-      { value: "nat", label: "nat" },
-      { value: "gateway", label: "gateway" },
-      { value: "dhcp", label: "dhcp" },
-    ] as const satisfies readonly { value: NetworkMode; label: string }[];
-
   return (
-    <View class="flex-1 p-4 gap-3">
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-lg font-bold text-foreground">
-          {isExisting ? `${tr("config")} · ${props.container}` : tr("createConfig")}
-        </Text>
-        <UiButton label={tr("back")} variant="ghost" size="sm" onPress={() => goBack()} />
-      </View>
+    <View class="flex-1 min-h-0 flex-col">
+      <MiuixPage
+        title={isExisting ? `${tr("config")} · ${props.container}` : tr("createConfig")}
+      >
+        <TabRow
+          variant="contour"
+          scrollable
+          value={section()}
+          accessibilityLabel={tr("config")}
+          onChange={(e) => {
+            const val = e.value;
+            if (
+              val === "general" ||
+              val === "network" ||
+              val === "mounts" ||
+              val === "devices" ||
+              val === "resources" ||
+              val === "json"
+            ) {
+              switchSection(val);
+            }
+          }}
+        >
+          <Tab value="general">{tr("general")}</Tab>
+          <Tab value="network">{tr("networkSettings")}</Tab>
+          <Tab value="mounts">{tr("mounts")}</Tab>
+          <Tab value="devices">{tr("devices")}</Tab>
+          <Tab value="resources">{tr("resources")}</Tab>
+          <Tab value="json">{tr("json")}</Tab>
+        </TabRow>
 
-      <UiTabs
-        items={sectionItems()}
-        value={section()}
-        onChange={switchSection}
-        accessibilityLabel={tr("config")}
-      />
+        <If when={loading()}>
+          <Card padded>
+            <MiuixText textType="body2" tone="muted">
+              {tr("loading")}
+            </MiuixText>
+          </Card>
+        </If>
 
-      <If when={loading()}>
-        <Text class="text-sm text-muted-foreground">{tr("loading")}</Text>
-      </If>
+        <If when={!loading()}>
+          <View class="flex-col gap-3">
+            <If when={section() === "general"}>
+              <Card>
+                <TextFieldPreference
+                  title={tr("containerName")}
+                  value={doc().container.name ?? ""}
+                  disabled={isExisting || !editable()}
+                  onChange={(e) =>
+                    mutateDoc((d) => {
+                      d.container.name = e.value;
+                    })
+                  }
+                />
+                <HorizontalDivider />
+                <TextFieldPreference
+                  title={tr("rootfsDir")}
+                  value={doc().container.rootfs ?? ""}
+                  disabled={!editable()}
+                  onChange={(e) =>
+                    mutateDoc((d) => {
+                      d.container.rootfs = e.value || undefined;
+                    })
+                  }
+                />
+                <HorizontalDivider />
+                <TextFieldPreference
+                  title={tr("rootfsImage")}
+                  value={doc().container.rootfs_image ?? ""}
+                  disabled={!editable()}
+                  onChange={(e) =>
+                    mutateDoc((d) => {
+                      d.container.rootfs_image = e.value || undefined;
+                    })
+                  }
+                />
+                <HorizontalDivider />
+                <TextFieldPreference
+                  title={tr("hostname")}
+                  value={doc().container.hostname ?? ""}
+                  disabled={!editable()}
+                  onChange={(e) =>
+                    mutateDoc((d) => {
+                      d.container.hostname = e.value || undefined;
+                    })
+                  }
+                />
+                <HorizontalDivider />
+                <TextFieldPreference
+                  title={tr("initPath")}
+                  value={doc().container.init ?? ""}
+                  placeholder="/sbin/init"
+                  disabled={!editable()}
+                  onChange={(e) =>
+                    mutateDoc((d) => {
+                      d.container.init = e.value || undefined;
+                    })
+                  }
+                />
+                <HorizontalDivider />
+                <SwitchPreference
+                  title={tr("foregroundMode")}
+                  checked={Boolean(doc().container.foreground)}
+                  disabled={!editable()}
+                  onChange={(e) =>
+                    mutateDoc((d) => {
+                      d.container.foreground = e.checked;
+                    })
+                  }
+                />
+                <HorizontalDivider />
+                <SwitchPreference
+                  title={tr("volatile")}
+                  checked={Boolean(doc().container.volatile)}
+                  disabled={!editable()}
+                  onChange={(e) =>
+                    mutateDoc((d) => {
+                      d.container.volatile = e.checked;
+                    })
+                  }
+                />
+              </Card>
+            </If>
 
-      <If when={!loading()}>
-        <Scroll class="flex-1" contentClass="gap-3 pb-4">
-          <If when={section() === "general"}>
-            <UiCard class="gap-3">
-              <UiField
-                label={tr("containerName")}
-                value={doc().container.name ?? ""}
-                readonly={isExisting || !editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.name = val;
-                  })
-                }
-              />
-              <UiField
-                label={tr("rootfsDir")}
-                value={doc().container.rootfs ?? ""}
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.rootfs = val || undefined;
-                  })
-                }
-              />
-              <UiField
-                label={tr("rootfsImage")}
-                value={doc().container.rootfs_image ?? ""}
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.rootfs_image = val || undefined;
-                  })
-                }
-              />
-              <UiField
-                label={tr("hostname")}
-                value={doc().container.hostname ?? ""}
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.hostname = val || undefined;
-                  })
-                }
-              />
-              <UiField
-                label={tr("initPath")}
-                value={doc().container.init ?? ""}
-                placeholder="/sbin/init"
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.init = val || undefined;
-                  })
-                }
-              />
-              <UiSwitchRow
-                label={tr("foregroundMode")}
-                checked={Boolean(doc().container.foreground)}
-                disabled={!editable()}
-                onChange={(checked) =>
-                  mutateDoc((d) => {
-                    d.container.foreground = checked;
-                  })
-                }
-              />
-              <UiSwitchRow
-                label={tr("volatile")}
-                checked={Boolean(doc().container.volatile)}
-                disabled={!editable()}
-                onChange={(checked) =>
-                  mutateDoc((d) => {
-                    d.container.volatile = checked;
-                  })
-                }
-              />
-            </UiCard>
-          </If>
-
-          <If when={section() === "network"}>
-            <UiCard class="gap-3">
-              <UiTabs
-                items={networkModes()}
-                value={(doc().container.network ?? "host") as NetworkMode}
-                onChange={(mode) =>
-                  mutateDoc((d) => {
-                    d.container.network = mode;
-                  })
-                }
-                accessibilityLabel={tr("networkSettings")}
-              />
-              <UiField
-                label={tr("address")}
-                value={doc().container.network_options?.address ?? ""}
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.network_options = d.container.network_options ?? {};
-                    d.container.network_options.address = val || undefined;
-                  })
-                }
-              />
-              <UiField
-                label={tr("gatewayAddress")}
-                value={doc().container.network_options?.gateway ?? ""}
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.network_options = d.container.network_options ?? {};
-                    d.container.network_options.gateway = val || undefined;
-                  })
-                }
-              />
-              <UiField
-                label={tr("prefix")}
-                value={String(doc().container.network_options?.prefix ?? "")}
-                keyboardType="numeric"
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.network_options = d.container.network_options ?? {};
-                    d.container.network_options.prefix = parseMaybeNumber(val);
-                  })
-                }
-              />
-              <UiField
-                label={tr("bridge")}
-                value={doc().container.network_options?.bridge ?? ""}
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.network_options = d.container.network_options ?? {};
-                    d.container.network_options.bridge = val || undefined;
-                  })
-                }
-              />
-              <UiField
-                label={tr("gatewayBridge")}
-                value={doc().container.network_options?.gateway_bridge ?? ""}
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.network_options = d.container.network_options ?? {};
-                    d.container.network_options.gateway_bridge = val || undefined;
-                  })
-                }
-              />
-              <UiField
-                label={tr("dns")}
-                value={(doc().container.network_options?.dns ?? []).join(", ")}
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.network_options = d.container.network_options ?? {};
-                    const items = val
-                      .split(/[,\s]+/)
-                      .map((item) => item.trim())
-                      .filter(Boolean);
-                    d.container.network_options.dns = items.length > 0 ? items : undefined;
-                  })
-                }
-              />
-
-              <Each of={doc().container.network_options?.ports ?? []} key="index">
-                {(port, index) => (
-                  <UiCard class="bg-muted/40 gap-2.5">
-                    <UiField
-                      label={tr("hostPort")}
-                      value={String(port().host ?? "")}
-                      keyboardType="numeric"
-                      readonly={!editable()}
-                      onChange={(val) =>
+            <If when={section() === "network"}>
+              <View class="flex-col gap-3">
+                <Card>
+                  <DropdownPreference
+                    title={tr("networkMode")}
+                    items={NETWORK_MODE_ITEMS}
+                    value={(doc().container.network ?? "host") as NetworkMode}
+                    disabled={!editable()}
+                    onChange={(e) => {
+                      if (
+                        e.value === "host" ||
+                        e.value === "none" ||
+                        e.value === "nat" ||
+                        e.value === "gateway" ||
+                        e.value === "dhcp"
+                      ) {
+                        const nextMode = e.value;
                         mutateDoc((d) => {
-                          const ports = d.container.network_options?.ports;
-                          if (ports?.[index()]) ports[index()].host = parseMaybeNumber(val);
-                        })
+                          d.container.network = nextMode;
+                        });
                       }
-                    />
-                    <UiField
-                      label={tr("containerPort")}
-                      value={String(port().container ?? "")}
-                      keyboardType="numeric"
-                      readonly={!editable()}
-                      onChange={(val) =>
-                        mutateDoc((d) => {
-                          const ports = d.container.network_options?.ports;
-                          if (ports?.[index()]) ports[index()].container = parseMaybeNumber(val);
-                        })
-                      }
-                    />
-                    <UiSwitchRow
-                      label={tr("udp")}
-                      checked={port().protocol === "udp"}
-                      disabled={!editable()}
-                      onChange={(checked) =>
-                        mutateDoc((d) => {
-                          const ports = d.container.network_options?.ports;
-                          if (ports?.[index()]) ports[index()].protocol = checked ? "udp" : "tcp";
-                        })
-                      }
-                    />
-                    <UiButton
-                      label={tr("remove")}
-                      variant="ghost"
-                      size="sm"
-                      disabled={!editable()}
-                      onPress={() =>
-                        mutateDoc((d) => {
-                          d.container.network_options?.ports?.splice(index(), 1);
-                        })
-                      }
-                    />
-                  </UiCard>
-                )}
-              </Each>
+                    }}
+                  />
+                  <HorizontalDivider />
+                  <TextFieldPreference
+                    title={tr("address")}
+                    value={doc().container.network_options?.address ?? ""}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.network_options = d.container.network_options ?? {};
+                        d.container.network_options.address = e.value || undefined;
+                      })
+                    }
+                  />
+                  <HorizontalDivider />
+                  <TextFieldPreference
+                    title={tr("gatewayAddress")}
+                    value={doc().container.network_options?.gateway ?? ""}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.network_options = d.container.network_options ?? {};
+                        d.container.network_options.gateway = e.value || undefined;
+                      })
+                    }
+                  />
+                  <HorizontalDivider />
+                  <TextFieldPreference
+                    title={tr("prefix")}
+                    value={String(doc().container.network_options?.prefix ?? "")}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.network_options = d.container.network_options ?? {};
+                        d.container.network_options.prefix = parseMaybeNumber(e.value);
+                      })
+                    }
+                  />
+                  <HorizontalDivider />
+                  <TextFieldPreference
+                    title={tr("bridge")}
+                    value={doc().container.network_options?.bridge ?? ""}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.network_options = d.container.network_options ?? {};
+                        d.container.network_options.bridge = e.value || undefined;
+                      })
+                    }
+                  />
+                  <HorizontalDivider />
+                  <TextFieldPreference
+                    title={tr("gatewayBridge")}
+                    value={doc().container.network_options?.gateway_bridge ?? ""}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.network_options = d.container.network_options ?? {};
+                        d.container.network_options.gateway_bridge = e.value || undefined;
+                      })
+                    }
+                  />
+                  <HorizontalDivider />
+                  <TextFieldPreference
+                    title={tr("dns")}
+                    value={(doc().container.network_options?.dns ?? []).join(", ")}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.network_options = d.container.network_options ?? {};
+                        const items = e.value
+                          .split(/[,\s]+/)
+                          .map((item) => item.trim())
+                          .filter(Boolean);
+                        d.container.network_options.dns = items.length > 0 ? items : undefined;
+                      })
+                    }
+                  />
+                </Card>
 
-              <UiButton
-                label={tr("addPort")}
-                variant="secondary"
-                size="sm"
-                icon="plus"
-                disabled={!editable()}
-                onPress={() =>
-                  mutateDoc((d) => {
-                    d.container.network_options = d.container.network_options ?? {};
-                    d.container.network_options.ports = [
-                      ...(d.container.network_options.ports ?? []),
-                      { protocol: "tcp" },
-                    ];
-                  })
-                }
-              />
-            </UiCard>
-          </If>
+                <SmallTitle text={tr("portForwarding")} />
+                <Each of={doc().container.network_options?.ports ?? []} key="index">
+                  {(port, index) => (
+                    <Card>
+                      <TextFieldPreference
+                        title={tr("hostPort")}
+                        value={String(port().host ?? "")}
+                        disabled={!editable()}
+                        onChange={(e) =>
+                          mutateDoc((d) => {
+                            const ports = d.container.network_options?.ports;
+                            if (ports?.[index()]) ports[index()].host = parseMaybeNumber(e.value);
+                          })
+                        }
+                      />
+                      <HorizontalDivider />
+                      <TextFieldPreference
+                        title={tr("containerPort")}
+                        value={String(port().container ?? "")}
+                        disabled={!editable()}
+                        onChange={(e) =>
+                          mutateDoc((d) => {
+                            const ports = d.container.network_options?.ports;
+                            if (ports?.[index()]) {
+                              ports[index()].container = parseMaybeNumber(e.value);
+                            }
+                          })
+                        }
+                      />
+                      <HorizontalDivider />
+                      <SwitchPreference
+                        title={tr("udp")}
+                        checked={port().protocol === "udp"}
+                        disabled={!editable()}
+                        onChange={(e) =>
+                          mutateDoc((d) => {
+                            const ports = d.container.network_options?.ports;
+                            if (ports?.[index()]) {
+                              ports[index()].protocol = e.checked ? "udp" : "tcp";
+                            }
+                          })
+                        }
+                      />
+                      <HorizontalDivider />
+                      <View class="px-4 py-2.5 flex-row justify-end">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={!editable()}
+                          onPress={() =>
+                            mutateDoc((d) => {
+                              d.container.network_options?.ports?.splice(index(), 1);
+                            })
+                          }
+                        >
+                          {tr("remove")}
+                        </Button>
+                      </View>
+                    </Card>
+                  )}
+                </Each>
 
-          <If when={section() === "mounts"}>
-            <View class="gap-3">
-              <Each of={doc().container.mounts ?? []} key="index">
-                {(mount, index) => (
-                  <UiCard class="gap-2.5">
-                    <UiField
-                      label={tr("mountSource")}
-                      value={mount().source ?? ""}
-                      readonly={!editable()}
-                      onChange={(val) =>
-                        mutateDoc((d) => {
-                          if (d.container.mounts?.[index()]) d.container.mounts[index()].source = val;
-                        })
-                      }
-                    />
-                    <UiField
-                      label={tr("mountTarget")}
-                      value={mount().target ?? ""}
-                      readonly={!editable()}
-                      onChange={(val) =>
-                        mutateDoc((d) => {
-                          if (d.container.mounts?.[index()]) d.container.mounts[index()].target = val;
-                        })
-                      }
-                    />
-                    <UiSwitchRow
-                      label={tr("readOnlyMount")}
-                      checked={Boolean(mount().read_only)}
-                      disabled={!editable()}
-                      onChange={(checked) =>
-                        mutateDoc((d) => {
-                          if (d.container.mounts?.[index()]) d.container.mounts[index()].read_only = checked;
-                        })
-                      }
-                    />
-                    <UiButton
-                      label={tr("remove")}
-                      variant="ghost"
-                      size="sm"
-                      disabled={!editable()}
-                      onPress={() =>
-                        mutateDoc((d) => {
-                          d.container.mounts?.splice(index(), 1);
-                        })
-                      }
-                    />
-                  </UiCard>
-                )}
-              </Each>
-              <UiButton
-                label={tr("addMount")}
-                variant="secondary"
-                size="sm"
-                icon="plus"
-                disabled={!editable()}
-                onPress={() =>
-                  mutateDoc((d) => {
-                    d.container.mounts = [...(d.container.mounts ?? []), { source: "", target: "", read_only: false }];
-                  })
-                }
-              />
-            </View>
-          </If>
+                <View class="flex-row">
+                  <Button
+                    variant="default"
+                    size="sm"
+                    disabled={!editable()}
+                    onPress={() =>
+                      mutateDoc((d) => {
+                        d.container.network_options = d.container.network_options ?? {};
+                        d.container.network_options.ports = [
+                          ...(d.container.network_options.ports ?? []),
+                          { protocol: "tcp" },
+                        ];
+                      })
+                    }
+                  >
+                    {tr("addPort")}
+                  </Button>
+                </View>
+              </View>
+            </If>
 
-          <If when={section() === "devices"}>
-            <View class="gap-2.5">
-              <UiSwitchRow
-                label={tr("androidStorage")}
-                checked={Boolean(doc().container.android?.storage)}
-                disabled={!editable()}
-                onChange={(checked) =>
-                  mutateDoc((d) => {
-                    d.container.android = { ...(d.container.android ?? {}), storage: checked };
-                  })
-                }
-              />
-              <UiSwitchRow
-                label={tr("gpu")}
-                checked={Boolean(doc().container.android?.gpu)}
-                disabled={!editable()}
-                onChange={(checked) =>
-                  mutateDoc((d) => {
-                    d.container.android = { ...(d.container.android ?? {}), gpu: checked };
-                  })
-                }
-              />
-              <UiSwitchRow
-                label={tr("binder")}
-                checked={Boolean(doc().container.android?.binder)}
-                disabled={!editable()}
-                onChange={(checked) =>
-                  mutateDoc((d) => {
-                    d.container.android = { ...(d.container.android ?? {}), binder: checked };
-                  })
-                }
-              />
-              <UiSwitchRow
-                label={tr("x11")}
-                checked={Boolean(doc().container.android?.termux_x11)}
-                disabled={!editable()}
-                onChange={(checked) =>
-                  mutateDoc((d) => {
-                    d.container.android = { ...(d.container.android ?? {}), termux_x11: checked };
-                  })
-                }
-              />
-              <UiSwitchRow
-                label={tr("virgl")}
-                checked={Boolean(doc().container.android?.virgl)}
-                disabled={!editable()}
-                onChange={(checked) =>
-                  mutateDoc((d) => {
-                    d.container.android = { ...(d.container.android ?? {}), virgl: checked };
-                  })
-                }
-              />
-              <UiSwitchRow
-                label={tr("pulse")}
-                checked={Boolean(doc().container.android?.pulse_audio)}
-                disabled={!editable()}
-                onChange={(checked) =>
-                  mutateDoc((d) => {
-                    d.container.android = { ...(d.container.android ?? {}), pulse_audio: checked };
-                  })
-                }
-              />
-              <UiSwitchRow
-                label={tr("selinux")}
-                checked={Boolean(doc().container.android?.selinux_permissive)}
-                disabled={!editable()}
-                onChange={(checked) =>
-                  mutateDoc((d) => {
-                    d.container.android = {
-                      ...(d.container.android ?? {}),
-                      selinux_permissive: checked,
-                    };
-                  })
-                }
-              />
-              <UiButton
-                label={tr("addDevice")}
-                variant="secondary"
-                size="sm"
-                icon="plus"
-                disabled={!editable()}
-                onPress={() => {
-                  mutateDoc((d) => {
-                    d.container.mounts = [
-                      ...(d.container.mounts ?? []),
-                      { source: "/dev/", target: "/dev/", read_only: false },
-                    ];
-                  });
-                  section.set("mounts");
-                }}
-              />
-            </View>
-          </If>
+            <If when={section() === "mounts"}>
+              <View class="flex-col gap-3">
+                <Each of={doc().container.mounts ?? []} key="index">
+                  {(mount, index) => (
+                    <Card>
+                      <TextFieldPreference
+                        title={tr("mountSource")}
+                        value={mount().source ?? ""}
+                        disabled={!editable()}
+                        onChange={(e) =>
+                          mutateDoc((d) => {
+                            if (d.container.mounts?.[index()]) {
+                              d.container.mounts[index()].source = e.value;
+                            }
+                          })
+                        }
+                      />
+                      <HorizontalDivider />
+                      <TextFieldPreference
+                        title={tr("mountTarget")}
+                        value={mount().target ?? ""}
+                        disabled={!editable()}
+                        onChange={(e) =>
+                          mutateDoc((d) => {
+                            if (d.container.mounts?.[index()]) {
+                              d.container.mounts[index()].target = e.value;
+                            }
+                          })
+                        }
+                      />
+                      <HorizontalDivider />
+                      <SwitchPreference
+                        title={tr("readOnlyMount")}
+                        checked={Boolean(mount().read_only)}
+                        disabled={!editable()}
+                        onChange={(e) =>
+                          mutateDoc((d) => {
+                            if (d.container.mounts?.[index()]) {
+                              d.container.mounts[index()].read_only = e.checked;
+                            }
+                          })
+                        }
+                      />
+                      <HorizontalDivider />
+                      <View class="px-4 py-2.5 flex-row justify-end">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={!editable()}
+                          onPress={() =>
+                            mutateDoc((d) => {
+                              d.container.mounts?.splice(index(), 1);
+                            })
+                          }
+                        >
+                          {tr("remove")}
+                        </Button>
+                      </View>
+                    </Card>
+                  )}
+                </Each>
+                <View class="flex-row">
+                  <Button
+                    variant="default"
+                    size="sm"
+                    disabled={!editable()}
+                    onPress={() =>
+                      mutateDoc((d) => {
+                        d.container.mounts = [
+                          ...(d.container.mounts ?? []),
+                          { source: "", target: "", read_only: false },
+                        ];
+                      })
+                    }
+                  >
+                    {tr("addMount")}
+                  </Button>
+                </View>
+              </View>
+            </If>
 
-          <If when={section() === "resources"}>
-            <UiCard class="gap-3">
-              <UiField
-                label={tr("memoryLimit")}
-                value={String(doc().container.resources?.memory_bytes ?? "")}
-                keyboardType="numeric"
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.resources = d.container.resources ?? {};
-                    d.container.resources.memory_bytes = parseMaybeNumber(val);
-                  })
-                }
-              />
-              <UiField
-                label={tr("cpuQuota")}
-                value={String(doc().container.resources?.cpu_quota ?? "")}
-                keyboardType="numeric"
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.resources = d.container.resources ?? {};
-                    d.container.resources.cpu_quota = parseMaybeNumber(val);
-                  })
-                }
-              />
-              <UiField
-                label={tr("cpuPeriod")}
-                value={String(doc().container.resources?.cpu_period ?? "")}
-                keyboardType="numeric"
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.resources = d.container.resources ?? {};
-                    d.container.resources.cpu_period = parseMaybeNumber(val);
-                  })
-                }
-              />
-              <UiField
-                label={tr("pidLimit")}
-                value={String(doc().container.resources?.pids ?? "")}
-                keyboardType="numeric"
-                readonly={!editable()}
-                onChange={(val) =>
-                  mutateDoc((d) => {
-                    d.container.resources = d.container.resources ?? {};
-                    d.container.resources.pids = parseMaybeNumber(val);
-                  })
-                }
-              />
-            </UiCard>
-          </If>
+            <If when={section() === "devices"}>
+              <View class="flex-col gap-3">
+                <SmallTitle text={tr("androidIntegrations")} />
+                <Card>
+                  <SwitchPreference
+                    title={tr("androidStorage")}
+                    checked={Boolean(doc().container.android?.storage)}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.android = { ...(d.container.android ?? {}), storage: e.checked };
+                      })
+                    }
+                  />
+                  <HorizontalDivider />
+                  <SwitchPreference
+                    title={tr("gpu")}
+                    checked={Boolean(doc().container.android?.gpu)}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.android = { ...(d.container.android ?? {}), gpu: e.checked };
+                      })
+                    }
+                  />
+                  <HorizontalDivider />
+                  <SwitchPreference
+                    title={tr("binder")}
+                    checked={Boolean(doc().container.android?.binder)}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.android = { ...(d.container.android ?? {}), binder: e.checked };
+                      })
+                    }
+                  />
+                  <HorizontalDivider />
+                  <SwitchPreference
+                    title={tr("x11")}
+                    checked={Boolean(doc().container.android?.termux_x11)}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.android = {
+                          ...(d.container.android ?? {}),
+                          termux_x11: e.checked,
+                        };
+                      })
+                    }
+                  />
+                  <HorizontalDivider />
+                  <SwitchPreference
+                    title={tr("virgl")}
+                    checked={Boolean(doc().container.android?.virgl)}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.android = { ...(d.container.android ?? {}), virgl: e.checked };
+                      })
+                    }
+                  />
+                  <HorizontalDivider />
+                  <SwitchPreference
+                    title={tr("pulse")}
+                    checked={Boolean(doc().container.android?.pulse_audio)}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.android = {
+                          ...(d.container.android ?? {}),
+                          pulse_audio: e.checked,
+                        };
+                      })
+                    }
+                  />
+                  <HorizontalDivider />
+                  <SwitchPreference
+                    title={tr("selinux")}
+                    checked={Boolean(doc().container.android?.selinux_permissive)}
+                    disabled={!editable()}
+                    onChange={(e) =>
+                      mutateDoc((d) => {
+                        d.container.android = {
+                          ...(d.container.android ?? {}),
+                          selinux_permissive: e.checked,
+                        };
+                      })
+                    }
+                  />
+                </Card>
 
-          <If when={section() === "json"}>
-            <UiCard>
-              <UiField
-                label={tr("json")}
-                value={jsonText()}
-                multiline
-                monospace
-                readonly={!editable()}
-                onChange={(val) => {
-                  jsonText.set(val);
-                  markDirty();
-                }}
-              />
-            </UiCard>
-          </If>
-        </Scroll>
-      </If>
+                <View class="flex-row">
+                  <Button
+                    variant="default"
+                    size="sm"
+                    disabled={!editable()}
+                    onPress={() => {
+                      mutateDoc((d) => {
+                        d.container.mounts = [
+                          ...(d.container.mounts ?? []),
+                          { source: "/dev/", target: "/dev/", read_only: false },
+                        ];
+                      });
+                      section.set("mounts");
+                    }}
+                  >
+                    {tr("addDevice")}
+                  </Button>
+                </View>
+              </View>
+            </If>
 
-      <View class="gap-2 pt-2 border-t border-border">
+            <If when={section() === "resources"}>
+              <Card>
+                <TextFieldPreference
+                  title={tr("memoryLimit")}
+                  value={String(doc().container.resources?.memory_bytes ?? "")}
+                  disabled={!editable()}
+                  onChange={(e) =>
+                    mutateDoc((d) => {
+                      d.container.resources = d.container.resources ?? {};
+                      d.container.resources.memory_bytes = parseMaybeNumber(e.value);
+                    })
+                  }
+                />
+                <HorizontalDivider />
+                <TextFieldPreference
+                  title={tr("cpuQuota")}
+                  value={String(doc().container.resources?.cpu_quota ?? "")}
+                  disabled={!editable()}
+                  onChange={(e) =>
+                    mutateDoc((d) => {
+                      d.container.resources = d.container.resources ?? {};
+                      d.container.resources.cpu_quota = parseMaybeNumber(e.value);
+                    })
+                  }
+                />
+                <HorizontalDivider />
+                <TextFieldPreference
+                  title={tr("cpuPeriod")}
+                  value={String(doc().container.resources?.cpu_period ?? "")}
+                  disabled={!editable()}
+                  onChange={(e) =>
+                    mutateDoc((d) => {
+                      d.container.resources = d.container.resources ?? {};
+                      d.container.resources.cpu_period = parseMaybeNumber(e.value);
+                    })
+                  }
+                />
+                <HorizontalDivider />
+                <TextFieldPreference
+                  title={tr("pidLimit")}
+                  value={String(doc().container.resources?.pids ?? "")}
+                  disabled={!editable()}
+                  onChange={(e) =>
+                    mutateDoc((d) => {
+                      d.container.resources = d.container.resources ?? {};
+                      d.container.resources.pids = parseMaybeNumber(e.value);
+                    })
+                  }
+                />
+              </Card>
+            </If>
+
+            <If when={section() === "json"}>
+              <Card padded>
+                <View class="gap-2">
+                  <MiuixText textType="footnote1" tone="muted" weight="semibold">
+                    {tr("json")}
+                  </MiuixText>
+                  <Input
+                    value={jsonText()}
+                    multiline
+                    readonly={!editable()}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    accessibilityLabel={tr("json")}
+                    onChange={(e) => {
+                      jsonText.set(e.value);
+                      markDirty();
+                    }}
+                    class="min-h-64 rounded-[12px] border border-border bg-background px-3 py-2.5 text-xs font-mono text-foreground"
+                  />
+                </View>
+              </Card>
+            </If>
+          </View>
+        </If>
+
         <If when={feedback()}>
-          {(msg) => <UiNotice message={msg()} tone="error" />}
+          {(msg) => <MiuixBanner message={msg()} tone="error" />}
         </If>
         <If when={!feedback() && validFlag()}>
-          <UiNotice message={tr("validConfig")} tone="success" />
+          <MiuixBanner message={tr("validConfig")} tone="success" />
         </If>
         <If when={!feedback() && !validFlag() && isRunning()}>
-          <UiNotice message={tr("stopToEdit")} tone="info" />
+          <MiuixBanner message={tr("stopToEdit")} tone="info" />
         </If>
 
-        <View class="flex-row flex-wrap items-center justify-end gap-2">
-          <If when={isExisting}>
-            <UiButton
-              label={tr("deleteConfig")}
-              variant="destructive"
+        <Card padded>
+          <View class="flex-row flex-wrap items-center justify-end gap-2">
+            <If when={isExisting}>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={!writable()}
+                onPress={() => deleteDialogOpen.set(true)}
+              >
+                {tr("deleteConfig")}
+              </Button>
+            </If>
+            <Button
+              variant="default"
               size="sm"
-              icon="trash"
+              disabled={!editable()}
+              loading={busy()}
+              onPress={() => validateConfig().catch(() => {})}
+            >
+              {tr("validate")}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
               disabled={!writable()}
-              onPress={() => deleteConfig().catch(() => {})}
-            />
-          </If>
-          <UiButton
-            label={tr("validate")}
-            variant="secondary"
-            size="sm"
-            disabled={!editable()}
-            busy={busy()}
-            onPress={() => validateConfig().catch(() => {})}
-          />
-          <UiButton
-            label={tr("save")}
-            variant="primary"
-            size="sm"
-            icon="check"
-            disabled={!writable()}
-            busy={busy()}
-            onPress={() => saveConfig().catch(() => {})}
-          />
-        </View>
-      </View>
+              loading={busy()}
+              onPress={() => saveConfig().catch(() => {})}
+            >
+              {tr("save")}
+            </Button>
+          </View>
+        </Card>
+      </MiuixPage>
+
+      <Dialog
+        open={deleteDialogOpen()}
+        title={
+          props.container ? tr("confirmDeleteConfig", { name: props.container }) : undefined
+        }
+        cancelText={tr("cancel")}
+        confirmText={tr("deleteConfig")}
+        destructive
+        centerInContent={platform.desktop}
+        onOpenChange={(e) => deleteDialogOpen.set(e.open)}
+        onCancel={() => deleteDialogOpen.set(false)}
+        onConfirm={() => {
+          deleteDialogOpen.set(false);
+          performDeleteConfig().catch(() => {});
+        }}
+      />
     </View>
   );
 }

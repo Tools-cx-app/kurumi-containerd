@@ -1,4 +1,13 @@
-import { Scroll, Text, View } from "nsh";
+import { signal, View } from "nsh";
+import {
+  ArrowPreference,
+  Card,
+  HorizontalDivider,
+  Icon,
+  IconButton,
+  MiuixText,
+  SmallTitle,
+} from "nsh-miuix";
 import { tr } from "../i18n";
 import {
   apiVersion,
@@ -15,10 +24,13 @@ import {
   refreshTasks,
   statsMap,
   tasks,
+  transportLabel,
 } from "../state/store";
-import { Sparkline, UiBadge, UiButton, UiCard, UiEmpty, UiSectionTitle } from "../ui/primitives";
+import { MiuixEmpty, MiuixPage, Sparkline, StatusBadge } from "../ui/miuix";
 
 export function OverviewPage() {
+  const refreshing = signal(false);
+
   const totalCount = () => containers().length;
   const activeCount = () => containers().filter((c) => c.active).length;
   const stoppedCount = () => totalCount() - activeCount();
@@ -34,168 +46,179 @@ export function OverviewPage() {
   const recentTasks = () => tasks().slice(0, 4);
   const topContainers = () => containers().slice(0, 6);
 
+  const doRefresh = () => {
+    if (refreshing()) return;
+    refreshing.set(true);
+    Promise.all([refreshContainers(), refreshTasks()])
+      .catch(() => {})
+      .finally(() => refreshing.set(false));
+  };
+
   return (
-    <Scroll class="flex-1" contentClass="p-4 gap-4 pb-8">
-      <View class="flex-row flex-wrap items-center justify-between gap-2">
-        <View class="flex-row flex-wrap items-center gap-2">
-          <UiBadge
-            label={
-              reconnectingCount() > 0
-                ? tr("reconnecting")
-                : daemonAvailable()
-                  ? tr("connected")
-                  : tr("offline")
-            }
-            tone={
-              reconnectingCount() > 0
-                ? "warning"
-                : daemonAvailable()
-                  ? "success"
-                  : "danger"
-            }
-          />
-          <If when={readOnly()}>
-            <UiBadge label={tr("readOnly")} tone="info" />
-          </If>
-          <If when={apiVersion()}>
-            <UiBadge label={`v${apiVersion()}`} tone="neutral" />
-          </If>
-        </View>
-        <UiButton
-          label={tr("refresh")}
-          variant="outline"
-          size="sm"
-          icon="refresh"
-          onPress={() => {
-            refreshContainers().catch(() => {});
-            refreshTasks().catch(() => {});
-          }}
+    <MiuixPage
+      title={tr("overview")}
+      subtitle={transportLabel()}
+      primary
+      pullToRefresh
+      refreshing={refreshing()}
+      onRefresh={doRefresh}
+      actions={
+        <IconButton
+          icon="Refresh"
+          accessibilityLabel={tr("refresh")}
+          onPress={doRefresh}
         />
+      }
+    >
+      <View class="flex-row flex-wrap items-center gap-2 px-1">
+        <StatusBadge
+          label={
+            reconnectingCount() > 0
+              ? tr("reconnecting")
+              : daemonAvailable()
+                ? tr("connected")
+                : tr("offline")
+          }
+          tone={
+            reconnectingCount() > 0
+              ? "warning"
+              : daemonAvailable()
+                ? "success"
+                : "danger"
+          }
+        />
+        <StatusBadge label={transportLabel()} tone="info" />
+        <If when={readOnly()}>
+          <StatusBadge label={tr("readOnly")} tone="warning" />
+        </If>
+        <If when={apiVersion()}>
+          <StatusBadge label={`v${apiVersion()}`} tone="neutral" />
+        </If>
       </View>
 
       <View class="flex-row flex-wrap gap-3">
-        <UiCard class="flex-1 min-w-[100px] gap-1">
-          <Text class="text-xs font-medium text-muted-foreground">{tr("totalContainers")}</Text>
-          <Text class="text-2xl font-bold text-foreground">{String(totalCount())}</Text>
-        </UiCard>
-        <UiCard class="flex-1 min-w-[100px] gap-1">
-          <Text class="text-xs font-medium text-muted-foreground">{tr("activeContainers")}</Text>
-          <Text class="text-2xl font-bold text-chart-1">{String(activeCount())}</Text>
-        </UiCard>
-        <UiCard class="flex-1 min-w-[100px] gap-1">
-          <Text class="text-xs font-medium text-muted-foreground">{tr("stoppedContainers")}</Text>
-          <Text class="text-2xl font-bold text-muted-foreground">{String(stoppedCount())}</Text>
-        </UiCard>
+        <Card padded class="flex-1 min-w-[100px]">
+          <View class="gap-1">
+            <MiuixText textType="footnote1" tone="muted">
+              {tr("totalContainers")}
+            </MiuixText>
+            <MiuixText textType="title2" weight="bold">
+              {String(totalCount())}
+            </MiuixText>
+          </View>
+        </Card>
+        <Card padded class="flex-1 min-w-[100px]">
+          <View class="gap-1">
+            <MiuixText textType="footnote1" tone="muted">
+              {tr("activeContainers")}
+            </MiuixText>
+            <MiuixText textType="title2" weight="bold" class="text-primary">
+              {String(activeCount())}
+            </MiuixText>
+          </View>
+        </Card>
+        <Card padded class="flex-1 min-w-[100px]">
+          <View class="gap-1">
+            <MiuixText textType="footnote1" tone="muted">
+              {tr("stoppedContainers")}
+            </MiuixText>
+            <MiuixText textType="title2" weight="bold" tone="muted">
+              {String(stoppedCount())}
+            </MiuixText>
+          </View>
+        </Card>
       </View>
 
       <View class="flex-row flex-wrap gap-3">
-        <UiCard class="flex-1 min-w-[240px]">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-xs font-semibold text-muted-foreground">{tr("cpu")}</Text>
-            <Text class="text-sm font-bold text-foreground">{formatPercent(latestCpu())}</Text>
+        <Card padded class="flex-1 min-w-[240px]">
+          <View class="gap-2">
+            <View class="flex-row items-center justify-between">
+              <MiuixText textType="footnote1" tone="muted" weight="semibold">
+                {tr("cpu")}
+              </MiuixText>
+              <MiuixText textType="headline2" weight="bold">
+                {formatPercent(latestCpu())}
+              </MiuixText>
+            </View>
+            <Sparkline values={cpuHistory()} colorToken="primary" height={60} />
           </View>
-          <Sparkline values={cpuHistory()} colorToken="chart-1" height={64} />
-        </UiCard>
+        </Card>
 
-        <UiCard class="flex-1 min-w-[240px]">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-xs font-semibold text-muted-foreground">{tr("memory")}</Text>
-            <Text class="text-sm font-bold text-foreground">{formatBytes(latestMemory())}</Text>
+        <Card padded class="flex-1 min-w-[240px]">
+          <View class="gap-2">
+            <View class="flex-row items-center justify-between">
+              <MiuixText textType="footnote1" tone="muted" weight="semibold">
+                {tr("memory")}
+              </MiuixText>
+              <MiuixText textType="headline2" weight="bold">
+                {formatBytes(latestMemory())}
+              </MiuixText>
+            </View>
+            <Sparkline values={memoryHistory()} colorToken="success" height={60} />
           </View>
-          <Sparkline values={memoryHistory()} colorToken="chart-2" height={64} />
-        </UiCard>
+        </Card>
       </View>
 
-      <UiSectionTitle
-        title={tr("containers")}
-        right={
-          <UiButton
-            label={tr("all")}
-            variant="ghost"
-            size="sm"
-            onPress={() => navigateTo({ name: "containers" }, { reset: true })}
-          />
-        }
-      />
-
+      <SmallTitle text={tr("containers")} />
       <If
         when={topContainers().length > 0}
-        else={<UiEmpty icon="containers" title={tr("empty")} />}
+        else={<MiuixEmpty icon="Layers" title={tr("empty")} />}
       >
-        <View class="gap-2.5">
+        <Card>
           <Each of={topContainers()} key={(item) => item.name}>
-            {(item) => {
+            {(item, index) => {
               const metrics = () => statsMap()[item().name];
               return (
-                <UiCard onPress={() => navigateTo({ name: "detail", container: item().name })}>
-                  <View class="flex-row items-center justify-between gap-2">
-                    <Text class="text-base font-semibold text-foreground">{item().name}</Text>
-                    <UiBadge
-                      label={item().active ? tr("running") : tr("stopped")}
-                      tone={item().active ? "success" : "neutral"}
-                    />
-                  </View>
-                  <View class="flex-row flex-wrap items-center gap-4">
-                    <Text class="text-xs text-muted-foreground">
-                      PID: {item().pid ?? "—"}
-                    </Text>
-                    <Text class="text-xs text-muted-foreground">
-                      {tr("cpu")}: {formatPercent(metrics()?.cpu?.usage_percent)}
-                    </Text>
-                    <Text class="text-xs text-muted-foreground">
-                      {tr("memory")}: {formatBytes(metrics()?.memory?.usage_bytes)}
-                    </Text>
-                  </View>
-                </UiCard>
+                <View>
+                  <If when={index() > 0}>
+                    <HorizontalDivider />
+                  </If>
+                  <ArrowPreference
+                    title={item().name}
+                    summary={`PID ${item().pid ?? "—"} · ${tr("cpu")} ${formatPercent(metrics()?.cpu?.usage_percent)} · ${tr("memory")} ${formatBytes(metrics()?.memory?.usage_bytes)}`}
+                    endText={item().active ? tr("running") : tr("stopped")}
+                    startAction={<Icon name="Layers" size="md" />}
+                    onPress={() => navigateTo({ name: "detail", container: item().name })}
+                  />
+                </View>
               );
             }}
           </Each>
-        </View>
+          <If when={totalCount() > topContainers().length}>
+            <HorizontalDivider />
+            <ArrowPreference
+              title={tr("all")}
+              endText={String(totalCount())}
+              onPress={() => navigateTo({ name: "containers" }, { reset: true })}
+            />
+          </If>
+        </Card>
       </If>
 
-      <UiSectionTitle
-        title={tr("recentTasks")}
-        right={
-          <UiButton
-            label={tr("tasks")}
-            variant="ghost"
-            size="sm"
-            onPress={() => navigateTo({ name: "tasks" }, { reset: true })}
-          />
-        }
-      />
-
+      <SmallTitle text={tr("recentTasks")} />
       <If
         when={recentTasks().length > 0}
-        else={<UiEmpty icon="tasks" title={tr("noTasks")} />}
+        else={<MiuixEmpty icon="Tasks" title={tr("noTasks")} />}
       >
-        <View class="gap-2">
+        <Card>
           <Each of={recentTasks()} key={(item) => item.id}>
-            {(item) => (
-              <UiCard onPress={() => navigateTo({ name: "task", id: item().id })}>
-                <View class="flex-row items-center justify-between gap-2">
-                  <View class="flex-1 gap-0.5">
-                    <Text class="text-sm font-semibold text-foreground">{item().container}</Text>
-                    <Text class="text-xs text-muted-foreground">
-                      {item().operation} · {item().phase}
-                    </Text>
-                  </View>
-                  <UiBadge
-                    label={item().status}
-                    tone={
-                      item().status === "completed"
-                        ? "success"
-                        : item().status === "failed"
-                          ? "danger"
-                          : "info"
-                    }
-                  />
-                </View>
-              </UiCard>
+            {(item, index) => (
+              <View>
+                <If when={index() > 0}>
+                  <HorizontalDivider />
+                </If>
+                <ArrowPreference
+                  title={item().container}
+                  summary={`${item().operation} · ${item().phase}`}
+                  endText={item().status}
+                  startAction={<Icon name="Tasks" size="md" />}
+                  onPress={() => navigateTo({ name: "task", id: item().id })}
+                />
+              </View>
             )}
           </Each>
-        </View>
+        </Card>
       </If>
-    </Scroll>
+    </MiuixPage>
   );
 }

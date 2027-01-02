@@ -75,13 +75,14 @@ jobs:
         uses: native-shell/setup-nsh@v1
         with:
           version: v0.12.0
-      - name: Cache native app Cargo artifacts
+      - name: Cache native app Cargo and NSH artifacts
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
+            ~/.nsh/nshms
             app/target
             app/ext/kurumidroid-native/target
           key: ${{ runner.os }}-nsh-app-check-${{ hashFiles('app/ext/kurumidroid-native/Cargo.toml', 'app/nsh.json') }}

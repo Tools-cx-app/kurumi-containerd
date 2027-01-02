@@ -1,6 +1,18 @@
-import { Clipboard, Scroll, signal, Text, View } from "nsh";
-import { tr } from "../i18n";
-import { canWrite, errorMessage, getClient, showNotice } from "../state/store";
+import { Clipboard, signal, View } from "nsh";
+import {
+  Badge,
+  BasicComponent,
+  Button,
+  Card,
+  HorizontalDivider,
+  IconButton,
+  MiuixText,
+  SmallTitle,
+  Tab,
+  TabRow,
+  TextButton,
+  TextField,
+} from "nsh-miuix";
 import {
   ApiError,
   type ServiceManager,
@@ -8,7 +20,9 @@ import {
   type ServicectlStatusSummary,
   type ServiceUnit,
 } from "../api/types";
-import { UiBadge, UiButton, UiCard, UiEmpty, UiField, UiKeyValue, UiNotice, UiTabs } from "../ui/primitives";
+import { tr } from "../i18n";
+import { canWrite, errorMessage, getClient, showNotice } from "../state/store";
+import { MiuixBanner, MiuixEmpty, MiuixKeyValueRow, MiuixPage, StatusBadge } from "../ui/miuix";
 
 function replyMessage(reply: ServiceReply, manager: ServiceManager): string {
   if (reply.status === 126 || reply.status === 127) {
@@ -36,13 +50,6 @@ export function ServicesPage(props: { container: string; initialManager: Service
   const outputText = signal<string>("");
   const loading = signal<boolean>(false);
   const busy = signal<boolean>(false);
-
-  const managerItems = () =>
-    [
-      { value: "servicectl", label: "servicectl" },
-      { value: "openrc", label: "OpenRC" },
-      { value: "systemd", label: "systemd" },
-    ] as const satisfies readonly { value: ServiceManager; label: string }[];
 
   const fetchList = async (mgr: ServiceManager) => {
     const client = getClient();
@@ -146,130 +153,160 @@ export function ServicesPage(props: { container: string; initialManager: Service
   const targetUnit = () => manualUnit().trim() || selectedUnit();
 
   return (
-    <Scroll class="flex-1" contentClass="p-4 gap-4 pb-8">
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-lg font-bold text-foreground">
-          {tr("services")} · {props.container}
-        </Text>
-        <UiButton
-          label={tr("refresh")}
-          variant="outline"
-          size="sm"
-          icon="refresh"
-          busy={loading()}
+    <MiuixPage
+      title={`${tr("services")} · ${props.container}`}
+      actions={
+        <IconButton
+          icon="Refresh"
+          disabled={loading()}
+          accessibilityLabel={tr("refresh")}
           onPress={() => fetchList(manager()).catch(() => {})}
         />
-      </View>
-
-      <UiTabs
-        items={managerItems()}
+      }
+    >
+      <TabRow
+        variant="contour"
         value={manager()}
-        onChange={(next) => {
-          manager.set(next);
-          fetchList(next).catch(() => {});
-        }}
         accessibilityLabel={tr("services")}
-      />
+        onChange={(e) => {
+          if (
+            e.value === "servicectl" ||
+            e.value === "openrc" ||
+            e.value === "systemd"
+          ) {
+            manager.set(e.value);
+            fetchList(e.value).catch(() => {});
+          }
+        }}
+      >
+        <Tab value="servicectl">servicectl</Tab>
+        <Tab value="openrc">OpenRC</Tab>
+        <Tab value="systemd">systemd</Tab>
+      </TabRow>
 
       <If when={manager() === "openrc"}>
-        <UiNotice message={tr("openrcRunlevel")} tone="info" />
+        <MiuixBanner message={tr("openrcRunlevel")} tone="info" />
       </If>
 
-      <UiCard class="gap-3">
-        <UiField
-          label={tr("unit")}
-          value={manualUnit()}
-          placeholder={tr("unitPlaceholder")}
-          onChange={(v) => manualUnit.set(v)}
-        />
-        <View class="flex-row flex-wrap items-center gap-2">
-          <UiButton
-            label={tr("status")}
-            variant="secondary"
-            size="sm"
-            disabled={!canWrite(props.container) || !targetUnit()}
-            busy={busy()}
-            onPress={() => runAction(targetUnit(), "status").catch(() => {})}
+      <Card padded>
+        <View class="flex-col gap-3">
+          <TextField
+            value={manualUnit()}
+            label={tr("unit")}
+            placeholder={tr("unitPlaceholder")}
+            onChange={(e) => manualUnit.set(e.value)}
           />
-          <UiButton
-            label={tr("start")}
-            variant="primary"
-            size="sm"
-            disabled={!canWrite(props.container) || !targetUnit()}
-            busy={busy()}
-            onPress={() => runAction(targetUnit(), "start").catch(() => {})}
-          />
-          <UiButton
-            label={tr("restart")}
-            variant="secondary"
-            size="sm"
-            disabled={!canWrite(props.container) || !targetUnit()}
-            busy={busy()}
-            onPress={() => runAction(targetUnit(), "restart").catch(() => {})}
-          />
-          <UiButton
-            label={tr("stop")}
-            variant="destructive"
-            size="sm"
-            disabled={!canWrite(props.container) || !targetUnit()}
-            busy={busy()}
-            onPress={() => runAction(targetUnit(), "stop").catch(() => {})}
-          />
-          <UiButton
-            label={tr("enable")}
-            variant="outline"
-            size="sm"
-            disabled={!canWrite(props.container) || !targetUnit()}
-            busy={busy()}
-            onPress={() => runAction(targetUnit(), "enable").catch(() => {})}
-          />
-          <UiButton
-            label={tr("disable")}
-            variant="outline"
-            size="sm"
-            disabled={!canWrite(props.container) || !targetUnit()}
-            busy={busy()}
-            onPress={() => runAction(targetUnit(), "disable").catch(() => {})}
-          />
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Button
+              variant="default"
+              size="sm"
+              disabled={!canWrite(props.container) || !targetUnit()}
+              loading={busy()}
+              onPress={() => runAction(targetUnit(), "status").catch(() => {})}
+            >
+              {tr("status")}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!canWrite(props.container) || !targetUnit()}
+              loading={busy()}
+              onPress={() => runAction(targetUnit(), "start").catch(() => {})}
+            >
+              {tr("start")}
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              disabled={!canWrite(props.container) || !targetUnit()}
+              loading={busy()}
+              onPress={() => runAction(targetUnit(), "restart").catch(() => {})}
+            >
+              {tr("restart")}
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={!canWrite(props.container) || !targetUnit()}
+              loading={busy()}
+              onPress={() => runAction(targetUnit(), "stop").catch(() => {})}
+            >
+              {tr("stop")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!canWrite(props.container) || !targetUnit()}
+              loading={busy()}
+              onPress={() => runAction(targetUnit(), "enable").catch(() => {})}
+            >
+              {tr("enable")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!canWrite(props.container) || !targetUnit()}
+              loading={busy()}
+              onPress={() => runAction(targetUnit(), "disable").catch(() => {})}
+            >
+              {tr("disable")}
+            </Button>
+          </View>
         </View>
-      </UiCard>
+      </Card>
 
       <If when={summary()}>
         {(s) => (
-          <UiCard class="gap-1">
-            <Text class="text-sm font-semibold text-foreground">{selectedUnit()}</Text>
-            <UiKeyValue label={tr("status")} value={s().runtime_state ?? "—"} />
-            <UiKeyValue label="Health" value={s().aggregate_health ?? "—"} />
-            <UiKeyValue label={tr("enable")} value={s().enabled_state ?? "—"} />
-            <UiKeyValue label="PID" value={s().main_pid ? String(s().main_pid) : "—"} mono />
-          </UiCard>
+          <View class="flex-col gap-1">
+            <SmallTitle text={selectedUnit()} />
+            <Card>
+              <MiuixKeyValueRow label={tr("status")} value={s().runtime_state ?? "—"} />
+              <HorizontalDivider />
+              <MiuixKeyValueRow label="Health" value={s().aggregate_health ?? "—"} />
+              <HorizontalDivider />
+              <MiuixKeyValueRow label={tr("enable")} value={s().enabled_state ?? "—"} />
+              <HorizontalDivider />
+              <MiuixKeyValueRow
+                label="PID"
+                value={s().main_pid ? String(s().main_pid) : "—"}
+                mono
+              />
+            </Card>
+          </View>
         )}
       </If>
 
       <If when={outputText()}>
-        <UiCard class="gap-2">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-xs font-semibold text-muted-foreground">{tr("status")}</Text>
-            <UiButton
-              label={tr("copyOutput")}
-              variant="ghost"
-              size="sm"
-              onPress={() => {
-                Clipboard.writeText(outputText())
-                  .then(() => showNotice(tr("copied"), "success"))
-                  .catch(() => {});
-              }}
-            />
+        <Card padded>
+          <View class="flex-col gap-2">
+            <View class="flex-row items-center justify-between">
+              <MiuixText textType="footnote1" tone="muted" weight="semibold">
+                {tr("status")}
+              </MiuixText>
+              <TextButton
+                variant="primary"
+                size="sm"
+                onPress={() => {
+                  Clipboard.writeText(outputText())
+                    .then(() => showNotice(tr("copied"), "success"))
+                    .catch(() => {});
+                }}
+              >
+                {tr("copyOutput")}
+              </TextButton>
+            </View>
+            <MiuixText textType="footnote1" class="font-mono">
+              {outputText()}
+            </MiuixText>
           </View>
-          <Text class="text-xs font-mono text-foreground">{outputText()}</Text>
-        </UiCard>
+        </Card>
       </If>
 
       <If
         when={units().length > 0}
-        else={<UiEmpty icon="services" title={loading() ? tr("loading") : tr("noServices")} />}
+        else={<MiuixEmpty icon="Tune" title={loading() ? tr("loading") : tr("noServices")} />}
       >
-        <View class="gap-2.5">
+        <View class="flex-col gap-3">
           <Each of={units()} key={(u) => u.unit}>
             {(u) => {
               const active = () =>
@@ -277,59 +314,60 @@ export function ServicesPage(props: { container: string; initialManager: Service
                 u().runtime_state === "started" ||
                 u().runtime_state === "running";
               return (
-                <UiCard>
-                  <View
-                    role="button"
+                <Card>
+                  <BasicComponent
+                    title={u().unit}
+                    summary={u().description ?? undefined}
+                    endAction={
+                      <View class="flex-row items-center gap-1.5">
+                        <StatusBadge
+                          label={u().runtime_state}
+                          tone={active() ? "success" : "neutral"}
+                        />
+                        <If when={u().enabled_state}>
+                          <Badge variant="default" text={u().enabled_state} />
+                        </If>
+                      </View>
+                    }
                     onPress={() => {
                       selectedUnit.set(u().unit);
                       manualUnit.set(u().unit);
                       runAction(u().unit, "status").catch(() => {});
                     }}
-                    class="gap-1.5"
-                  >
-                    <View class="flex-row items-center justify-between gap-2">
-                      <Text class="text-sm font-semibold text-foreground">{u().unit}</Text>
-                      <View class="flex-row items-center gap-1.5">
-                        <UiBadge label={u().runtime_state} tone={active() ? "success" : "neutral"} />
-                        <If when={u().enabled_state}>
-                          <UiBadge label={u().enabled_state} tone="info" />
-                        </If>
-                      </View>
-                    </View>
-                    <If when={u().description}>
-                      {(desc) => <Text class="text-xs text-muted-foreground">{desc()}</Text>}
-                    </If>
-                  </View>
-
-                  <View class="flex-row flex-wrap items-center gap-1.5 pt-1 border-t border-border/60">
-                    <UiButton
-                      label={tr("start")}
-                      variant="secondary"
+                  />
+                  <HorizontalDivider />
+                  <View class="flex-row flex-wrap items-center gap-2 px-4 py-2.5">
+                    <Button
+                      variant="primary"
                       size="sm"
                       disabled={!canWrite(props.container) || busy()}
                       onPress={() => runAction(u().unit, "start").catch(() => {})}
-                    />
-                    <UiButton
-                      label={tr("restart")}
-                      variant="outline"
+                    >
+                      {tr("start")}
+                    </Button>
+                    <Button
+                      variant="default"
                       size="sm"
                       disabled={!canWrite(props.container) || busy()}
                       onPress={() => runAction(u().unit, "restart").catch(() => {})}
-                    />
-                    <UiButton
-                      label={tr("stop")}
+                    >
+                      {tr("restart")}
+                    </Button>
+                    <Button
                       variant="destructive"
                       size="sm"
                       disabled={!canWrite(props.container) || busy()}
                       onPress={() => runAction(u().unit, "stop").catch(() => {})}
-                    />
+                    >
+                      {tr("stop")}
+                    </Button>
                   </View>
-                </UiCard>
+                </Card>
               );
             }}
           </Each>
         </View>
       </If>
-    </Scroll>
+    </MiuixPage>
   );
 }

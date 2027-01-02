@@ -1,5 +1,17 @@
-import { List, signal, Text, View } from "nsh";
-import { AlertDialog, Input } from "nsh/base";
+import { platform, signal, View } from "nsh";
+import {
+  BasicComponent,
+  Button,
+  Card,
+  Dialog,
+  HorizontalDivider,
+  Icon,
+  IconButton,
+  SearchBar,
+  Tab,
+  TabRow,
+} from "nsh-miuix";
+import type { ContainerSummary } from "../api/types";
 import { tr } from "../i18n";
 import {
   canWrite,
@@ -13,21 +25,15 @@ import {
   runContainerAction,
   statsMap,
 } from "../state/store";
-import type { ContainerSummary } from "../api/types";
-import { UiBadge, UiButton, UiCard, UiEmpty, UiTabs } from "../ui/primitives";
+import { MiuixEmpty, MiuixPage, StatusBadge } from "../ui/miuix";
 
 type FilterKind = "all" | "running" | "stopped";
 
 export function ContainersPage() {
   const filter = signal<FilterKind>("all");
   const query = signal("");
-
-  const filterItems = () =>
-    [
-      { value: "all", label: tr("all") },
-      { value: "running", label: tr("running") },
-      { value: "stopped", label: tr("stopped") },
-    ] as const satisfies readonly { value: FilterKind; label: string }[];
+  const refreshing = signal(false);
+  const pendingAction = signal<{ name: string; action: "stop" | "restart" } | null>(null);
 
   const filtered = (): ContainerSummary[] => {
     const q = query().trim().toLowerCase();
@@ -40,146 +46,179 @@ export function ContainersPage() {
     });
   };
 
-  const confirmAndRun = async (name: string, action: "stop" | "restart") => {
-    const result = await AlertDialog.show({
-      title: tr(action === "stop" ? "confirmStop" : "confirmRestart", { name }),
-      actions: [
-        { id: "cancel", label: tr("cancel"), role: "cancel" },
-        {
-          id: "confirm",
-          label: tr(action),
-          role: action === "stop" ? "destructive" : "default",
-        },
-      ],
-    });
-    if (result.action === "confirm") {
-      await runContainerAction(name, action);
-    }
+  const doRefresh = () => {
+    if (refreshing()) return;
+    refreshing.set(true);
+    refreshContainers()
+      .catch(() => {})
+      .finally(() => refreshing.set(false));
   };
 
   return (
-    <View class="flex-1 gap-3 p-4">
-      <View class="flex-row flex-wrap items-center gap-2">
-        <View class="flex-1 min-w-[180px]">
-          <Input
-            value={query()}
-            placeholder={tr("search")}
-            autoCapitalize="none"
-            autoCorrect={false}
-            accessibilityLabel={tr("search")}
-            testID="containers-search"
-            onChange={(e) => query.set(e.value)}
-            class="min-h-10 rounded-(--radius) border border-input bg-card px-3 py-2 text-sm text-foreground"
-          />
-        </View>
-        <UiButton
-          label={tr("create")}
-          variant="primary"
-          size="md"
-          icon="plus"
-          disabled={!canWrite()}
-          testID="create-config-button"
-          onPress={() => navigateTo({ name: "config", container: null })}
-        />
-        <UiButton
-          label={tr("refresh")}
-          variant="outline"
-          size="md"
-          icon="refresh"
-          onPress={() => refreshContainers().catch(() => {})}
-        />
-      </View>
-
-      <UiTabs
-        items={filterItems()}
-        value={filter()}
-        onChange={(v) => filter.set(v)}
-        accessibilityLabel={tr("containers")}
-      />
-
-      <List
-        each={filtered()}
-        keyExtractor={(item) => item.name}
-        estimatedItemSize={124}
-        class="flex-1"
-        contentClass="gap-3 pb-6"
-        empty={
-          <UiEmpty
-            icon="containers"
-            title={containersLoaded() ? (containers().length === 0 ? tr("empty") : tr("noMatch")) : tr("loading")}
-          />
+    <View class="flex-1 min-h-0 flex-col">
+      <MiuixPage
+        title={tr("containers")}
+        primary
+        pullToRefresh
+        refreshing={refreshing()}
+        onRefresh={doRefresh}
+        actions={
+          <View class="flex-row items-center gap-1.5">
+            <IconButton
+              icon="Add"
+              disabled={!canWrite()}
+              accessibilityLabel={tr("create")}
+              testID="create-config-button"
+              onPress={() => navigateTo({ name: "config", container: null })}
+            />
+            <IconButton
+              icon="Refresh"
+              accessibilityLabel={tr("refresh")}
+              onPress={doRefresh}
+            />
+          </View>
         }
       >
-        {(item) => {
-          const metrics = () => statsMap()[item().name];
-          const busy = () => isContainerBusy(item().name);
-          const writable = () => canWrite(item().name);
-          return (
-            <UiCard>
-              <View
-                role="button"
-                onPress={() => navigateTo({ name: "detail", container: item().name })}
-                class="gap-2"
-              >
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text class="text-base font-semibold text-foreground">{item().name}</Text>
-                  <UiBadge
-                    label={busy() ? tr("working") : item().active ? tr("running") : tr("stopped")}
-                    tone={busy() ? "warning" : item().active ? "success" : "neutral"}
-                  />
-                </View>
+        <SearchBar
+          value={query()}
+          placeholder={tr("search")}
+          cancelText={tr("cancel")}
+          testID="containers-search"
+          onChange={(e) => query.set(e.value)}
+        />
 
-                <View class="flex-row flex-wrap items-center gap-4">
-                  <Text class="text-xs text-muted-foreground">PID: {item().pid ?? "—"}</Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {tr("cpu")}: {formatPercent(metrics()?.cpu?.usage_percent)}
-                  </Text>
-                  <Text class="text-xs text-muted-foreground">
-                    {tr("memory")}: {formatBytes(metrics()?.memory?.usage_bytes)}
-                  </Text>
-                </View>
-              </View>
+        <TabRow
+          variant="contour"
+          value={filter()}
+          accessibilityLabel={tr("containers")}
+          onChange={(e) => {
+            if (e.value === "all" || e.value === "running" || e.value === "stopped") {
+              filter.set(e.value);
+            }
+          }}
+        >
+          <Tab value="all">{tr("all")}</Tab>
+          <Tab value="running">{tr("running")}</Tab>
+          <Tab value="stopped">{tr("stopped")}</Tab>
+        </TabRow>
 
-              <View class="flex-row flex-wrap items-center gap-2 pt-1 border-t border-border/60">
-                <If when={!item().active}>
-                  <UiButton
-                    label={tr("start")}
-                    variant="primary"
-                    size="sm"
-                    icon="play"
-                    disabled={!writable()}
-                    onPress={() => runContainerAction(item().name, "start")}
-                  />
-                </If>
-                <If when={item().active}>
-                  <UiButton
-                    label={tr("restart")}
-                    variant="secondary"
-                    size="sm"
-                    icon="restart"
-                    disabled={!writable()}
-                    onPress={() => confirmAndRun(item().name, "restart").catch(() => {})}
-                  />
-                  <UiButton
-                    label={tr("stop")}
-                    variant="destructive"
-                    size="sm"
-                    icon="stop"
-                    disabled={!writable()}
-                    onPress={() => confirmAndRun(item().name, "stop").catch(() => {})}
-                  />
-                </If>
-                <UiButton
-                  label={tr("details")}
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => navigateTo({ name: "detail", container: item().name })}
-                />
-              </View>
-            </UiCard>
-          );
+        <If
+          when={filtered().length > 0}
+          else={
+            <MiuixEmpty
+              icon="Layers"
+              title={
+                containersLoaded()
+                  ? containers().length === 0
+                    ? tr("empty")
+                    : tr("noMatch")
+                  : tr("loading")
+              }
+            />
+          }
+        >
+          <View class="flex-col gap-3">
+            <Each of={filtered()} key={(item) => item.name}>
+              {(item) => {
+                const metrics = () => statsMap()[item().name];
+                const busy = () => isContainerBusy(item().name);
+                const writable = () => canWrite(item().name);
+                return (
+                  <Card>
+                    <BasicComponent
+                      title={item().name}
+                      summary={`PID ${item().pid ?? "—"} · ${tr("cpu")} ${formatPercent(metrics()?.cpu?.usage_percent)} · ${tr("memory")} ${formatBytes(metrics()?.memory?.usage_bytes)}`}
+                      startAction={<Icon name="Layers" size="md" />}
+                      endAction={
+                        <StatusBadge
+                          label={
+                            busy()
+                              ? tr("working")
+                              : item().active
+                                ? tr("running")
+                                : tr("stopped")
+                          }
+                          tone={busy() ? "warning" : item().active ? "success" : "neutral"}
+                        />
+                      }
+                      onPress={() => navigateTo({ name: "detail", container: item().name })}
+                    />
+                    <HorizontalDivider />
+                    <View class="flex-row flex-wrap items-center gap-2 px-4 py-3">
+                      <If when={!item().active}>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={!writable()}
+                          onPress={() => runContainerAction(item().name, "start").catch(() => {})}
+                        >
+                          {tr("start")}
+                        </Button>
+                      </If>
+                      <If when={item().active}>
+                        <Button
+                          variant="default"
+                          size="sm"
+                          disabled={!writable()}
+                          onPress={() =>
+                            pendingAction.set({ name: item().name, action: "restart" })
+                          }
+                        >
+                          {tr("restart")}
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          disabled={!writable()}
+                          onPress={() =>
+                            pendingAction.set({ name: item().name, action: "stop" })
+                          }
+                        >
+                          {tr("stop")}
+                        </Button>
+                      </If>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onPress={() => navigateTo({ name: "detail", container: item().name })}
+                      >
+                        {tr("details")}
+                      </Button>
+                    </View>
+                  </Card>
+                );
+              }}
+            </Each>
+          </View>
+        </If>
+      </MiuixPage>
+
+      <Dialog
+        open={pendingAction() !== null}
+        title={
+          pendingAction()
+            ? tr(
+                pendingAction()!.action === "stop" ? "confirmStop" : "confirmRestart",
+                { name: pendingAction()!.name },
+              )
+            : undefined
+        }
+        cancelText={tr("cancel")}
+        confirmText={pendingAction() ? tr(pendingAction()!.action) : tr("confirm")}
+        destructive={pendingAction()?.action === "stop"}
+        centerInContent={platform.desktop}
+        onOpenChange={(e) => {
+          if (!e.open) pendingAction.set(null);
         }}
-      </List>
+        onCancel={() => pendingAction.set(null)}
+        onConfirm={() => {
+          const pending = pendingAction();
+          pendingAction.set(null);
+          if (pending) {
+            runContainerAction(pending.name, pending.action).catch(() => {});
+          }
+        }}
+      />
     </View>
   );
 }

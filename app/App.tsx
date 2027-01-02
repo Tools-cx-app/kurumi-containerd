@@ -1,11 +1,26 @@
-import { cleanup, Image, mount, platform, signal, Text, token, View } from "nsh";
+import { cleanup, Image, mount, platform, signal, View } from "nsh";
 import { Application } from "nsh/desktop";
+import { BackHandler } from "nsh/mobile";
 import {
-  BackHandler,
-  Icon as MobileTabIcon,
-  isAvailable as mobileTabBarAvailable,
-  TabBar,
-} from "nsh/mobile";
+  ArrowPreference,
+  Badge,
+  BasicComponent,
+  BottomSheet,
+  Button,
+  Card,
+  GlassNavigationRail,
+  HorizontalDivider,
+  Icon,
+  IconButton,
+  MiuixText,
+  NavigationBar,
+  NavigationBarItem,
+  NavigationRail,
+  NavigationRailItem,
+  Scaffold,
+  Snackbar,
+  ThemeScope,
+} from "nsh-miuix";
 import appIcon from "./assets/icon.svg";
 import { loadSavedLocale, toggleAppLocale, tr } from "./src/i18n";
 import { ArchivesPage } from "./src/pages/ArchivesPage";
@@ -21,36 +36,25 @@ import { TaskDetailPage } from "./src/pages/TaskDetailPage";
 import { TasksPage } from "./src/pages/TasksPage";
 import { TerminalPage } from "./src/pages/TerminalPage";
 import {
-  bridgeInfo,
-  canGoBack,
+  appearance,
   clearNotice,
   connected,
-  daemonAvailable,
   goBack,
   initPreferences,
+  monetEnabled,
+  monetKeyColor,
   navigateTo,
   notice,
   primaryDestinationFor,
-  reconnectingCount,
   route,
+  sidebarExpanded,
   signOut,
   tasks,
-  type PrimaryDestination,
-  type Route,
+  themeStyle,
+  transportLabel,
 } from "./src/state/store";
-import { Icon, iconSvg, type IconName } from "./src/ui/icons";
-import { UiBadge, UiButton, UiNotice } from "./src/ui/primitives";
 
-const PRIMARY_TABS: readonly {
-  id: PrimaryDestination;
-  icon: IconName;
-  route: () => Route;
-}[] = [
-  { id: "overview", icon: "overview", route: () => ({ name: "overview" }) },
-  { id: "containers", icon: "containers", route: () => ({ name: "containers" }) },
-  { id: "logs", icon: "logs", route: () => ({ name: "logs", source: { kind: "daemon" } }) },
-  { id: "tasks", icon: "tasks", route: () => ({ name: "tasks" }) },
-];
+type NavId = "overview" | "containers" | "logs" | "tasks" | "archives" | "system";
 
 function ActivePage() {
   const current = () => route();
@@ -74,8 +78,9 @@ function ActivePage() {
     const r = current();
     return r.name === "task" ? r : null;
   };
+
   return (
-    <View class="flex-1">
+    <View class="w-full h-full flex-1 min-h-0 flex-col">
       <If when={current().name === "overview"}>
         <OverviewPage />
       </If>
@@ -113,362 +118,346 @@ function ActivePage() {
   );
 }
 
-function NavRailItem(props: {
-  label: string;
-  icon: IconName;
-  active: boolean;
-  badge?: string | null;
-  testID?: string;
-  onPress: () => void;
-}) {
-  const iconTint = () =>
-    props.active ? token("primary-foreground") : token("muted-foreground");
-
-  return (
-    <View
-      role="button"
-      testID={props.testID}
-      accessibilityLabel={props.label}
-      onPress={props.onPress}
-      class={`flex-row items-center justify-between gap-2 rounded-lg px-3 py-2.5 ${
-        props.active ? "bg-primary" : "bg-transparent active:bg-accent"
-      }`}
-    >
-      <View class="flex-row items-center gap-2.5">
-        <Icon name={props.icon} size={17} tint={iconTint()} />
-        <Text
-          class={`text-sm font-medium ${
-            props.active ? "text-primary-foreground" : "text-foreground"
-          }`}
-        >
-          {props.label}
-        </Text>
-      </View>
-      <If when={props.badge}>
-        {(val) => (
-          <View class="rounded-full bg-secondary px-1.5 py-0.5">
-            <Text class="text-xs font-semibold text-secondary-foreground">{val()}</Text>
-          </View>
-        )}
-      </If>
-    </View>
-  );
-}
-
 function Shell() {
   const moreOpen = signal(false);
 
   const runningTasksCount = () => tasks().filter((t) => t.status === "running").length;
-  const activeTabIndex = () => {
-    const dest = primaryDestinationFor(route());
-    const idx = PRIMARY_TABS.findIndex((item) => item.id === dest);
-    return idx === -1 ? PRIMARY_TABS.length : idx;
-  };
 
-  const selectPrimary = (index: number) => {
-    moreOpen.set(false);
-    const tab = PRIMARY_TABS[index];
-    if (tab) {
-      navigateTo(tab.route(), { reset: true });
-    }
-  };
-
-  const transportLabel = () => {
-    const info = bridgeInfo();
-    if (!info) return "UDS";
-    return info.transport === "binder" ? "Binder · root" : "UDS · root";
-  };
-
-  const stopBack = BackHandler.on("press", () => {
-    if (moreOpen()) {
-      moreOpen.set(false);
-      return true;
-    }
-    return goBack();
-  });
-  cleanup(() => stopBack());
-
-  const tabBarItems = () =>
-    PRIMARY_TABS.map((tab) => ({
-      title: tr(tab.id),
-      icon: <MobileTabIcon svg={iconSvg(tab.icon)} />,
-      badge:
-        tab.id === "tasks" && runningTasksCount() > 0
-          ? String(runningTasksCount())
-          : null,
-    }));
-
-  if (platform.desktop) {
+  const isPrimaryScreen = () => {
+    const name = route().name;
     return (
-      <View class="flex-1 flex-row bg-background">
-        <View class="w-56 border-r border-border bg-card p-3 justify-between">
-          <View class="gap-4">
-            <View class="flex-row items-center gap-2.5 px-1.5 py-1">
-              <Image src={appIcon} class="h-8 w-8 rounded-lg" />
-              <View class="flex-1 gap-0.5">
-                <Text class="text-sm font-bold text-foreground">{tr("appName")}</Text>
-                <Text class="text-xs font-mono text-muted-foreground">{transportLabel()}</Text>
-              </View>
-            </View>
-
-            <View class="gap-1">
-              <NavRailItem
-                label={tr("overview")}
-                icon="overview"
-                active={primaryDestinationFor(route()) === "overview"}
-                testID="nav-overview"
-                onPress={() => selectPrimary(0)}
-              />
-              <NavRailItem
-                label={tr("containers")}
-                icon="containers"
-                active={primaryDestinationFor(route()) === "containers"}
-                testID="nav-containers"
-                onPress={() => selectPrimary(1)}
-              />
-              <NavRailItem
-                label={tr("logs")}
-                icon="logs"
-                active={primaryDestinationFor(route()) === "logs"}
-                testID="nav-logs"
-                onPress={() => selectPrimary(2)}
-              />
-              <NavRailItem
-                label={tr("tasks")}
-                icon="tasks"
-                active={primaryDestinationFor(route()) === "tasks"}
-                badge={runningTasksCount() > 0 ? String(runningTasksCount()) : null}
-                testID="nav-tasks"
-                onPress={() => selectPrimary(3)}
-              />
-            </View>
-
-            <View class="border-t border-border pt-3 gap-1">
-              <NavRailItem
-                label={tr("archives")}
-                icon="archives"
-                active={route().name === "archives"}
-                testID="nav-archives"
-                onPress={() => navigateTo({ name: "archives" }, { reset: true })}
-              />
-              <NavRailItem
-                label={tr("system")}
-                icon="system"
-                active={route().name === "system"}
-                testID="nav-system"
-                onPress={() => navigateTo({ name: "system" }, { reset: true })}
-              />
-            </View>
-          </View>
-
-          <View class="border-t border-border pt-3 gap-1.5">
-            <UiButton
-              label={tr("language")}
-              variant="ghost"
-              size="sm"
-              icon="globe"
-              fullWidth
-              onPress={toggleAppLocale}
-            />
-            <UiButton
-              label={tr("disconnect")}
-              variant="outline"
-              size="sm"
-              icon="logout"
-              fullWidth
-              testID="disconnect-button"
-              onPress={() => signOut()}
-            />
-          </View>
-        </View>
-
-        <View class="flex-1 bg-background">
-          <View class="flex-row items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5">
-            <View class="flex-row items-center gap-2">
-              <If when={canGoBack()}>
-                <UiButton
-                  label={tr("back")}
-                  variant="ghost"
-                  size="sm"
-                  icon="back"
-                  onPress={() => goBack()}
-                />
-              </If>
-              <Text class="text-sm font-semibold text-foreground">{tr("appName")}</Text>
-            </View>
-            <View class="flex-row items-center gap-2">
-              <UiBadge
-                label={transportLabel()}
-                tone="info"
-              />
-              <UiBadge
-                label={
-                  !daemonAvailable()
-                    ? tr("offline")
-                    : reconnectingCount() > 0
-                      ? tr("reconnecting")
-                      : tr("connected")
-                }
-                tone={
-                  !daemonAvailable()
-                    ? "danger"
-                    : reconnectingCount() > 0
-                      ? "warning"
-                      : "success"
-                }
-              />
-            </View>
-          </View>
-
-          <If when={notice()}>
-            {(item) => (
-              <View class="px-4 pt-3">
-                <UiNotice
-                  message={item().message}
-                  tone={item().tone}
-                  onDismiss={clearNotice}
-                />
-              </View>
-            )}
-          </If>
-
-          <ActivePage />
-        </View>
-      </View>
+      name === "overview" ||
+      name === "containers" ||
+      name === "logs" ||
+      name === "tasks" ||
+      name === "archives" ||
+      name === "system"
     );
+  };
+
+  const activeNavId = (): NavId => {
+    const r = route();
+    if (r.name === "archives") return "archives";
+    if (r.name === "system") return "system";
+    return primaryDestinationFor(r) ?? "overview";
+  };
+
+  const selectNav = (id: string) => {
+    moreOpen.set(false);
+    switch (id) {
+      case "overview":
+        navigateTo({ name: "overview" }, { reset: true });
+        break;
+      case "containers":
+        navigateTo({ name: "containers" }, { reset: true });
+        break;
+      case "logs":
+        navigateTo({ name: "logs", source: { kind: "daemon" } }, { reset: true });
+        break;
+      case "tasks":
+        navigateTo({ name: "tasks" }, { reset: true });
+        break;
+      case "archives":
+        navigateTo({ name: "archives" }, { reset: true });
+        break;
+      case "system":
+        navigateTo({ name: "system" }, { reset: true });
+        break;
+    }
+  };
+
+  if (typeof BackHandler?.on === "function") {
+    const stopBack = BackHandler.on("press", () => {
+      if (moreOpen()) {
+        moreOpen.set(false);
+        return true;
+      }
+      return goBack();
+    });
+    cleanup(() => stopBack());
   }
 
-  return (
-    <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
-      <View class="flex-row items-center justify-between gap-2 border-b border-border bg-card px-3 py-2.5">
-        <View class="flex-row items-center gap-2">
-          <If when={canGoBack()}>
-            <UiButton
-              label={tr("back")}
-              variant="ghost"
-              size="sm"
-              icon="back"
-              onPress={() => goBack()}
-            />
-          </If>
-          <Image src={appIcon} class="h-7 w-7 rounded-lg" />
-          <Text class="text-sm font-bold text-foreground">{tr("appName")}</Text>
-        </View>
-        <View class="flex-row items-center gap-1.5">
-          <UiBadge label={transportLabel()} tone="info" />
-          <UiButton
-            label={tr("more")}
-            variant={moreOpen() ? "primary" : "ghost"}
-            size="sm"
-            icon="more"
-            testID="mobile-more-button"
-            onPress={() => moreOpen.update((open) => !open)}
-          />
-        </View>
-      </View>
+  const glassPrimaryItems = () => [
+    { id: "overview", label: tr("overview"), icon: "HomeScreen" },
+    { id: "containers", label: tr("containers"), icon: "Layers" },
+    { id: "logs", label: tr("logs"), icon: "Log" },
+    {
+      id: "tasks",
+      label: tr("tasks"),
+      icon: "Tasks",
+      badgeText: runningTasksCount() > 0 ? String(runningTasksCount()) : null,
+      badgeDot: false,
+    },
+  ];
 
-      <If when={moreOpen()}>
-        <View class="border-b border-border bg-card px-3 py-2.5 gap-2">
-          <View class="flex-row flex-wrap items-center gap-2">
-            <UiButton
-              label={tr("archives")}
-              variant={route().name === "archives" ? "primary" : "secondary"}
-              size="sm"
-              icon="archives"
-              onPress={() => {
-                moreOpen.set(false);
-                navigateTo({ name: "archives" }, { reset: true });
-              }}
+  const glassSecondaryItems = () => [
+    { id: "archives", label: tr("archives"), icon: "Backup" },
+    { id: "system", label: tr("system"), icon: "Settings" },
+  ];
+
+  const isOs4 = () => themeStyle() === "os4";
+
+  const renderBottomBar = () => (
+    <If
+      when={isOs4()}
+      else={
+        <NavigationBar
+          testID="navigation-bar"
+          floating={false}
+          glass={false}
+          displayMode="iconAndText"
+        >
+          <NavigationBarItem
+            label={tr("overview")}
+            icon="HomeScreen"
+            selected={activeNavId() === "overview"}
+            onPress={() => selectNav("overview")}
+          />
+          <NavigationBarItem
+            label={tr("containers")}
+            icon="Layers"
+            selected={activeNavId() === "containers"}
+            onPress={() => selectNav("containers")}
+          />
+          <NavigationBarItem
+            label={tr("logs")}
+            icon="Log"
+            selected={activeNavId() === "logs"}
+            onPress={() => selectNav("logs")}
+          />
+          <NavigationBarItem
+            label={tr("tasks")}
+            icon="Tasks"
+            badge={
+              runningTasksCount() > 0 ? (
+                <Badge variant="destructive" text={String(runningTasksCount())} />
+              ) : undefined
+            }
+            selected={activeNavId() === "tasks"}
+            onPress={() => selectNav("tasks")}
+          />
+          <NavigationBarItem
+            label={tr("more")}
+            icon="More"
+            selected={activeNavId() === "archives" || activeNavId() === "system"}
+            onPress={() => moreOpen.set(true)}
+          />
+        </NavigationBar>
+      }
+    >
+      <NavigationBar
+        testID="navigation-bar"
+        floating={true}
+        glass={true}
+        displayMode="iconAndText"
+        showTrailingAction={true}
+        trailingAction={
+          <IconButton
+            icon="More"
+            glass={true}
+            accessibilityLabel={tr("more")}
+            testID="mobile-more-button"
+            onPress={() => moreOpen.set(true)}
+          />
+        }
+      >
+        <NavigationBarItem
+          label={tr("overview")}
+          icon="HomeScreen"
+          selected={activeNavId() === "overview"}
+          onPress={() => selectNav("overview")}
+        />
+        <NavigationBarItem
+          label={tr("containers")}
+          icon="Layers"
+          selected={activeNavId() === "containers"}
+          onPress={() => selectNav("containers")}
+        />
+        <NavigationBarItem
+          label={tr("logs")}
+          icon="Log"
+          selected={activeNavId() === "logs"}
+          onPress={() => selectNav("logs")}
+        />
+        <NavigationBarItem
+          label={tr("tasks")}
+          icon="Tasks"
+          badge={
+            runningTasksCount() > 0 ? (
+              <Badge variant="destructive" text={String(runningTasksCount())} />
+            ) : undefined
+          }
+          selected={activeNavId() === "tasks"}
+          onPress={() => selectNav("tasks")}
+        />
+      </NavigationBar>
+    </If>
+  );
+
+  const renderClassicRail = () => (
+    <NavigationRail
+      testID="navigation-rail"
+      glass={false}
+      width={236}
+      header={
+        <View class="flex-row items-center gap-2.5 px-3 py-2">
+          <Image src={appIcon} class="h-8 w-8 rounded-xl" />
+          <View class="flex-1 gap-0.5">
+            <MiuixText textType="headline2" weight="bold">
+              {tr("appName")}
+            </MiuixText>
+            <MiuixText textType="footnote2" tone="muted" class="font-mono">
+              {transportLabel()}
+            </MiuixText>
+          </View>
+        </View>
+      }
+      footer={
+        <View class="gap-2 px-2 pb-2">
+          <Button variant="ghost" size="sm" onPress={toggleAppLocale}>
+            {tr("language")}
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            testID="disconnect-button"
+            onPress={() => signOut()}
+          >
+            {tr("disconnect")}
+          </Button>
+        </View>
+      }
+    >
+      <NavigationRailItem
+        label={tr("overview")}
+        icon="HomeScreen"
+        selected={activeNavId() === "overview"}
+        onPress={() => selectNav("overview")}
+      />
+      <NavigationRailItem
+        label={tr("containers")}
+        icon="Layers"
+        selected={activeNavId() === "containers"}
+        onPress={() => selectNav("containers")}
+      />
+      <NavigationRailItem
+        label={tr("logs")}
+        icon="Log"
+        selected={activeNavId() === "logs"}
+        onPress={() => selectNav("logs")}
+      />
+      <NavigationRailItem
+        label={tr("tasks")}
+        icon="Tasks"
+        badge={
+          runningTasksCount() > 0 ? (
+            <Badge variant="destructive" text={String(runningTasksCount())} />
+          ) : undefined
+        }
+        selected={activeNavId() === "tasks"}
+        onPress={() => selectNav("tasks")}
+      />
+      <HorizontalDivider />
+      <NavigationRailItem
+        label={tr("archives")}
+        icon="Backup"
+        selected={activeNavId() === "archives"}
+        onPress={() => selectNav("archives")}
+      />
+      <NavigationRailItem
+        label={tr("system")}
+        icon="Settings"
+        selected={activeNavId() === "system"}
+        onPress={() => selectNav("system")}
+      />
+    </NavigationRail>
+  );
+
+  return (
+    <View class="w-full h-full flex-1 min-h-0 flex-col">
+      <Scaffold
+        showNavigationRail={platform.desktop}
+        floatingNavigationRail={platform.desktop && isOs4()}
+        showTopCapsule={false}
+        showBottomBar={!platform.desktop && isPrimaryScreen()}
+        floatingBottomBar={!platform.desktop && isOs4()}
+        glassRail={
+          platform.desktop && isOs4() ? (
+            <GlassNavigationRail
+              expanded={sidebarExpanded()}
+              visible={true}
+              active={activeNavId()}
+              items={glassPrimaryItems()}
+              secondaryItems={glassSecondaryItems()}
+              showBadges={true}
+              onSelect={(e) => selectNav(e.id)}
+              onExpandedChange={(e) => sidebarExpanded.set(e.expanded)}
             />
-            <UiButton
-              label={tr("system")}
-              variant={route().name === "system" ? "primary" : "secondary"}
-              size="sm"
-              icon="system"
-              onPress={() => {
-                moreOpen.set(false);
-                navigateTo({ name: "system" }, { reset: true });
-              }}
+          ) : undefined
+        }
+        navigationRail={platform.desktop && !isOs4() ? renderClassicRail() : undefined}
+        bottomBar={!platform.desktop ? renderBottomBar() : undefined}
+        snackbar={
+          <Snackbar
+            open={notice() !== null}
+            message={notice()?.message ?? ""}
+            variant={
+              notice()?.tone === "success"
+                ? "success"
+                : notice()?.tone === "error"
+                  ? "error"
+                  : "default"
+            }
+            dismissible
+            onDismiss={clearNotice}
+          />
+        }
+      >
+        <ActivePage />
+      </Scaffold>
+
+      <BottomSheet
+        open={moreOpen()}
+        title={tr("more")}
+        onOpenChange={(e) => moreOpen.set(e.open)}
+      >
+        <View class="w-full flex-col gap-3 pb-4">
+          <Card>
+            <ArrowPreference
+              title={tr("archives")}
+              startAction={<Icon name="Backup" size="md" />}
+              onPress={() => selectNav("archives")}
             />
-            <UiButton
-              label={tr("language")}
-              variant="outline"
-              size="sm"
-              icon="globe"
+            <HorizontalDivider />
+            <ArrowPreference
+              title={tr("system")}
+              startAction={<Icon name="Settings" size="md" />}
+              onPress={() => selectNav("system")}
+            />
+            <HorizontalDivider />
+            <ArrowPreference
+              title={tr("languageLabel")}
+              endText={tr("language")}
+              startAction={<Icon name="Translate" size="md" />}
               onPress={() => {
                 moreOpen.set(false);
                 toggleAppLocale();
               }}
             />
-            <UiButton
-              label={tr("disconnect")}
-              variant="destructive"
-              size="sm"
-              icon="logout"
+            <HorizontalDivider />
+            <BasicComponent
+              title={tr("disconnect")}
+              summary={transportLabel()}
+              startAction={<Icon name="Power" size="md" />}
+              endAction={<Badge variant="destructive" text={tr("disconnect")} />}
               onPress={() => {
                 moreOpen.set(false);
                 signOut();
               }}
             />
-          </View>
+          </Card>
         </View>
-      </If>
-
-      <If when={notice()}>
-        {(item) => (
-          <View class="px-3 pt-2.5">
-            <UiNotice message={item().message} tone={item().tone} onDismiss={clearNotice} />
-          </View>
-        )}
-      </If>
-
-      <ActivePage />
-
-      <If
-        when={mobileTabBarAvailable}
-        else={
-          <View class="flex-row items-center justify-around border-t border-border bg-card px-2 py-2 pb-[env(safe-area-inset-bottom)]">
-            <Each of={PRIMARY_TABS} key={(tab) => tab.id}>
-              {(tab, index) => (
-                <View
-                  role="button"
-                  testID={`tab-${tab().id}`}
-                  onPress={() => selectPrimary(index())}
-                  class={`flex-1 items-center gap-1 rounded-lg py-1.5 ${
-                    activeTabIndex() === index() ? "bg-primary/15" : "bg-transparent"
-                  }`}
-                >
-                  <Icon
-                    name={tab().icon}
-                    size={18}
-                    tint={
-                      activeTabIndex() === index()
-                        ? token("primary")
-                        : token("muted-foreground")
-                    }
-                  />
-                  <Text
-                    class={`text-xs font-medium ${
-                      activeTabIndex() === index()
-                        ? "text-primary"
-                        : "text-muted-foreground"
-                    }`}
-                  >
-                    {tr(tab().id)}
-                  </Text>
-                </View>
-              )}
-            </Each>
-          </View>
-        }
-      >
-        <TabBar
-          items={tabBarItems()}
-          selectedIndex={activeTabIndex()}
-          onChange={(ev) => selectPrimary(ev.index)}
-          class="bg-card"
-        />
-      </If>
+      </BottomSheet>
     </View>
   );
 }
@@ -486,9 +475,20 @@ function App() {
   });
 
   return (
-    <If when={connected()} else={<ConnectPage />}>
-      <Shell />
-    </If>
+    <ThemeScope
+      class="w-full h-full flex-1 min-h-0 flex-col"
+      appearance={appearance() === "system" ? undefined : appearance()}
+      themeStyle={themeStyle()}
+      monetEnabled={monetEnabled()}
+      monetKeyColor={monetKeyColor()}
+      monetPaletteStyle={0}
+      monetColorSpec={1}
+      surface
+    >
+      <If when={connected()} else={<ConnectPage />}>
+        <Shell />
+      </If>
+    </ThemeScope>
   );
 }
 

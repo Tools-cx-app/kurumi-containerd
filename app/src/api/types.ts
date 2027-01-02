@@ -4,6 +4,7 @@ export type ServiceManager = "servicectl" | "openrc" | "systemd";
 export type ContainerAction = "start" | "stop" | "restart";
 export type BackupFormat = "zst" | "xz" | "tar" | "zip";
 export type AppearanceMode = "system" | "light" | "dark";
+export type ThemeStyleMode = "os4" | "os3";
 export type TransportKind = "uds" | "binder";
 
 export type LogSource =

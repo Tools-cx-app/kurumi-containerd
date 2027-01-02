@@ -1,4 +1,18 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { signal, View } from "nsh";
+import {
+  BasicComponent,
+  Button,
+  Card,
+  HorizontalDivider,
+  Icon,
+  MiuixText,
+  ProgressIndicator,
+  SmallTitle,
+  SwitchPreference,
+  Tab,
+  TabRow,
+  TextFieldPreference,
+} from "nsh-miuix";
 import { pickArchivePath } from "../api/files";
 import type { BackupFormat, PackageManifest, TaskRecord } from "../api/types";
 import { tr } from "../i18n";
@@ -14,17 +28,7 @@ import {
   upsertTask,
   validContainerName,
 } from "../state/store";
-import {
-  UiButton,
-  UiCard,
-  UiEmpty,
-  UiField,
-  UiKeyValue,
-  UiProgress,
-  UiSectionTitle,
-  UiSwitchRow,
-  UiTabs,
-} from "../ui/primitives";
+import { MiuixEmpty, MiuixKeyValueRow, MiuixPage } from "../ui/miuix";
 
 type UploadMode = "install" | "import";
 
@@ -44,20 +48,6 @@ export function ArchivesPage() {
   const importMappings = signal<Record<string, string>>({});
 
   const stoppedContainers = () => containers().filter((c) => !c.active);
-
-  const modeItems = () =>
-    [
-      { value: "install", label: tr("install") },
-      { value: "import", label: tr("importPackage") },
-    ] as const satisfies readonly { value: UploadMode; label: string }[];
-
-  const formatItems = () =>
-    [
-      { value: "zst", label: ".tar.zst" },
-      { value: "xz", label: ".tar.xz" },
-      { value: "tar", label: ".tar" },
-      { value: "zip", label: ".zip" },
-    ] as const satisfies readonly { value: BackupFormat; label: string }[];
 
   const parseImageSizeBytes = (raw: string): number | undefined => {
     const trimmed = raw.trim();
@@ -205,197 +195,245 @@ export function ArchivesPage() {
   };
 
   return (
-    <Scroll class="flex-1" contentClass="p-4 gap-4 pb-8">
-      <Text class="text-lg font-bold text-foreground">{tr("archives")}</Text>
-
+    <MiuixPage title={tr("archives")} primary>
       <If when={transferring()}>
-        <UiCard>
-          <UiProgress indeterminate label={tr("uploading")} />
-        </UiCard>
+        <Card padded>
+          <View class="flex-col gap-2">
+            <MiuixText textType="footnote1" tone="muted">
+              {tr("uploading")}
+            </MiuixText>
+            <ProgressIndicator indeterminate />
+          </View>
+        </Card>
       </If>
 
-      <UiTabs
-        items={modeItems()}
+      <TabRow
+        variant="contour"
         value={mode()}
-        onChange={(v) => mode.set(v)}
         accessibilityLabel={tr("archives")}
-      />
+        onChange={(e) => {
+          if (e.value === "install" || e.value === "import") {
+            mode.set(e.value);
+          }
+        }}
+      >
+        <Tab value="install">{tr("install")}</Tab>
+        <Tab value="import">{tr("importPackage")}</Tab>
+      </TabRow>
 
       <If when={mode() === "install"}>
-        <UiCard class="gap-3">
-          <UiField
-            label={tr("targetName")}
+        <Card>
+          <TextFieldPreference
+            title={tr("targetName")}
             value={installName()}
             placeholder={tr("targetNamePlaceholder")}
-            onChange={(v) => installName.set(v)}
+            onChange={(e) => installName.set(e.value)}
           />
-          <UiField
-            label={tr("archivePath")}
+          <HorizontalDivider />
+          <TextFieldPreference
+            title={tr("archivePath")}
             value={installPath()}
             placeholder={tr("archivePathPlaceholder")}
-            monospace
-            onChange={(v) => installPath.set(v)}
+            onChange={(e) => installPath.set(e.value)}
           />
-          <UiField
-            label={tr("imageSizeMiB")}
+          <HorizontalDivider />
+          <TextFieldPreference
+            title={tr("imageSizeMiB")}
             value={installSizeMiB()}
             placeholder={tr("imageSizePlaceholder")}
-            keyboardType="numeric"
-            onChange={(v) => installSizeMiB.set(v)}
+            onChange={(e) => installSizeMiB.set(e.value)}
           />
-          <UiSwitchRow
-            label={tr("forceInstall")}
+          <HorizontalDivider />
+          <SwitchPreference
+            title={tr("forceInstall")}
             checked={installForce()}
             disabled={!canWrite()}
-            onChange={(checked) => installForce.set(checked)}
+            onChange={(e) => installForce.set(e.checked)}
           />
-          <View class="flex-row flex-wrap items-center gap-2">
-            <UiButton
-              label={tr("pickArchive")}
-              variant="secondary"
-              icon="upload"
+          <HorizontalDivider />
+          <View class="flex-row flex-wrap items-center gap-2 px-4 py-3">
+            <Button
+              variant="default"
+              size="sm"
               disabled={!canWrite()}
-              busy={transferring()}
+              loading={transferring()}
               onPress={() => pickInstallFile().catch(() => {})}
-            />
-            <UiButton
-              label={tr("install")}
+            >
+              {tr("pickArchive")}
+            </Button>
+            <Button
               variant="primary"
-              icon="check"
+              size="sm"
               disabled={!canWrite()}
-              busy={transferring()}
+              loading={transferring()}
               onPress={() => runInstallFlow().catch(() => {})}
-            />
+            >
+              {tr("install")}
+            </Button>
           </View>
-        </UiCard>
+        </Card>
       </If>
 
       <If when={mode() === "import"}>
-        <UiCard class="gap-3">
-          <UiField
-            label={tr("archivePath")}
-            value={importPath()}
-            placeholder={tr("archivePathPlaceholder")}
-            monospace
-            onChange={(v) => importPath.set(v)}
-          />
-          <View class="flex-row flex-wrap items-center gap-2">
-            <UiButton
-              label={tr("pickArchive")}
-              variant="secondary"
-              icon="upload"
-              disabled={!canWrite()}
-              busy={transferring()}
-              onPress={() => pickAndInspectPackage().catch(() => {})}
+        <View class="flex-col gap-3">
+          <Card>
+            <TextFieldPreference
+              title={tr("archivePath")}
+              value={importPath()}
+              placeholder={tr("archivePathPlaceholder")}
+              onChange={(e) => importPath.set(e.value)}
             />
-            <If when={importPath().trim().length > 0}>
-              <UiButton
-                label={tr("inspectPackage")}
-                variant="outline"
-                icon="check"
+            <HorizontalDivider />
+            <View class="flex-row flex-wrap items-center gap-2 px-4 py-3">
+              <Button
+                variant="default"
+                size="sm"
                 disabled={!canWrite()}
-                busy={transferring()}
-                onPress={() => pickAndInspectPackage(importPath()).catch(() => {})}
-              />
-            </If>
-          </View>
+                loading={transferring()}
+                onPress={() => pickAndInspectPackage().catch(() => {})}
+              >
+                {tr("pickArchive")}
+              </Button>
+              <If when={importPath().trim().length > 0}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!canWrite()}
+                  loading={transferring()}
+                  onPress={() => pickAndInspectPackage(importPath()).catch(() => {})}
+                >
+                  {tr("inspectPackage")}
+                </Button>
+              </If>
+            </View>
+          </Card>
 
           <If when={importManifest()}>
             {(manifest) => (
-              <View class="gap-3 pt-2 border-t border-border">
-                <UiKeyValue label={tr("packageManifest")} value={`v${manifest().version}`} mono />
-                <UiKeyValue label="SHA-256" value={manifest().rootfs_sha256.slice(0, 24)} mono />
-                <UiField
-                  label={tr("targetName")}
-                  value={importName()}
-                  onChange={(v) => importName.set(v)}
-                />
-                <UiField
-                  label={tr("imageSizeMiB")}
-                  value={importSizeMiB()}
-                  placeholder={tr("imageSizePlaceholder")}
-                  keyboardType="numeric"
-                  onChange={(v) => importSizeMiB.set(v)}
-                />
-                <If when={manifest().external_paths.length > 0}>
-                  <View class="gap-2">
-                    <Text class="text-xs font-semibold text-muted-foreground">
-                      {tr("externalPaths")}
-                    </Text>
+              <View class="flex-col gap-3">
+                <SmallTitle text={tr("packageManifest")} />
+                <Card>
+                  <MiuixKeyValueRow
+                    label={tr("packageManifest")}
+                    value={`v${manifest().version}`}
+                    mono
+                  />
+                  <HorizontalDivider />
+                  <MiuixKeyValueRow
+                    label="SHA-256"
+                    value={manifest().rootfs_sha256.slice(0, 24)}
+                    mono
+                  />
+                  <HorizontalDivider />
+                  <TextFieldPreference
+                    title={tr("targetName")}
+                    value={importName()}
+                    onChange={(e) => importName.set(e.value)}
+                  />
+                  <HorizontalDivider />
+                  <TextFieldPreference
+                    title={tr("imageSizeMiB")}
+                    value={importSizeMiB()}
+                    placeholder={tr("imageSizePlaceholder")}
+                    onChange={(e) => importSizeMiB.set(e.value)}
+                  />
+                  <If when={manifest().external_paths.length > 0}>
                     <Each of={manifest().external_paths} key={(key) => key}>
                       {(pathKey) => (
-                        <UiField
-                          label={pathKey()}
-                          value={importMappings()[pathKey()] ?? ""}
-                          placeholder={tr("aliasPlaceholder")}
-                          monospace
-                          onChange={(val) =>
-                            importMappings.update((prev) => ({
-                              ...prev,
-                              [pathKey()]: val,
-                            }))
-                          }
-                        />
+                        <View>
+                          <HorizontalDivider />
+                          <TextFieldPreference
+                            title={pathKey()}
+                            summary={tr("externalPaths")}
+                            value={importMappings()[pathKey()] ?? ""}
+                            placeholder={tr("aliasPlaceholder")}
+                            onChange={(e) =>
+                              importMappings.update((prev) => ({
+                                ...prev,
+                                [pathKey()]: e.value,
+                              }))
+                            }
+                          />
+                        </View>
                       )}
                     </Each>
+                  </If>
+                  <HorizontalDivider />
+                  <View class="flex-row justify-end px-4 py-3">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={!canWrite()}
+                      loading={transferring()}
+                      onPress={() => submitImport().catch(() => {})}
+                    >
+                      {tr("importPackage")}
+                    </Button>
                   </View>
-                </If>
-                <UiButton
-                  label={tr("importPackage")}
-                  variant="primary"
-                  icon="check"
-                  disabled={!canWrite()}
-                  busy={transferring()}
-                  onPress={() => submitImport().catch(() => {})}
-                />
+                </Card>
               </View>
             )}
           </If>
-        </UiCard>
+        </View>
       </If>
 
-      <UiSectionTitle title={tr("archiveTitle")} />
-      <UiTabs
-        items={formatItems()}
+      <SmallTitle text={tr("archiveTitle")} />
+      <TabRow
+        variant="contour"
         value={backupFormat()}
-        onChange={(fmt) => backupFormat.set(fmt)}
         accessibilityLabel={tr("backupFormat")}
-      />
+        onChange={(e) => {
+          if (e.value === "zst" || e.value === "xz" || e.value === "tar" || e.value === "zip") {
+            backupFormat.set(e.value);
+          }
+        }}
+      >
+        <Tab value="zst">.tar.zst</Tab>
+        <Tab value="xz">.tar.xz</Tab>
+        <Tab value="tar">.tar</Tab>
+        <Tab value="zip">.zip</Tab>
+      </TabRow>
 
       <If
         when={stoppedContainers().length > 0}
-        else={<UiEmpty icon="archives" title={tr("noStopped")} />}
+        else={<MiuixEmpty icon="Backup" title={tr("noStopped")} />}
       >
-        <View class="gap-2.5">
+        <View class="flex-col gap-3">
           <Each of={stoppedContainers()} key={(item) => item.name}>
             {(item) => (
-              <UiCard>
-                <Text class="text-base font-semibold text-foreground">{item().name}</Text>
-                <View class="flex-row flex-wrap items-center gap-2">
-                  <UiButton
-                    label={tr("backup")}
-                    variant="secondary"
+              <Card>
+                <BasicComponent
+                  title={item().name}
+                  summary={tr("stopped")}
+                  interactive={false}
+                  startAction={<Icon name="FilePackage" size="md" />}
+                />
+                <HorizontalDivider />
+                <View class="flex-row flex-wrap items-center gap-2 px-4 py-3">
+                  <Button
+                    variant="default"
                     size="sm"
-                    icon="download"
                     disabled={!canWrite(item().name)}
                     onPress={() =>
                       startBackupOrExport(item().name, "backup", backupFormat()).catch(() => {})
                     }
-                  />
-                  <UiButton
-                    label={tr("exportPackage")}
-                    variant="outline"
+                  >
+                    {tr("backup")}
+                  </Button>
+                  <Button
+                    variant="ghost"
                     size="sm"
-                    icon="archives"
                     disabled={!canWrite(item().name)}
                     onPress={() => startBackupOrExport(item().name, "export").catch(() => {})}
-                  />
+                  >
+                    {tr("exportPackage")}
+                  </Button>
                 </View>
-              </UiCard>
+              </Card>
             )}
           </Each>
         </View>
       </If>
-    </Scroll>
+    </MiuixPage>
   );
 }

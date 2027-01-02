@@ -1,16 +1,24 @@
 import { basename } from "path";
-import { Clipboard, Scroll, Text, View } from "nsh";
+import { Clipboard, View } from "nsh";
+import {
+  BasicComponent,
+  Button,
+  Card,
+  HorizontalDivider,
+  Icon,
+  MiuixText,
+  ProgressIndicator,
+} from "nsh-miuix";
 import { saveArchiveCopy } from "../api/files";
 import { tr } from "../i18n";
 import {
   activeTask,
   errorMessage,
   getClient,
-  goBack,
   showNotice,
   transferring,
 } from "../state/store";
-import { UiBadge, UiButton, UiCard, UiEmpty, UiKeyValue, UiProgress } from "../ui/primitives";
+import { MiuixEmpty, MiuixKeyValueRow, MiuixPage, StatusBadge } from "../ui/miuix";
 
 export function TaskDetailPage(props: { id: string }) {
   const task = () => {
@@ -36,83 +44,106 @@ export function TaskDetailPage(props: { id: string }) {
   };
 
   return (
-    <Scroll class="flex-1" contentClass="p-4 gap-4 pb-8">
-      <View class="flex-row items-center justify-between gap-2">
-        <Text class="text-lg font-bold text-foreground">{tr("task")}</Text>
-        <UiButton label={tr("back")} variant="ghost" size="sm" onPress={() => goBack()} />
-      </View>
-
-      <If
-        when={task()}
-        else={<UiEmpty icon="tasks" title={tr("loading")} />}
-      >
+    <MiuixPage title={tr("task")}>
+      <If when={task()} else={<MiuixEmpty icon="Tasks" title={tr("loading")} />}>
         {(item) => (
-          <View class="gap-4">
-            <UiCard class="gap-2">
-              <View class="flex-row items-center justify-between gap-2">
-                <Text class="text-base font-bold text-foreground">{item().container}</Text>
-                <UiBadge
-                  label={item().status}
-                  tone={
-                    item().status === "completed"
-                      ? "success"
-                      : item().status === "failed"
-                        ? "danger"
-                        : "info"
-                  }
-                />
-              </View>
-              <UiKeyValue label="ID" value={item().id} mono />
-              <UiKeyValue label={tr("operation")} value={item().operation} />
-              <UiKeyValue label={tr("phase")} value={item().phase} />
+          <View class="flex-col gap-3">
+            <Card>
+              <BasicComponent
+                title={item().container}
+                summary={item().operation}
+                interactive={false}
+                startAction={<Icon name="Tasks" size="md" />}
+                endAction={
+                  <StatusBadge
+                    label={item().status}
+                    tone={
+                      item().status === "completed"
+                        ? "success"
+                        : item().status === "failed"
+                          ? "danger"
+                          : "info"
+                    }
+                  />
+                }
+              />
+              <HorizontalDivider />
+              <MiuixKeyValueRow label="ID" value={item().id} mono />
+              <HorizontalDivider />
+              <MiuixKeyValueRow label={tr("operation")} value={item().operation} />
+              <HorizontalDivider />
+              <MiuixKeyValueRow label={tr("phase")} value={item().phase} />
               <If when={item().output_path}>
-                {(path) => <UiKeyValue label={tr("outputPath")} value={path()} mono />}
+                {(path) => (
+                  <View>
+                    <HorizontalDivider />
+                    <MiuixKeyValueRow label={tr("outputPath")} value={path()} mono />
+                  </View>
+                )}
               </If>
               <If when={item().error}>
-                {(err) => <UiKeyValue label={tr("error")} value={err()} />}
+                {(err) => (
+                  <View>
+                    <HorizontalDivider />
+                    <MiuixKeyValueRow label={tr("error")} value={err()} />
+                  </View>
+                )}
               </If>
               <If when={item().status === "running"}>
-                <UiProgress
-                  value={item().progress ?? 0}
-                  indeterminate={item().progress === null}
-                  label={item().phase}
-                />
+                <HorizontalDivider />
+                <View class="px-4 py-3 gap-2">
+                  <MiuixText textType="footnote1" tone="muted">
+                    {item().phase}
+                  </MiuixText>
+                  <ProgressIndicator
+                    value={item().progress ?? 0}
+                    indeterminate={item().progress === null}
+                  />
+                </View>
               </If>
-            </UiCard>
+            </Card>
 
             <If when={transferring()}>
-              <UiCard>
-                <UiProgress indeterminate label={tr("downloading")} />
-              </UiCard>
+              <Card padded>
+                <View class="flex-col gap-2">
+                  <MiuixText textType="footnote1" tone="muted">
+                    {tr("downloading")}
+                  </MiuixText>
+                  <ProgressIndicator indeterminate />
+                </View>
+              </Card>
             </If>
 
             <If when={item().output_path}>
               {(path) => (
-                <UiCard>
+                <Card padded>
                   <View class="flex-row flex-wrap items-center gap-2">
-                    <UiButton
-                      label={tr("download")}
+                    <Button
                       variant="primary"
-                      icon="download"
+                      size="sm"
                       disabled={transferring()}
                       onPress={() => exportCopy(path()).catch(() => {})}
-                    />
-                    <UiButton
-                      label={tr("copyOutput")}
-                      variant="outline"
+                    >
+                      {tr("download")}
+                    </Button>
+                    <Button
+                      variant="default"
+                      size="sm"
                       onPress={() => {
                         Clipboard.writeText(path())
                           .then(() => showNotice(tr("copied"), "success"))
                           .catch(() => {});
                       }}
-                    />
+                    >
+                      {tr("copyOutput")}
+                    </Button>
                   </View>
-                </UiCard>
+                </Card>
               )}
             </If>
           </View>
         )}
       </If>
-    </Scroll>
+    </MiuixPage>
   );
 }

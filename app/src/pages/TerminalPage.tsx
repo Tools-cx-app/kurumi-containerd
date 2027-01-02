@@ -1,9 +1,10 @@
-import { cleanup, platform, signal, Text, View } from "nsh";
+import { cleanup, platform, signal, View } from "nsh";
 import { Terminal, type TerminalRef } from "nsh/base";
+import { Button, Card, IconButton } from "nsh-miuix";
 import { base64ToBytes, bytesToBase64 } from "../api/client";
 import { tr } from "../i18n";
 import { errorMessage, getClient, goBack, showNotice } from "../state/store";
-import { UiBadge, UiButton } from "../ui/primitives";
+import { MiuixFixedPage, StatusBadge } from "../ui/miuix";
 
 const MAX_WRITE_CHUNK = 4096;
 
@@ -171,13 +172,16 @@ export function TerminalPage(props: { container: string }) {
   });
 
   return (
-    <View class="flex-1 bg-background p-3 gap-2.5 pb-[env(keyboard-inset-height)]">
-      <View class="flex-row flex-wrap items-center justify-between gap-2">
-        <View class="flex-row items-center gap-2">
-          <Text class="text-base font-bold text-foreground">
-            {tr("terminal")} · {props.container}
-          </Text>
-          <UiBadge
+    <MiuixFixedPage
+      title={`${tr("terminal")} · ${props.container}`}
+      showBack
+      onBack={() => {
+        stopSession();
+        goBack();
+      }}
+      actions={
+        <View class="flex-row items-center gap-1.5">
+          <StatusBadge
             label={
               status() === "open"
                 ? tr("connected")
@@ -195,105 +199,105 @@ export function TerminalPage(props: { container: string }) {
                   : "danger"
             }
           />
-        </View>
-        <View class="flex-row items-center gap-2">
           <If when={status() === "closed"}>
-            <UiButton
-              label={tr("reconnect")}
-              variant="primary"
-              size="sm"
-              icon="restart"
+            <IconButton
+              icon="Refresh"
+              accessibilityLabel={tr("reconnect")}
               onPress={() => {
                 termRef?.reset();
                 startSession();
               }}
             />
           </If>
-          <UiButton
-            label={tr("clear")}
-            variant="outline"
-            size="sm"
+          <IconButton
+            icon="Cleanup"
+            accessibilityLabel={tr("clear")}
             onPress={() => termRef?.reset()}
           />
-          <UiButton
-            label={tr("close")}
-            variant="destructive"
-            size="sm"
-            icon="close"
+          <IconButton
+            icon="Close"
+            accessibilityLabel={tr("close")}
             onPress={() => {
               stopSession();
               goBack();
             }}
           />
         </View>
-      </View>
+      }
+    >
+      <View class="flex-1 min-h-0 flex-col p-3 gap-2.5 pb-[env(keyboard-inset-height)]">
+        <Card class="flex-1 min-h-0 overflow-hidden">
+          <Terminal
+            ref={(node) => {
+              termRef = node;
+            }}
+            accessibilityLabel={`${tr("terminal")} ${props.container}`}
+            fontSize={platform.desktop ? 13 : 12}
+            lineHeight={platform.desktop ? 18 : 17}
+            scrollback={2000}
+            cursorBlink
+            readOnly={status() === "closed"}
+            onData={(e) => sendInput(e.data)}
+            onResize={(e) => sendResize(e.cols, e.rows)}
+            class="flex-1 bg-card p-2"
+          />
+        </Card>
 
-      <View class="flex-1 overflow-hidden rounded-xl border border-border bg-card">
-        <Terminal
-          ref={(node) => {
-            termRef = node;
-          }}
-          accessibilityLabel={`${tr("terminal")} ${props.container}`}
-          fontSize={platform.desktop ? 13 : 12}
-          lineHeight={platform.desktop ? 18 : 17}
-          scrollback={2000}
-          cursorBlink
-          readOnly={status() === "closed"}
-          onData={(e) => sendInput(e.data)}
-          onResize={(e) => sendResize(e.cols, e.rows)}
-          class="flex-1 bg-card p-2"
-        />
+        <If when={!platform.desktop}>
+          <View class="flex-row flex-wrap items-center gap-1.5">
+            <Button
+              variant="default"
+              size="xs"
+              onPress={() => {
+                termRef?.clearInput();
+                sendInput("\x1b");
+              }}
+            >
+              Esc
+            </Button>
+            <Button
+              variant="default"
+              size="xs"
+              onPress={() => {
+                termRef?.clearInput();
+                sendInput("\t");
+              }}
+            >
+              Tab
+            </Button>
+            <Button
+              variant="default"
+              size="xs"
+              onPress={() => {
+                termRef?.clearInput();
+                sendInput("\x03");
+              }}
+            >
+              Ctrl+C
+            </Button>
+            <Button
+              variant="default"
+              size="xs"
+              onPress={() => {
+                termRef?.clearInput();
+                sendInput("\x04");
+              }}
+            >
+              Ctrl+D
+            </Button>
+            <Button
+              variant="default"
+              size="xs"
+              onPress={() => {
+                termRef?.clearInput();
+                sendInput("\x0c");
+              }}
+            >
+              Ctrl+L
+            </Button>
+          </View>
+        </If>
       </View>
-
-      <If when={!platform.desktop}>
-        <View class="flex-row items-center gap-1.5">
-          <UiButton
-            label="Esc"
-            variant="secondary"
-            size="sm"
-            onPress={() => {
-              termRef?.clearInput();
-              sendInput("\x1b");
-            }}
-          />
-          <UiButton
-            label="Tab"
-            variant="secondary"
-            size="sm"
-            onPress={() => {
-              termRef?.clearInput();
-              sendInput("\t");
-            }}
-          />
-          <UiButton
-            label="Ctrl+C"
-            variant="secondary"
-            size="sm"
-            onPress={() => {
-              termRef?.clearInput();
-              sendInput("\x03");
-            }}
-          />
-          <UiButton
-            label="Ctrl+D"
-            variant="secondary"
-            size="sm"
-            onPress={() => {
-              termRef?.clearInput();
-              sendInput("\x04");
-            }}
-          />
-          <UiButton
-            label="Ctrl+L"
-            variant="secondary"
-            size="sm"
-            onPress={() => {
-              termRef?.clearInput();
-              sendInput("\x0c");
-            }}
-          />
-        </View>
-      </If>
-    </View>
+    </MiuixFixedPage>
   );
 }
