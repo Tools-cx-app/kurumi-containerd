@@ -11,6 +11,7 @@ on:
       - "Cargo.*"
       - "xtask/**"
       - "app/**"
+      - ".github/actions/setup-nsh/**"
       - ".github/workflows/app.yml"
       - ".cargo/**"
       - "android/**"
@@ -25,6 +26,7 @@ on:
       - "Cargo.*"
       - "xtask/**"
       - "app/**"
+      - ".github/actions/setup-nsh/**"
       - ".github/workflows/app.yml"
       - ".cargo/**"
       - "android/**"
@@ -72,9 +74,7 @@ jobs:
         with:
           components: clippy
       - name: Install NSH
-        uses: native-shell/setup-nsh@v1
-        with:
-          version: v0.12.0
+        uses: ./.github/actions/setup-nsh
       - name: Restore native app Cargo and NSH cache
         id: app-cache
         uses: actions/cache/restore@v6
@@ -95,10 +95,10 @@ jobs:
       - name: Run NSH app unit and headless tests
         run: nsh test app
       - name: Prune transient app build artifacts before caching
-        if: ${{ github.event_name != 'pull_request' && steps.app-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/master' && steps.app-cache.outputs.cache-hit != 'true' }}
         run: find app/target app/ext/kurumidroid-native/target -type d -name incremental -exec rm -rf {} + 2>/dev/null || true
       - name: Save native app Cargo and NSH cache
-        if: ${{ github.event_name != 'pull_request' && steps.app-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/master' && steps.app-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: |

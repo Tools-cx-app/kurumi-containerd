@@ -48,9 +48,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install NSH
-        uses: native-shell/setup-nsh@v1
-        with:
-          version: v0.12.0
+        uses: ./.github/actions/setup-nsh
 
       - name: Restore Cargo and NSH cache
         id: app-cache
@@ -123,11 +121,11 @@ jobs:
           if-no-files-found: error
 
       - name: Prune transient app build artifacts before caching
-        if: ${{ github.event_name != 'pull_request' && github.ref_type != 'tag' && steps.app-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/master' && steps.app-cache.outputs.cache-hit != 'true' }}
         run: find app/target -type d -name incremental -exec rm -rf {} + 2>/dev/null || true
 
       - name: Save Cargo and NSH cache
-        if: ${{ github.event_name != 'pull_request' && github.ref_type != 'tag' && steps.app-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/master' && steps.app-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -187,9 +185,8 @@ jobs:
           tool: cargo-ndk
 
       - name: Install NSH with Android component
-        uses: native-shell/setup-nsh@v1
+        uses: ./.github/actions/setup-nsh
         with:
-          version: v0.12.0
           components: android
 
       - name: Restore Cargo and NSH cache
@@ -259,11 +256,11 @@ jobs:
           if-no-files-found: error
 
       - name: Prune transient app build artifacts before caching
-        if: ${{ github.event_name != 'pull_request' && github.ref_type != 'tag' && steps.app-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/master' && steps.app-cache.outputs.cache-hit != 'true' }}
         run: find app/target -type d -name incremental -exec rm -rf {} + 2>/dev/null || true
 
       - name: Save Cargo and NSH cache
-        if: ${{ github.event_name != 'pull_request' && github.ref_type != 'tag' && steps.app-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/master' && steps.app-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: |

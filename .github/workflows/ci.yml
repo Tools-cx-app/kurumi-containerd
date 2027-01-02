@@ -11,6 +11,7 @@ on:
       - "Cargo.*"
       - "xtask/**"
       - "app/**"
+      - ".github/actions/setup-nsh/**"
       - ".github/workflows/app.yml"
       - ".github/workflows/app-repack.yml"
       - ".github/scripts/**"
@@ -25,6 +26,7 @@ on:
       - "Cargo.*"
       - "xtask/**"
       - "app/**"
+      - ".github/actions/setup-nsh/**"
       - ".github/workflows/app.yml"
       - ".github/workflows/app-repack.yml"
       - ".github/scripts/**"
@@ -93,7 +95,7 @@ jobs:
         with:
           shared-key: android-${{ matrix.abi }}
           cache-bin: "false"
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - &download-qemu
         name: Download host QEMU bundle
@@ -133,7 +135,7 @@ jobs:
         with:
           shared-key: xtask
           cache-bin: "false"
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Package module
         run: cargo xtask android-module --binaries artifacts --version-code "$GITHUB_RUN_NUMBER"
       - name: Validate module scripts
@@ -182,7 +184,7 @@ jobs:
         with:
           shared-key: linux-${{ matrix.target }}
           cache-bin: "false"
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - *download-qemu
       - name: Build release
@@ -223,7 +225,7 @@ jobs:
         with:
           shared-key: linux-with-tui-${{ matrix.target }}
           cache-bin: "false"
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - *download-qemu
       - name: Build release with TUI

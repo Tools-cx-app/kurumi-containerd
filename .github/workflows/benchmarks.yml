@@ -64,7 +64,7 @@ jobs:
           key: benchmarks-${{ matrix.bench }}
           cache-workspace-crates: "true"
           cache-all-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Run benchmarks
         run: cargo bench -p ${{ matrix.package }} --bench ${{ matrix.bench }} ${{ matrix.args }}
@@ -128,7 +128,7 @@ jobs:
         with:
           key: benchmarks-shared-pid-ipc
           cache-workspace-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install static C toolchain
         run: sudo apt-get update && sudo apt-get install --yes build-essential
