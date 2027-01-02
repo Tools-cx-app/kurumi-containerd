@@ -91,9 +91,8 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: android-${{ matrix.abi }}
-          cache-workspace-crates: "true"
-          cache-all-crates: "true"
+          shared-key: android-${{ matrix.abi }}
+          cache-bin: "false"
           save-if: ${{ github.event_name != 'pull_request' }}
 
       - &download-qemu
@@ -129,6 +128,12 @@ jobs:
           path: artifacts
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+      - name: Cache xtask Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: xtask
+          cache-bin: "false"
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Package module
         run: cargo xtask android-module --binaries artifacts --version-code "$GITHUB_RUN_NUMBER"
       - name: Validate module scripts
@@ -175,9 +180,8 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: linux-${{ matrix.target }}
-          cache-workspace-crates: "true"
-          cache-all-crates: "true"
+          shared-key: linux-${{ matrix.target }}
+          cache-bin: "false"
           save-if: ${{ github.event_name != 'pull_request' }}
 
       - *download-qemu
@@ -217,9 +221,8 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: linux-with-tui-${{ matrix.target }}
-          cache-workspace-crates: "true"
-          cache-all-crates: "true"
+          shared-key: linux-with-tui-${{ matrix.target }}
+          cache-bin: "false"
           save-if: ${{ github.event_name != 'pull_request' }}
 
       - *download-qemu

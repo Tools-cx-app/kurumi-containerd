@@ -104,7 +104,9 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.target }}
+          shared-key: ${{ matrix.platform == 'android' && format('android-{0}', matrix.abi) || format('linux-{0}', matrix.target) }}
+          cache-bin: "false"
+          save-if: "false"
       - &download-qemu
         name: Download host QEMU bundle
         uses: actions/download-artifact@v8
@@ -163,7 +165,9 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: release-with-tui-${{ matrix.target }}
+          shared-key: linux-with-tui-${{ matrix.target }}
+          cache-bin: "false"
+          save-if: "false"
       - *download-qemu
       - name: Build and package release with TUI
         run: |
@@ -267,6 +271,12 @@ jobs:
           path: artifacts
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+      - name: Cache xtask Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: xtask
+          cache-bin: "false"
+          save-if: "false"
       - name: Package Android module
         run: cargo xtask android-module --binaries artifacts --version-code "$GITHUB_RUN_NUMBER"
       - name: Upload module package

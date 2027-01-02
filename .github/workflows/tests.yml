@@ -75,17 +75,17 @@ jobs:
         uses: native-shell/setup-nsh@v1
         with:
           version: v0.12.0
-      - name: Cache native app Cargo and NSH artifacts
-        uses: actions/cache@v4
+      - name: Restore native app Cargo and NSH cache
+        id: app-cache
+        uses: actions/cache/restore@v6
         with:
           path: |
-            ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             ~/.nsh/nshms
             app/target
             app/ext/kurumidroid-native/target
-          key: ${{ runner.os }}-nsh-app-check-${{ hashFiles('app/ext/kurumidroid-native/Cargo.toml', 'app/nsh.json') }}
+          key: ${{ runner.os }}-nsh-app-check-${{ hashFiles('app/ext/kurumidroid-native/Cargo.toml', 'app/ext/kurumidroid-native/Cargo.lock', 'app/nsh.json', 'app/nsh.lock') }}
           restore-keys: |
             ${{ runner.os }}-nsh-app-check-
       - name: Lint native app Rust bridge
@@ -94,6 +94,20 @@ jobs:
         run: nsh check app
       - name: Run NSH app unit and headless tests
         run: nsh test app
+      - name: Prune transient app build artifacts before caching
+        if: ${{ github.event_name != 'pull_request' && steps.app-cache.outputs.cache-hit != 'true' }}
+        run: find app/target app/ext/kurumidroid-native/target -type d -name incremental -exec rm -rf {} + 2>/dev/null || true
+      - name: Save native app Cargo and NSH cache
+        if: ${{ github.event_name != 'pull_request' && steps.app-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.nsh/nshms
+            app/target
+            app/ext/kurumidroid-native/target
+          key: ${{ steps.app-cache.outputs.cache-primary-key }}
 
   clippy:
     name: Clippy (${{ matrix.features }})
