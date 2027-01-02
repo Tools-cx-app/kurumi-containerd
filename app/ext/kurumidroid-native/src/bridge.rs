@@ -683,7 +683,7 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
         }
     };
     let mut out = Vec::with_capacity((clean.len() / 4) * 3);
-    for chunk in clean.chunks_exact(4) {
+    for chunk in clean.as_chunks::<4>().0 {
         let a = u32::from(val(chunk[0])?);
         let b = u32::from(val(chunk[1])?);
         let c = if chunk[2] == b'=' {

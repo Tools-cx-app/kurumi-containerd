@@ -8,7 +8,6 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-anyhow.workspace = true
 arc-swap.workspace = true
 axum.workspace = true
 futures-util.workspace = true

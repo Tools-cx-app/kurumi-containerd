@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs::File;
-use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{self, BufRead as _, Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
 use std::os::fd::AsFd as _;
 use std::os::unix::net::UnixStream;
@@ -73,7 +73,7 @@ impl Writer {
         guard.flush()
     }
 
-    fn send_ok(&self, id: u64, result: Value) -> io::Result<()> {
+    fn send_ok(&self, id: u64, result: &Value) -> io::Result<()> {
         self.send_json(&json!({ "id": id, "ok": true, "result": result }))
     }
 
@@ -85,7 +85,7 @@ impl Writer {
         }))
     }
 
-    fn send_event(&self, event: &str, data: Value) {
+    fn send_event(&self, event: &str, data: &Value) {
         let _ = self.send_json(&json!({ "event": event, "data": data }));
     }
 }
@@ -277,7 +277,7 @@ pub fn run(executable: &Path, verbose: bool) -> Result<()> {
     });
 
     let stdin = io::stdin();
-    let mut reader = BufReader::new(stdin.lock());
+    let mut reader = stdin.lock();
     let mut line = String::new();
     loop {
         line.clear();
@@ -316,7 +316,7 @@ pub fn run(executable: &Path, verbose: bool) -> Result<()> {
         };
         let result = dispatch(&state, &request.method, request.params);
         let write_result = match result {
-            Ok(value) => state.writer.send_ok(request.id, value),
+            Ok(value) => state.writer.send_ok(request.id, &value),
             Err(error) => state
                 .writer
                 .send_error(request.id, error.code, &error.message),
@@ -332,8 +332,8 @@ pub fn run(executable: &Path, verbose: bool) -> Result<()> {
 
 fn dispatch(state: &Arc<BridgeState>, method: &str, params: Value) -> RpcResult {
     match method {
-        "handshake" => handle_handshake(state),
-        "daemon.status" => handle_daemon_status(state),
+        "handshake" => Ok(handle_handshake(state)),
+        "daemon.status" => Ok(handle_daemon_status(state)),
         "daemon.reload" => handle_daemon_reload(state, params),
         "system.check" => handle_system_check(state),
         "containers.list" => handle_containers_list(state),
@@ -415,10 +415,10 @@ fn running_map(client: &Client) -> std::result::Result<BTreeMap<String, RunningM
         .collect())
 }
 
-fn handle_handshake(state: &BridgeState) -> RpcResult {
+fn handle_handshake(state: &BridgeState) -> Value {
     let available = state.client.is_available();
     let status = state.client.daemon_status().ok();
-    Ok(json!({
+    json!({
         "os": std::env::consts::OS,
         "transport": TRANSPORT_NAME,
         "endpoint": TRANSPORT_ENDPOINT,
@@ -428,13 +428,13 @@ fn handle_handshake(state: &BridgeState) -> RpcResult {
         "daemon_available": available,
         "daemon_status": status,
         "home": state.home.to_string_lossy(),
-    }))
+    })
 }
 
-fn handle_daemon_status(state: &BridgeState) -> RpcResult {
+fn handle_daemon_status(state: &BridgeState) -> Value {
     let available = state.client.is_available();
     let status = state.client.daemon_status().ok();
-    Ok(json!({
+    json!({
         "available": available,
         "read_only": false,
         "version": env!("CARGO_PKG_VERSION"),
@@ -443,7 +443,7 @@ fn handle_daemon_status(state: &BridgeState) -> RpcResult {
         "euid": effective_uid(),
         "root_verified": true,
         "status": status,
-    }))
+    })
 }
 
 fn handle_daemon_reload(state: &BridgeState, params: Value) -> RpcResult {
@@ -1219,7 +1219,7 @@ fn spawn_terminal_reader(
                         Ok(n) => {
                             reader_state.writer.send_event(
                                 "terminal.output",
-                                json!({
+                                &json!({
                                     "id": session_id,
                                     "data_b64": base64_encode(&buffer[..n]),
                                 }),
@@ -1251,7 +1251,7 @@ fn spawn_terminal_reader(
         };
         reader_state.writer.send_event(
             "terminal.exit",
-            json!({
+            &json!({
                 "id": session_id,
                 "status": status,
             }),
@@ -1778,7 +1778,7 @@ fn base64_decode(input: &str) -> std::result::Result<Vec<u8>, String> {
         }
     };
     let mut out = Vec::with_capacity((clean.len() / 4) * 3);
-    for chunk in clean.chunks_exact(4) {
+    for chunk in clean.as_chunks::<4>().0 {
         let a = u32::from(decode_val(chunk[0])?);
         let b = u32::from(decode_val(chunk[1])?);
         let c = if chunk[2] == b'=' {
