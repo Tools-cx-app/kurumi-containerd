@@ -1,13 +1,11 @@
-import { Image, Scroll, signal, Text, View } from "nsh";
+import { Image, Scroll, Text, View } from "nsh";
 import appIcon from "../../assets/icon.svg";
 import type { AppearanceMode } from "../api/types";
 import { toggleAppLocale, tr } from "../i18n";
 import {
   appearance,
-  binaryPathPref,
   connectDaemon,
   connecting,
-  homePathPref,
   loginError,
   platformInfo,
   updateAppearance,
@@ -16,22 +14,18 @@ import {
   UiBadge,
   UiButton,
   UiCard,
-  UiField,
   UiKeyValue,
   UiNotice,
   UiTabs,
 } from "../ui/primitives";
 
 export function ConnectPage() {
-  const binaryDraft = signal(binaryPathPref());
-  const homeDraft = signal(homePathPref());
-
   const info = () => platformInfo();
   const isBinder = () => info().transport === "binder";
 
   const submit = () => {
     if (connecting()) return;
-    connectDaemon(binaryDraft(), homeDraft()).catch(() => {});
+    connectDaemon().catch(() => {});
   };
 
   const appearanceItems = () =>
@@ -97,32 +91,6 @@ export function ConnectPage() {
                 />
               )}
             </If>
-
-            <UiField
-              label={tr("binaryPath")}
-              value={binaryDraft()}
-              placeholder={tr("binaryPathPlaceholder")}
-              monospace
-              testID="binary-path"
-              onChange={(val) => {
-                binaryDraft.set(val);
-                if (loginError()) loginError.set(null);
-              }}
-              onSubmit={submit}
-            />
-
-            <UiField
-              label={tr("homePath")}
-              value={homeDraft()}
-              placeholder={tr("homePathPlaceholder")}
-              monospace
-              testID="home-path"
-              onChange={(val) => {
-                homeDraft.set(val);
-                if (loginError()) loginError.set(null);
-              }}
-              onSubmit={submit}
-            />
 
             <UiButton
               label={connecting() ? tr("connecting") : tr("rootConnect")}

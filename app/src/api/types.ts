@@ -18,8 +18,6 @@ export interface PlatformBridgeInfo {
   uid: number;
   euid: number;
   is_root: boolean;
-  default_binary: string;
-  default_home: string;
 }
 
 export interface DaemonProcessStatus {
@@ -40,7 +38,6 @@ export interface BridgeHandshake {
   daemon_status: DaemonProcessStatus | null;
   home: string;
   elevation: string;
-  binary: string;
 }
 
 export interface DaemonStatus {

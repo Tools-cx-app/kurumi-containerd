@@ -64,8 +64,8 @@ function parseBridgeError(error: unknown): ApiError {
   let key: MessageKey = "failed";
   if (code === "ROOT_DENIED") {
     key = "unauthorized";
-  } else if (code === "BINARY_NOT_FOUND") {
-    key = "binaryNotFound";
+  } else if (code === "DAEMON_OFFLINE") {
+    key = "daemonNotRunning";
   } else if (code === "BRIDGE_UNSUPPORTED") {
     key = "bridgeUnsupported";
   } else if (code === "CONFLICT") {
@@ -106,8 +106,6 @@ export function readPlatformInfo(): PlatformBridgeInfo {
     uid: 1000,
     euid: 1000,
     is_root: false,
-    default_binary: "",
-    default_home: "/root",
   };
 }
 
@@ -118,12 +116,9 @@ export class NativeClient {
     this.handshake = handshake;
   }
 
-  static async connect(binaryPath?: string, homePath?: string): Promise<NativeClient> {
+  static async connect(): Promise<NativeClient> {
     try {
-      const raw = await DaemonBridge.connect(
-        binaryPath?.trim() || undefined,
-        homePath?.trim() || undefined,
-      );
+      const raw = await DaemonBridge.connect();
       const handshake = JSON.parse(raw) as BridgeHandshake;
       if (!handshake || handshake.root_verified !== true || handshake.euid !== 0) {
         throw new ApiError("ROOT_DENIED", "unauthorized", "Root permission verification failed");

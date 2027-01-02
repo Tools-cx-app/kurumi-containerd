@@ -258,7 +258,24 @@ impl BridgeState {
     }
 }
 
-fn resolve_bridge_home() -> PathBuf {
+fn read_process_home(pid: i32) -> Option<PathBuf> {
+    let raw = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    for entry in raw.split(|byte| *byte == 0) {
+        if let Some(value) = entry.strip_prefix(b"HOME=") {
+            let text = std::str::from_utf8(value).ok()?;
+            let path = PathBuf::from(text);
+            if path.is_absolute() {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+fn resolve_bridge_home(daemon_pid: Option<i32>) -> PathBuf {
+    if let Some(path) = daemon_pid.and_then(read_process_home) {
+        return path;
+    }
     for key in ["HOME", "KURUMIDROID_HOME"] {
         if let Some(value) = std::env::var_os(key) {
             let path = PathBuf::from(value);
@@ -273,17 +290,24 @@ fn resolve_bridge_home() -> PathBuf {
 /// Runs the root-verified JSON-RPC stdio bridge for the native app.
 ///
 /// # Errors
-/// Returns an error if the process is not root or stdio fails.
+/// Returns an error if the process is not root, the daemon is not running on
+/// UDS/Binder, or stdio fails.
 pub fn run(executable: &Path, verbose: bool) -> Result<()> {
     let euid = effective_uid();
     ensure!(
         euid == 0,
         "app bridge requires root privileges (expected euid=0, got euid={euid})"
     );
-    let home = resolve_bridge_home();
+    let client = Client::new(executable, verbose);
+    ensure!(
+        client.is_available(),
+        "KURUMIDROID_ERR_DAEMON_OFFLINE: daemon is not running on {TRANSPORT_NAME} ({TRANSPORT_ENDPOINT}); start kurumidroid daemon first"
+    );
+    let daemon_pid = client.daemon_status().ok().map(|status| status.pid);
+    let home = resolve_bridge_home(daemon_pid);
 
     let state = Arc::new(BridgeState {
-        client: Client::new(executable, verbose),
+        client,
         home,
         writer: Writer::new(),
         stats: Mutex::new(StatsCache::default()),
@@ -416,6 +440,14 @@ fn daemon_request(
     config: Option<Config>,
     operation: Operation,
 ) -> std::result::Result<Response, BridgeError> {
+    if !client.is_available() {
+        return Err(BridgeError {
+            code: "DAEMON_OFFLINE",
+            message: format!(
+                "daemon is not running on {TRANSPORT_NAME} ({TRANSPORT_ENDPOINT}); start kurumidroid daemon first"
+            ),
+        });
+    }
     client
         .request(&Request { config, operation })
         .map_err(BridgeError::internal)

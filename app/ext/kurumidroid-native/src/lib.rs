@@ -23,12 +23,9 @@ impl DaemonBridge {
         bridge::platform_info_json()
     }
 
-    /// Verifies root permission and connects to the Kurumidroid daemon over UDS or Binder.
-    pub async fn connect(
-        binary_path: Option<String>,
-        home_path: Option<String>,
-    ) -> Result<String, String> {
-        blocking(move || bridge::connect(binary_path, home_path))
+    /// Verifies root permission and connects to the running Kurumidroid daemon over UDS or Binder.
+    pub async fn connect() -> Result<String, String> {
+        blocking(bridge::connect)
             .await
             .map_err(|error| format!("bridge connect task failed: {error}"))?
     }

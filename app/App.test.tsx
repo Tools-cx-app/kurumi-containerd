@@ -7,8 +7,6 @@ const MOCK_PLATFORM = JSON.stringify({
   uid: 1000,
   euid: 1000,
   is_root: false,
-  default_binary: "/usr/local/bin/kurumidroid",
-  default_home: "/root",
 });
 
 const MOCK_HANDSHAKE = JSON.stringify({
@@ -22,10 +20,9 @@ const MOCK_HANDSHAKE = JSON.stringify({
   daemon_status: { pid: 4242, start_time: 100, build: "test", upgrades: 0 },
   home: "/root",
   elevation: "pkexec",
-  binary: "/usr/local/bin/kurumidroid",
 });
 
-test("connects to daemon over root-verified UDS bridge and shows containers", async () => {
+test("connects to running daemon over root-verified UDS bridge and shows containers", async () => {
   const app = await open("./App.tsx", {
     modules: {
       "kurumidroid/native": {
@@ -75,6 +72,25 @@ test("connects to daemon over root-verified UDS bridge and shows containers", as
   await app.press("id:connect-button");
   await app.waitFor("debian-dev");
   expect(app.shows("UDS · root")).toBe(true);
+});
+
+test("prompts user to start daemon when UDS/Binder daemon is offline", async () => {
+  const app = await open("./App.tsx", {
+    modules: {
+      "kurumidroid/native": {
+        "DaemonBridge.platformInfo": MOCK_PLATFORM,
+        "DaemonBridge.connect": async () => {
+          throw new Error("DAEMON_OFFLINE: daemon is not running");
+        },
+        "DaemonBridge.disconnect": async () => true,
+      },
+    },
+  });
+
+  await app.press("id:connect-button");
+  await app.waitUntil(() =>
+    app.texts().some((line) => line.toLowerCase().includes("start the daemon first")),
+  );
 });
 
 test("displays root verification error when elevation is denied", async () => {

@@ -40,8 +40,6 @@ export interface NoticeState {
   tone: "error" | "info" | "success";
 }
 
-const BINARY_STORAGE_KEY = "kurumidroid.binaryPath";
-const HOME_STORAGE_KEY = "kurumidroid.homePath";
 const APPEARANCE_STORAGE_KEY = "kurumidroid.appearance";
 const HISTORY_LEN = 40;
 const MAX_LOG_LINES = 1000;
@@ -105,11 +103,12 @@ export function formatUptime(seconds: number | null | undefined): string {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.messageKey === "daemonNotRunning") {
+      return tr("daemonNotRunning");
+    }
     if (
       error.message &&
-      (error.messageKey === "unauthorized" ||
-        error.messageKey === "binaryNotFound" ||
-        error.messageKey === "bridgeUnsupported")
+      (error.messageKey === "unauthorized" || error.messageKey === "bridgeUnsupported")
     ) {
       return `${tr(error.messageKey)} (${error.message})`;
     }
@@ -124,8 +123,6 @@ export function errorMessage(error: unknown): string {
 // Persistent preferences & native transport state
 const initialPlatform = readPlatformInfo();
 export const platformInfo = signal<PlatformBridgeInfo>(initialPlatform);
-export const binaryPathPref = signal<string>(initialPlatform.default_binary);
-export const homePathPref = signal<string>(initialPlatform.default_home);
 export const appearance = signal<AppearanceMode>("system");
 
 export const connected = signal<boolean>(false);
@@ -200,29 +197,9 @@ export function clearNotice(): void {
 }
 
 export async function initPreferences(): Promise<void> {
-  const info = readPlatformInfo();
-  platformInfo.set(info);
+  platformInfo.set(readPlatformInfo());
   try {
-    const [savedBinary, savedHome, savedAppearance] = await Promise.all([
-      Storage.getItem(BINARY_STORAGE_KEY),
-      Storage.getItem(HOME_STORAGE_KEY),
-      Storage.getItem(APPEARANCE_STORAGE_KEY),
-    ]);
-    if (
-      savedBinary &&
-      savedBinary.trim() &&
-      savedBinary.trim() !== "/system/bin/kurumidroid" &&
-      savedBinary.trim() !== "/usr/local/bin/kurumidroid"
-    ) {
-      binaryPathPref.set(savedBinary.trim());
-    } else {
-      binaryPathPref.set("");
-    }
-    if (savedHome && savedHome.trim()) {
-      homePathPref.set(savedHome.trim());
-    } else {
-      homePathPref.set(info.default_home);
-    }
+    const savedAppearance = await Storage.getItem(APPEARANCE_STORAGE_KEY);
     if (savedAppearance === "system" || savedAppearance === "light" || savedAppearance === "dark") {
       appearance.set(savedAppearance);
       setColorScheme(savedAppearance);
@@ -346,30 +323,19 @@ function onRouteEntered(next: Route): void {
   }
 }
 
-export async function connectDaemon(binaryOverride?: string, homeOverride?: string): Promise<boolean> {
+export async function connectDaemon(): Promise<boolean> {
   if (connecting()) return false;
   loginError.set(null);
   connecting.set(true);
 
-  const bin = (binaryOverride ?? binaryPathPref()).trim();
-  const home = (homeOverride ?? homePathPref()).trim();
-
   try {
-    const client = await NativeClient.connect(bin || undefined, home || undefined);
+    const client = await NativeClient.connect();
     const [statusResp, listResp] = await Promise.all([
       client.call<DaemonStatus>("daemon.status"),
       client.call<ContainerSummary[]>("containers.list"),
     ]);
 
     activeClient = client;
-    if (bin) {
-      binaryPathPref.set(bin);
-      Storage.setItem(BINARY_STORAGE_KEY, bin).catch(() => {});
-    }
-    if (home) {
-      homePathPref.set(home);
-      Storage.setItem(HOME_STORAGE_KEY, home).catch(() => {});
-    }
 
     batch(() => {
       bridgeInfo.set(client.handshake);

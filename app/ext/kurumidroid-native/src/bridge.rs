@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tools-cx-app
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Root-verified process bridge and UDS/Binder session manager.
+//! Root-verified UDS/Binder daemon session manager.
 
 use std::collections::{HashMap, VecDeque};
 use std::fs;
@@ -26,7 +26,7 @@ const MAX_STDERR_BYTES: usize = 8192;
 const ROOT_PROMPT_TIMEOUT: Duration = Duration::from_secs(60);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 const RPC_TIMEOUT: Duration = Duration::from_secs(60);
-const BINARY_NOT_FOUND_MARKER: &str = "KURUMIDROID_ERR_BINARY_NOT_FOUND";
+const DAEMON_OFFLINE_MARKER: &str = "KURUMIDROID_ERR_DAEMON_OFFLINE";
 
 #[cfg(target_os = "android")]
 const EXPECTED_TRANSPORT: &str = "binder";
@@ -39,11 +39,6 @@ const EXPECTED_ENDPOINT: &str = binder_probe::BINDER_SERVICE;
 const EXPECTED_ENDPOINT: &str = uds_probe::SOCKET_PATH;
 #[cfg(not(any(target_os = "android", target_os = "linux")))]
 const EXPECTED_ENDPOINT: &str = "/var/kurumidroid/socket.sock";
-
-#[cfg(target_os = "android")]
-const DEFAULT_HOME: &str = "/data/adb/kurumidroid";
-#[cfg(not(target_os = "android"))]
-const DEFAULT_HOME: &str = "/root";
 
 #[derive(Serialize)]
 pub(crate) struct DirectProbe {
@@ -224,66 +219,39 @@ pub(crate) fn platform_info_json() -> String {
         "uid": uid,
         "euid": euid,
         "is_root": euid == 0,
-        "default_binary": "",
-        "default_home": default_home_hint(),
     })
     .to_string()
 }
 
-fn default_home_hint() -> String {
-    if let Ok(val) = std::env::var("KURUMIDROID_HOME")
-        && Path::new(&val).is_absolute()
-    {
-        return val;
-    }
-    if effective_uid() == 0
-        && let Ok(val) = std::env::var("HOME")
-        && Path::new(&val).is_absolute()
-    {
-        return val;
-    }
-    DEFAULT_HOME.to_owned()
-}
-
-fn normalize_binary_override(override_path: Option<&str>) -> Option<&str> {
-    let trimmed = override_path.map(str::trim).filter(|s| !s.is_empty())?;
-    // Treat legacy auto-filled defaults as auto-detect so Android module paths work under unmount.
-    if matches!(
-        trimmed,
-        "/system/bin/kurumidroid" | "/usr/local/bin/kurumidroid"
-    ) {
-        return None;
-    }
-    Some(trimmed)
-}
-
-fn shell_escape_single(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len() + 2);
-    escaped.push('\'');
-    for ch in value.chars() {
-        if ch == '\'' {
-            escaped.push_str("'\\''");
-        } else {
-            escaped.push(ch);
-        }
-    }
-    escaped.push('\'');
-    escaped
-}
-
-fn build_bridge_shell_script(binary_override: Option<&str>, home: &str, android: bool) -> String {
-    let escaped_home = shell_escape_single(home);
-    let mut script =
-        format!("export KURUMIDROID_HOME={escaped_home}; export HOME={escaped_home}; ");
-    if let Some(custom) = binary_override {
-        let escaped_bin = shell_escape_single(custom);
+fn build_bridge_shell_script(android: bool) -> String {
+    let mut script = String::new();
+    if !android {
         script.push_str(&format!(
-            "BIN={escaped_bin}; \
-             if [ ! -x \"$BIN\" ]; then echo '{BINARY_NOT_FOUND_MARKER}: '\"$BIN\" >&2; exit 127; fi; \
-             exec \"$BIN\" __app-bridge"
+            "if [ ! -S '{EXPECTED_ENDPOINT}' ]; then echo '{DAEMON_OFFLINE_MARKER}: socket {EXPECTED_ENDPOINT} not found' >&2; exit 2; fi; "
         ));
-        return script;
     }
+
+    // Prefer the running daemon's own executable and HOME from /proc so no manual paths are needed.
+    script.push_str(
+        "BIN=''; DHOME=''; \
+         for d in /proc/[0-9]*; do \
+           [ -r \"$d/cmdline\" ] || continue; \
+           cmd=$(tr '\\0' ' ' < \"$d/cmdline\" 2>/dev/null); \
+           case \" $cmd \" in \
+             *'kurumidroid'*' __daemon '*|*'kurumidroid'*' __handoff '*) \
+               exe=$(readlink \"$d/exe\" 2>/dev/null || true); \
+               exe=${exe% (deleted)}; \
+               if [ -n \"$exe\" ] && [ -x \"$exe\" ]; then \
+                 BIN=\"$exe\"; \
+                 if [ -r \"$d/environ\" ]; then \
+                   env_home=$(tr '\\0' '\\n' < \"$d/environ\" 2>/dev/null | sed -n 's/^HOME=//p' | head -n 1); \
+                   if [ -n \"$env_home\" ]; then DHOME=\"$env_home\"; fi; \
+                 fi; \
+                 break; \
+               fi ;; \
+           esac; \
+         done; ",
+    );
 
     let candidates: &[&str] = if android {
         &[
@@ -301,19 +269,44 @@ fn build_bridge_shell_script(binary_override: Option<&str>, home: &str, android:
         ]
     };
 
-    script.push_str("BIN=''; for p in");
+    script.push_str("if [ -z \"$BIN\" ]; then for p in");
     for candidate in candidates {
-        script.push(' ');
-        script.push_str(&shell_escape_single(candidate));
+        script.push_str(" '");
+        script.push_str(candidate);
+        script.push('\'');
     }
     script.push_str(
-        "; do if [ -x \"$p\" ]; then BIN=\"$p\"; break; fi; done; \
+        "; do if [ -x \"$p\" ]; then BIN=\"$p\"; break; fi; done; fi; \
          if [ -z \"$BIN\" ]; then BIN=$(command -v kurumidroid 2>/dev/null || true); fi; \
          if [ -z \"$BIN\" ]; then echo '",
     );
-    script.push_str(BINARY_NOT_FOUND_MARKER);
-    script.push_str("' >&2; exit 127; fi; exec \"$BIN\" __app-bridge");
+    script.push_str(DAEMON_OFFLINE_MARKER);
+    script.push_str(": daemon not running' >&2; exit 2; fi; ");
+
+    let default_home = if android {
+        "/data/adb/kurumidroid"
+    } else {
+        "/root"
+    };
+    script.push_str(&format!(
+        "if [ -z \"$DHOME\" ]; then DHOME='{default_home}'; fi; \
+         export KURUMIDROID_HOME=\"$DHOME\"; export HOME=\"$DHOME\"; \
+         exec \"$BIN\" __app-bridge"
+    ));
     script
+}
+
+fn read_process_home(pid: i32) -> Option<String> {
+    let raw = fs::read(format!("/proc/{pid}/environ")).ok()?;
+    for entry in raw.split(|byte| *byte == 0) {
+        if let Some(value) = entry.strip_prefix(b"HOME=") {
+            let text = std::str::from_utf8(value).ok()?;
+            if Path::new(text).is_absolute() {
+                return Some(text.to_owned());
+            }
+        }
+    }
+    None
 }
 
 #[cfg(target_os = "android")]
@@ -392,7 +385,6 @@ fn verify_android_su() -> Result<VerifiedSu, String> {
                 });
             }
             Ok((code, stdout, stderr)) => {
-                // Retry without -M for su implementations that do not accept --mount-master.
                 match run_probe_command(candidate, &["-c", "id -u"], ROOT_PROMPT_TIMEOUT) {
                     Ok((Some(0), plain_out, _)) if plain_out.trim() == "0" => {
                         return Ok(VerifiedSu {
@@ -446,15 +438,40 @@ fn linux_sudo_noninteractive_available() -> bool {
         .is_ok_and(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "0")
 }
 
-fn spawn_bridge_process(
-    binary_override: Option<&str>,
-    home: &str,
-) -> Result<(Child, &'static str, Option<DirectProbe>), String> {
+fn spawn_bridge_process() -> Result<(Child, &'static str, Option<DirectProbe>), String> {
     let euid = effective_uid();
 
     if euid == 0 {
-        let direct_probe = run_direct_probe()?;
-        let script = build_bridge_shell_script(binary_override, home, cfg!(target_os = "android"));
+        let Some(direct_probe) = run_direct_probe()? else {
+            return Err(format!(
+                "DAEMON_OFFLINE: daemon is not running on {EXPECTED_TRANSPORT} ({EXPECTED_ENDPOINT}); start kurumidroid daemon first"
+            ));
+        };
+        let exe_link = fs::read_link(format!("/proc/{}/exe", direct_probe.daemon_pid))
+            .ok()
+            .map(|path| {
+                let text = path.to_string_lossy();
+                PathBuf::from(text.strip_suffix(" (deleted)").unwrap_or(&text))
+            })
+            .filter(|path| path.is_file());
+        let daemon_home = read_process_home(direct_probe.daemon_pid);
+
+        if let Some(binary) = exe_link {
+            let mut command = Command::new(&binary);
+            command.arg("__app-bridge");
+            if let Some(home) = daemon_home {
+                command.env("HOME", &home).env("KURUMIDROID_HOME", &home);
+            }
+            let child = command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| format!("BRIDGE_EXITED: failed to launch root bridge: {e}"))?;
+            return Ok((child, "direct-root", Some(direct_probe)));
+        }
+
+        let script = build_bridge_shell_script(cfg!(target_os = "android"));
         let shell = if cfg!(target_os = "android") {
             "/system/bin/sh"
         } else {
@@ -467,13 +484,13 @@ fn spawn_bridge_process(
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("BRIDGE_EXITED: failed to launch root bridge shell: {e}"))?;
-        return Ok((child, "direct-root", direct_probe));
+        return Ok((child, "direct-root", Some(direct_probe)));
     }
 
     #[cfg(target_os = "android")]
     {
         let su = verify_android_su()?;
-        let script = build_bridge_shell_script(binary_override, home, true);
+        let script = build_bridge_shell_script(true);
         let mut command = Command::new(&su.program);
         if su.mount_master {
             command.arg("-M");
@@ -495,7 +512,7 @@ fn spawn_bridge_process(
 
     #[cfg(target_os = "linux")]
     {
-        let script = build_bridge_shell_script(binary_override, home, false);
+        let script = build_bridge_shell_script(false);
         if linux_sudo_noninteractive_available() {
             let child = Command::new("sudo")
                 .args(["-n", "/bin/sh", "-c", &script])
@@ -522,7 +539,6 @@ fn spawn_bridge_process(
 
     #[cfg(not(any(target_os = "android", target_os = "linux")))]
     {
-        let _ = (binary_override, home);
         Err(
             "BRIDGE_EXITED: Kurumidroid daemon UDS/Binder transport is only supported on Linux and Android"
                 .to_owned(),
@@ -547,16 +563,16 @@ fn run_direct_probe() -> Result<Option<DirectProbe>, String> {
 
 fn classify_startup_failure(stderr: &str, fallback: &str) -> String {
     let trimmed = stderr.trim();
-    if trimmed.contains(BINARY_NOT_FOUND_MARKER) {
+    if trimmed.contains(DAEMON_OFFLINE_MARKER) {
         return format!(
-            "BINARY_NOT_FOUND: kurumidroid binary not found in root environment ({trimmed}). Install the Kurumidroid module/binary or set its path."
+            "DAEMON_OFFLINE: daemon is not running on {EXPECTED_TRANSPORT} ({EXPECTED_ENDPOINT}); start kurumidroid daemon first"
         );
     }
     if trimmed.contains("__app-bridge")
         && (trimmed.contains("unrecognized subcommand") || trimmed.contains("unexpected argument"))
     {
         return format!(
-            "BRIDGE_UNSUPPORTED: installed kurumidroid binary does not support __app-bridge ({trimmed}). Update the kurumidroid binary / Android module to match this app."
+            "BRIDGE_UNSUPPORTED: installed kurumidroid daemon/binary does not support __app-bridge ({trimmed}). Update kurumidroid and restart the daemon."
         );
     }
     let lower = trimmed.to_lowercase();
@@ -569,28 +585,16 @@ fn classify_startup_failure(stderr: &str, fallback: &str) -> String {
         return format!("ROOT_DENIED: {trimmed}");
     }
     if trimmed.is_empty() {
-        format!("BRIDGE_EXITED: {fallback}")
+        format!("DAEMON_OFFLINE: {fallback}")
     } else {
         format!("BRIDGE_EXITED: {trimmed}")
     }
 }
 
-pub(crate) fn connect(
-    binary_path: Option<String>,
-    home_path: Option<String>,
-) -> Result<String, String> {
+pub(crate) fn connect() -> Result<String, String> {
     disconnect()?;
 
-    let binary_override = normalize_binary_override(binary_path.as_deref());
-    let home = home_path
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(default_home_hint);
-    if !Path::new(&home).is_absolute() {
-        return Err(format!("BAD_REQUEST: HOME path must be absolute: {home}"));
-    }
-
-    let (mut child, elevation, direct_probe) = spawn_bridge_process(binary_override, &home)?;
+    let (mut child, elevation, direct_probe) = spawn_bridge_process()?;
     let stdin = child
         .stdin
         .take()
@@ -685,15 +689,16 @@ pub(crate) fn connect(
                 line.clear();
             }
 
-            // Wait briefly so stderr finishes draining before reporting the exit reason.
             let _ = stderr_done_rx.recv_timeout(Duration::from_millis(500));
             let captured_stderr = stderr_reader
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .trim()
                 .to_owned();
-            let exit_error =
-                classify_startup_failure(&captured_stderr, "root bridge process exited");
+            let exit_error = classify_startup_failure(
+                &captured_stderr,
+                "daemon is not reachable over UDS/Binder",
+            );
 
             if let Some(tx) = ready_slot.take() {
                 let _ = tx.send(Err(exit_error.clone()));
@@ -734,7 +739,7 @@ pub(crate) fn connect(
             session.shutdown();
             return Err(classify_startup_failure(
                 &stderr,
-                "timed out waiting for root bridge startup",
+                "timed out connecting to daemon over UDS/Binder",
             ));
         }
     }
@@ -757,6 +762,12 @@ pub(crate) fn connect(
             "ROOT_DENIED: refused unverified daemon bridge (expected euid=0 and transport={EXPECTED_TRANSPORT})"
         ));
     }
+    if handshake.get("daemon_available").and_then(Value::as_bool) != Some(true) {
+        session.shutdown();
+        return Err(format!(
+            "DAEMON_OFFLINE: daemon is not running on {EXPECTED_TRANSPORT} ({EXPECTED_ENDPOINT}); start kurumidroid daemon first"
+        ));
+    }
 
     {
         let mut slot = global_session()
@@ -768,10 +779,6 @@ pub(crate) fn connect(
     let mut summary = handshake;
     if let Some(obj) = summary.as_object_mut() {
         obj.insert("elevation".to_owned(), json!(elevation));
-        obj.insert(
-            "binary".to_owned(),
-            json!(binary_override.unwrap_or("auto")),
-        );
         obj.insert("direct_probe".to_owned(), json!(direct_probe));
     }
     Ok(summary.to_string())
@@ -926,12 +933,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shell_escape_wraps_and_escapes_quotes() {
-        assert_eq!(shell_escape_single("/data/adb/bin"), "'/data/adb/bin'");
-        assert_eq!(shell_escape_single("a'b"), "'a'\\''b'");
-    }
-
-    #[test]
     fn base64_round_trip() {
         let raw = b"kurumidroid UDS/Binder root bridge";
         let encoded = base64_encode(raw);
@@ -947,11 +948,20 @@ mod tests {
     }
 
     #[test]
-    fn bridge_script_checks_module_path_on_android() {
-        let script = build_bridge_shell_script(None, "/data/adb/kurumidroid", true);
-        assert!(script.contains("KURUMIDROID_HOME='/data/adb/kurumidroid'"));
+    fn bridge_script_probes_running_daemon_and_module_paths() {
+        let script = build_bridge_shell_script(true);
+        assert!(script.contains("/proc/[0-9]*"));
         assert!(script.contains("/data/adb/modules/kurumidroid/bin/kurumidroid"));
         assert!(script.contains("exec \"$BIN\" __app-bridge"));
+    }
+
+    #[test]
+    fn startup_failure_classifies_offline_daemon() {
+        let err = classify_startup_failure(
+            "KURUMIDROID_ERR_DAEMON_OFFLINE: daemon not running",
+            "exited",
+        );
+        assert!(err.starts_with("DAEMON_OFFLINE:"));
     }
 
     #[test]
