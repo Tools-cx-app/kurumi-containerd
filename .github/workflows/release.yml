@@ -34,10 +34,11 @@ jobs:
     uses: ./.github/workflows/qemu.yml
 
   app:
-    needs: validate
+    needs: [validate, build]
     uses: ./.github/workflows/app.yml
     with:
       version: ${{ needs.validate.outputs.version }}
+      use_prebuilt_binaries: true
 
   build:
     name: Build (${{ matrix.target }})
@@ -115,6 +116,13 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: kurumidroid-android-${{ matrix.abi }}
+          path: target/${{ matrix.target }}/release/kurumidroid
+          if-no-files-found: error
+      - name: Upload Linux app daemon binary
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        uses: actions/upload-artifact@v7
+        with:
+          name: kurumidroid-linux-x86_64-unknown-linux-musl
           path: target/${{ matrix.target }}/release/kurumidroid
           if-no-files-found: error
       - name: Upload release artifact

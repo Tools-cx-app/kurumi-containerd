@@ -23,7 +23,8 @@ impl DaemonBridge {
         bridge::platform_info_json()
     }
 
-    /// Verifies root permission and connects to the running Kurumidroid daemon over UDS or Binder.
+    /// Verifies root permission and connects to the Kurumidroid daemon over UDS or Binder,
+    /// automatically starting the bundled daemon with the app data directory as HOME when absent.
     pub async fn connect() -> Result<String, String> {
         blocking(bridge::connect)
             .await

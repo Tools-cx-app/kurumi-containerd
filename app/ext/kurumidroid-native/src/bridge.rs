@@ -27,6 +27,7 @@ const ROOT_PROMPT_TIMEOUT: Duration = Duration::from_secs(60);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 const RPC_TIMEOUT: Duration = Duration::from_secs(60);
 const DAEMON_OFFLINE_MARKER: &str = "KURUMIDROID_ERR_DAEMON_OFFLINE";
+const APP_PACKAGE_ID: &str = "com.hutao.kurumidroid";
 
 #[cfg(target_os = "android")]
 const EXPECTED_TRANSPORT: &str = "binder";
@@ -212,6 +213,8 @@ fn global_session() -> &'static Mutex<Option<Arc<BridgeSession>>> {
 pub(crate) fn platform_info_json() -> String {
     let euid = effective_uid();
     let uid = real_uid();
+    let data_dir = resolve_app_data_dir();
+    let bundled_binary = resolve_bundled_binary();
     json!({
         "os": std::env::consts::OS,
         "transport": EXPECTED_TRANSPORT,
@@ -219,38 +222,159 @@ pub(crate) fn platform_info_json() -> String {
         "uid": uid,
         "euid": euid,
         "is_root": euid == 0,
+        "data_dir": data_dir.to_string_lossy(),
+        "bundled_binary": bundled_binary.map(|path| path.to_string_lossy().into_owned()),
     })
     .to_string()
 }
 
-fn build_bridge_shell_script(android: bool) -> String {
-    let mut script = String::new();
-    if !android {
+fn shell_single_quote(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('\'');
+    for ch in value.chars() {
+        if ch == '\'' {
+            out.push_str("'\\''");
+        } else {
+            out.push(ch);
+        }
+    }
+    out.push('\'');
+    out
+}
+
+fn resolve_app_data_dir() -> PathBuf {
+    if let Some(dir) = nsh_core::data_dir() {
+        if dir.is_absolute() {
+            return dir;
+        }
+        if let Ok(cwd) = std::env::current_dir() {
+            return cwd.join(dir);
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        let user_id = real_uid() / 100_000;
+        let user_dir = PathBuf::from(format!("/data/user/{user_id}/{APP_PACKAGE_ID}/files"));
+        if user_dir.parent().is_some_and(Path::exists) {
+            return user_dir;
+        }
+        PathBuf::from(format!("/data/data/{APP_PACKAGE_ID}/files"))
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+            let path = PathBuf::from(xdg);
+            if path.is_absolute() {
+                return path.join(APP_PACKAGE_ID);
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            let path = PathBuf::from(home);
+            if path.is_absolute() {
+                return path.join(".local/share").join(APP_PACKAGE_ID);
+            }
+        }
+        PathBuf::from("/var/lib/kurumidroid")
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "linux")))]
+    {
+        std::env::temp_dir().join(APP_PACKAGE_ID)
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn parse_native_lib_dir_from_maps(maps: &str) -> Option<PathBuf> {
+    for line in maps.lines() {
+        let Some(path_str) = line.split_whitespace().last() else {
+            continue;
+        };
+        if !path_str.starts_with('/') || !path_str.ends_with(".so") {
+            continue;
+        }
+        if !path_str.contains(APP_PACKAGE_ID) || !path_str.contains("/lib/") {
+            continue;
+        }
+        if let Some(dir) = Path::new(path_str).parent() {
+            return Some(dir.to_path_buf());
+        }
+    }
+    None
+}
+
+fn resolve_bundled_binary() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    {
+        if let Ok(maps) = fs::read_to_string("/proc/self/maps")
+            && let Some(lib_dir) = parse_native_lib_dir_from_maps(&maps)
+        {
+            let bundled = lib_dir.join("libkurumidroid.so");
+            if bundled.is_file() {
+                return Some(bundled);
+            }
+        }
+        None
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let exe = std::env::current_exe().ok()?;
+        let dir = exe.parent()?;
+        for relative in ["nsh/assets/bin/kurumidroid", "kurumidroid"] {
+            let candidate = dir.join(relative);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+fn build_bridge_shell_script(
+    bundled_binary: Option<&Path>,
+    app_data_dir: &Path,
+    android: bool,
+) -> String {
+    let mut script = String::from("BIN=''; ");
+
+    // Prefer the bundled kurumidroid binary (Android jniLibs libkurumidroid.so or Linux asset).
+    if let Some(bundled) = bundled_binary {
+        let quoted = shell_single_quote(&bundled.to_string_lossy());
+        script.push_str(&format!("if [ -x {quoted} ]; then BIN={quoted}; fi; "));
+    }
+
+    if android {
         script.push_str(&format!(
-            "if [ ! -S '{EXPECTED_ENDPOINT}' ]; then echo '{DAEMON_OFFLINE_MARKER}: socket {EXPECTED_ENDPOINT} not found' >&2; exit 2; fi; "
+            "if [ -z \"$BIN\" ]; then \
+               for p in /data/app/*/{APP_PACKAGE_ID}-*/lib/*/libkurumidroid.so \
+                        /data/app/{APP_PACKAGE_ID}-*/lib/*/libkurumidroid.so; do \
+                 if [ -x \"$p\" ]; then BIN=\"$p\"; break; fi; \
+               done; \
+             fi; "
         ));
     }
 
-    // Prefer the running daemon's own executable and HOME from /proc so no manual paths are needed.
+    // Fall back to a running daemon executable discovered via /proc.
     script.push_str(
-        "BIN=''; DHOME=''; \
-         for d in /proc/[0-9]*; do \
-           [ -r \"$d/cmdline\" ] || continue; \
-           cmd=$(tr '\\0' ' ' < \"$d/cmdline\" 2>/dev/null); \
-           case \" $cmd \" in \
-             *'kurumidroid'*' __daemon '*|*'kurumidroid'*' __handoff '*) \
-               exe=$(readlink \"$d/exe\" 2>/dev/null || true); \
-               exe=${exe% (deleted)}; \
-               if [ -n \"$exe\" ] && [ -x \"$exe\" ]; then \
-                 BIN=\"$exe\"; \
-                 if [ -r \"$d/environ\" ]; then \
-                   env_home=$(tr '\\0' '\\n' < \"$d/environ\" 2>/dev/null | sed -n 's/^HOME=//p' | head -n 1); \
-                   if [ -n \"$env_home\" ]; then DHOME=\"$env_home\"; fi; \
-                 fi; \
-                 break; \
-               fi ;; \
-           esac; \
-         done; ",
+        "if [ -z \"$BIN\" ]; then \
+           for d in /proc/[0-9]*; do \
+             [ -r \"$d/cmdline\" ] || continue; \
+             cmd=$(tr '\\0' ' ' < \"$d/cmdline\" 2>/dev/null); \
+             case \" $cmd \" in \
+               *'kurumidroid'*' __daemon '*|*'kurumidroid'*' __handoff '*) \
+                 exe=$(readlink \"$d/exe\" 2>/dev/null || true); \
+                 exe=${exe% (deleted)}; \
+                 if [ -n \"$exe\" ] && [ -x \"$exe\" ]; then BIN=\"$exe\"; break; fi ;; \
+             esac; \
+           done; \
+         fi; ",
     );
 
     let candidates: &[&str] = if android {
@@ -271,9 +395,8 @@ fn build_bridge_shell_script(android: bool) -> String {
 
     script.push_str("if [ -z \"$BIN\" ]; then for p in");
     for candidate in candidates {
-        script.push_str(" '");
-        script.push_str(candidate);
-        script.push('\'');
+        script.push(' ');
+        script.push_str(&shell_single_quote(candidate));
     }
     script.push_str(
         "; do if [ -x \"$p\" ]; then BIN=\"$p\"; break; fi; done; fi; \
@@ -281,32 +404,16 @@ fn build_bridge_shell_script(android: bool) -> String {
          if [ -z \"$BIN\" ]; then echo '",
     );
     script.push_str(DAEMON_OFFLINE_MARKER);
-    script.push_str(": daemon not running' >&2; exit 2; fi; ");
+    script.push_str(": kurumidroid binary not found' >&2; exit 2; fi; ");
 
-    let default_home = if android {
-        "/data/adb/kurumidroid"
-    } else {
-        "/root"
-    };
+    let quoted_home = shell_single_quote(&app_data_dir.to_string_lossy());
     script.push_str(&format!(
-        "if [ -z \"$DHOME\" ]; then DHOME='{default_home}'; fi; \
+        "DHOME={quoted_home}; \
+         mkdir -p \"$DHOME\" 2>/dev/null || true; \
          export KURUMIDROID_HOME=\"$DHOME\"; export HOME=\"$DHOME\"; \
          exec \"$BIN\" __app-bridge"
     ));
     script
-}
-
-fn read_process_home(pid: i32) -> Option<String> {
-    let raw = fs::read(format!("/proc/{pid}/environ")).ok()?;
-    for entry in raw.split(|byte| *byte == 0) {
-        if let Some(value) = entry.strip_prefix(b"HOME=") {
-            let text = std::str::from_utf8(value).ok()?;
-            if Path::new(text).is_absolute() {
-                return Some(text.to_owned());
-            }
-        }
-    }
-    None
 }
 
 #[cfg(target_os = "android")]
@@ -440,38 +547,39 @@ fn linux_sudo_noninteractive_available() -> bool {
 
 fn spawn_bridge_process() -> Result<(Child, &'static str, Option<DirectProbe>), String> {
     let euid = effective_uid();
+    let app_data_dir = resolve_app_data_dir();
+    let _ = fs::create_dir_all(&app_data_dir);
+    let bundled_binary = resolve_bundled_binary();
 
     if euid == 0 {
-        let Some(direct_probe) = run_direct_probe()? else {
-            return Err(format!(
-                "DAEMON_OFFLINE: daemon is not running on {EXPECTED_TRANSPORT} ({EXPECTED_ENDPOINT}); start kurumidroid daemon first"
-            ));
-        };
-        let exe_link = fs::read_link(format!("/proc/{}/exe", direct_probe.daemon_pid))
-            .ok()
+        let direct_probe = run_direct_probe().ok().flatten();
+        let running_exe = direct_probe
+            .as_ref()
+            .and_then(|probe| fs::read_link(format!("/proc/{}/exe", probe.daemon_pid)).ok())
             .map(|path| {
                 let text = path.to_string_lossy();
                 PathBuf::from(text.strip_suffix(" (deleted)").unwrap_or(&text))
             })
             .filter(|path| path.is_file());
-        let daemon_home = read_process_home(direct_probe.daemon_pid);
 
-        if let Some(binary) = exe_link {
-            let mut command = Command::new(&binary);
-            command.arg("__app-bridge");
-            if let Some(home) = daemon_home {
-                command.env("HOME", &home).env("KURUMIDROID_HOME", &home);
-            }
-            let child = command
+        if let Some(binary) = bundled_binary.as_deref().or(running_exe.as_deref()) {
+            let child = Command::new(binary)
+                .arg("__app-bridge")
+                .env("HOME", &app_data_dir)
+                .env("KURUMIDROID_HOME", &app_data_dir)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()
                 .map_err(|e| format!("BRIDGE_EXITED: failed to launch root bridge: {e}"))?;
-            return Ok((child, "direct-root", Some(direct_probe)));
+            return Ok((child, "direct-root", direct_probe));
         }
 
-        let script = build_bridge_shell_script(cfg!(target_os = "android"));
+        let script = build_bridge_shell_script(
+            bundled_binary.as_deref(),
+            &app_data_dir,
+            cfg!(target_os = "android"),
+        );
         let shell = if cfg!(target_os = "android") {
             "/system/bin/sh"
         } else {
@@ -484,13 +592,13 @@ fn spawn_bridge_process() -> Result<(Child, &'static str, Option<DirectProbe>), 
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("BRIDGE_EXITED: failed to launch root bridge shell: {e}"))?;
-        return Ok((child, "direct-root", Some(direct_probe)));
+        return Ok((child, "direct-root", direct_probe));
     }
 
     #[cfg(target_os = "android")]
     {
         let su = verify_android_su()?;
-        let script = build_bridge_shell_script(true);
+        let script = build_bridge_shell_script(bundled_binary.as_deref(), &app_data_dir, true);
         let mut command = Command::new(&su.program);
         if su.mount_master {
             command.arg("-M");
@@ -512,7 +620,7 @@ fn spawn_bridge_process() -> Result<(Child, &'static str, Option<DirectProbe>), 
 
     #[cfg(target_os = "linux")]
     {
-        let script = build_bridge_shell_script(false);
+        let script = build_bridge_shell_script(bundled_binary.as_deref(), &app_data_dir, false);
         if linux_sudo_noninteractive_available() {
             let child = Command::new("sudo")
                 .args(["-n", "/bin/sh", "-c", &script])
@@ -565,7 +673,7 @@ fn classify_startup_failure(stderr: &str, fallback: &str) -> String {
     let trimmed = stderr.trim();
     if trimmed.contains(DAEMON_OFFLINE_MARKER) {
         return format!(
-            "DAEMON_OFFLINE: daemon is not running on {EXPECTED_TRANSPORT} ({EXPECTED_ENDPOINT}); start kurumidroid daemon first"
+            "DAEMON_OFFLINE: failed to reach or auto-start kurumidroid daemon on {EXPECTED_TRANSPORT} ({EXPECTED_ENDPOINT})"
         );
     }
     if trimmed.contains("__app-bridge")
@@ -847,7 +955,10 @@ pub(crate) fn stage_temp_file(file_name: &str, data_b64: &str) -> Result<String,
         })
         .collect();
     let bytes = base64_decode(data_b64)?;
-    let dir = std::env::temp_dir().join("kurumidroid-app");
+    let dir = nsh_core::cache_dir()
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| resolve_app_data_dir().join("tmp"))
+        .join("kurumidroid-staging");
     fs::create_dir_all(&dir).map_err(|e| format!("failed to create staging dir: {e}"))?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -948,11 +1059,28 @@ mod tests {
     }
 
     #[test]
-    fn bridge_script_probes_running_daemon_and_module_paths() {
-        let script = build_bridge_shell_script(true);
-        assert!(script.contains("/proc/[0-9]*"));
-        assert!(script.contains("/data/adb/modules/kurumidroid/bin/kurumidroid"));
+    fn bridge_script_prefers_bundled_binary_and_uses_app_data_home() {
+        let bundled =
+            Path::new("/data/app/~~abc/com.hutao.kurumidroid-xyz/lib/arm64/libkurumidroid.so");
+        let data_dir =
+            Path::new("/data/user/0/com.hutao.kurumidroid/files/nsh/com.hutao.kurumidroid");
+        let script = build_bridge_shell_script(Some(bundled), data_dir, true);
+        assert!(script.contains("libkurumidroid.so"));
+        assert!(
+            script.contains("/data/user/0/com.hutao.kurumidroid/files/nsh/com.hutao.kurumidroid")
+        );
+        assert!(script.contains("mkdir -p \"$DHOME\""));
         assert!(script.contains("exec \"$BIN\" __app-bridge"));
+    }
+
+    #[test]
+    fn maps_parser_extracts_android_native_lib_dir() {
+        let sample = "7a1000-7a2000 r-xp 00000000 fd:00 123 /data/app/~~abc==/com.hutao.kurumidroid-def==/lib/arm64/libnsh.so\n";
+        let dir = parse_native_lib_dir_from_maps(sample).expect("native lib dir");
+        assert_eq!(
+            dir,
+            PathBuf::from("/data/app/~~abc==/com.hutao.kurumidroid-def==/lib/arm64")
+        );
     }
 
     #[test]

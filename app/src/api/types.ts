@@ -19,6 +19,8 @@ export interface PlatformBridgeInfo {
   uid: number;
   euid: number;
   is_root: boolean;
+  data_dir?: string;
+  bundled_binary?: string | null;
 }
 
 export interface DaemonProcessStatus {

@@ -38,7 +38,10 @@ env:
 
 jobs:
   app:
+    needs: [android, linux]
     uses: ./.github/workflows/app.yml
+    with:
+      use_prebuilt_binaries: true
 
   qemu:
     uses: ./.github/workflows/qemu.yml

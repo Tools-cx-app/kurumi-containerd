@@ -29,6 +29,7 @@
     }
   },
   "android": {
-    "allowBackup": false
+    "allowBackup": false,
+    "extractNativeLibs": true
   }
 }

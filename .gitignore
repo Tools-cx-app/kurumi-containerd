@@ -3,6 +3,8 @@
 /kurumidroid.toml
 /var/
 /app/.nsh/
+/app/android/kurumidroid-jnilibs.aar
+/app/bin/
 /app/target/
 /app/ext/*/target/
 

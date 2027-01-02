@@ -10,7 +10,8 @@ export const en = {
   rootVerified: "Verified (euid=0)",
   rootRequired: "Root required",
   rootElevationHint:
-    "Connects directly to the running daemon over Linux UDS or Android Binder with kernel root verification (euid=0).",
+    "Connects over Linux UDS or Android Binder with kernel root verification (euid=0), and automatically starts the bundled kurumidroid daemon using the app data directory as HOME when no daemon is running.",
+  dataDir: "App data directory (HOME)",
   elevationMethod: "Privilege mode",
   connect: "Verify Root & Connect",
   connecting: "Verifying root & connecting…",
@@ -72,7 +73,7 @@ export const en = {
   reloadDaemon: "Reload daemon",
   daemonReloaded: "Daemon reloaded",
   unauthorized: "Root permission verification failed. Grant root access and try again.",
-  daemonNotRunning: "Cannot reach the Kurumidroid daemon over UDS/Binder. Please start the daemon first.",
+  daemonNotRunning: "Cannot reach or automatically start the bundled Kurumidroid daemon over UDS/Binder. Check root permission and daemon status.",
   bridgeUnsupported: "Root granted, but the running kurumidroid daemon does not support the native app bridge. Update kurumidroid and restart the daemon.",
   foreground: "This container requires foreground startup in a terminal.",
   conflict: "Container state changed. Check the updated status.",

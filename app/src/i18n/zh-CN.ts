@@ -12,7 +12,8 @@ export const zhCN: Record<MessageKey, string> = {
   rootVerified: "已验证（euid=0）",
   rootRequired: "需要 Root 权限",
   rootElevationHint:
-    "仅通过本机 Linux UDS 或 Android Binder 连接运行中的守护进程，并强制校验内核 Root 身份（euid=0）。",
+    "通过本机 Linux UDS 或 Android Binder 连接并强制校验内核 Root 身份（euid=0）；未检测到守护进程时将自动拉起内置 kurumidroid，并以应用数据目录作为 HOME。",
+  dataDir: "应用数据目录（HOME）",
   elevationMethod: "提权方式",
   connect: "验证 Root 权限并连接",
   connecting: "正在验证 Root 并连接…",
@@ -74,7 +75,7 @@ export const zhCN: Record<MessageKey, string> = {
   reloadDaemon: "重载守护进程",
   daemonReloaded: "守护进程已重载",
   unauthorized: "Root 权限校验失败，请授予 Root 权限后重试。",
-  daemonNotRunning: "无法通过 UDS/Binder 连接到 Kurumidroid 守护进程，请先启动 daemon。",
+  daemonNotRunning: "无法通过 UDS/Binder 连接或自动拉起内置的 Kurumidroid 守护进程，请检查 Root 权限与运行状态。",
   bridgeUnsupported: "已获取 Root 权限，但运行中的 kurumidroid 版本过旧不支持原生桥接，请更新后重启 daemon。",
   foreground: "此容器需要在终端前台启动。",
   conflict: "容器状态已变化，请确认最新状态。",

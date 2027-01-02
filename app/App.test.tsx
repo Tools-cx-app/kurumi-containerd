@@ -7,6 +7,8 @@ const MOCK_PLATFORM = JSON.stringify({
   uid: 1000,
   euid: 1000,
   is_root: false,
+  data_dir: "/home/tester/.local/share/nsh/com.hutao.kurumidroid",
+  bundled_binary: "/usr/lib/com.hutao.kurumidroid/nsh/assets/bin/kurumidroid",
 });
 
 const MOCK_HANDSHAKE = JSON.stringify({
@@ -18,7 +20,7 @@ const MOCK_HANDSHAKE = JSON.stringify({
   version: "1.1.1",
   daemon_available: true,
   daemon_status: { pid: 4242, start_time: 100, build: "test", upgrades: 0 },
-  home: "/root",
+  home: "/home/tester/.local/share/nsh/com.hutao.kurumidroid",
   elevation: "pkexec",
 });
 
@@ -69,18 +71,19 @@ test("connects to running daemon over root-verified UDS bridge and shows contain
   });
 
   expect(app.shows("/var/kurumidroid/socket.sock")).toBe(true);
+  expect(app.shows("/home/tester/.local/share/nsh/com.hutao.kurumidroid")).toBe(true);
   await app.press("id:connect-button");
   await app.waitFor("debian-dev");
   expect(app.shows("UDS · root")).toBe(true);
 });
 
-test("prompts user to start daemon when UDS/Binder daemon is offline", async () => {
+test("reports error when bundled daemon cannot be reached or autostarted", async () => {
   const app = await open("./App.tsx", {
     modules: {
       "kurumidroid/native": {
         "DaemonBridge.platformInfo": MOCK_PLATFORM,
         "DaemonBridge.connect": async () => {
-          throw new Error("DAEMON_OFFLINE: daemon is not running");
+          throw new Error("DAEMON_OFFLINE: failed to reach or auto-start kurumidroid daemon");
         },
         "DaemonBridge.disconnect": async () => true,
       },
@@ -89,7 +92,7 @@ test("prompts user to start daemon when UDS/Binder daemon is offline", async () 
 
   await app.press("id:connect-button");
   await app.waitUntil(() =>
-    app.texts().some((line) => line.toLowerCase().includes("start the daemon first")),
+    app.texts().some((line) => line.toLowerCase().includes("automatically start")),
   );
 });
 

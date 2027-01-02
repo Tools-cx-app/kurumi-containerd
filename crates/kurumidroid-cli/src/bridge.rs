@@ -273,10 +273,7 @@ fn read_process_home(pid: i32) -> Option<PathBuf> {
 }
 
 fn resolve_bridge_home(daemon_pid: Option<i32>) -> PathBuf {
-    if let Some(path) = daemon_pid.and_then(read_process_home) {
-        return path;
-    }
-    for key in ["HOME", "KURUMIDROID_HOME"] {
+    for key in ["KURUMIDROID_HOME", "HOME"] {
         if let Some(value) = std::env::var_os(key) {
             let path = PathBuf::from(value);
             if path.is_absolute() {
@@ -284,27 +281,37 @@ fn resolve_bridge_home(daemon_pid: Option<i32>) -> PathBuf {
             }
         }
     }
+    if let Some(path) = daemon_pid.and_then(read_process_home) {
+        return path;
+    }
     PathBuf::from(DEFAULT_HOME)
 }
 
 /// Runs the root-verified JSON-RPC stdio bridge for the native app.
 ///
+/// Connects to the running daemon over UDS or Binder, automatically starting
+/// the daemon with `executable` when none is running.
+///
 /// # Errors
-/// Returns an error if the process is not root, the daemon is not running on
-/// UDS/Binder, or stdio fails.
+/// Returns an error if the process is not root, the daemon cannot be reached or
+/// started, or stdio fails.
 pub fn run(executable: &Path, verbose: bool) -> Result<()> {
     let euid = effective_uid();
     ensure!(
         euid == 0,
         "app bridge requires root privileges (expected euid=0, got euid={euid})"
     );
+    let initial_home = resolve_bridge_home(None);
+    let _ = std::fs::create_dir_all(&initial_home);
+
     let client = Client::new(executable, verbose);
-    ensure!(
-        client.is_available(),
-        "KURUMIDROID_ERR_DAEMON_OFFLINE: daemon is not running on {TRANSPORT_NAME} ({TRANSPORT_ENDPOINT}); start kurumidroid daemon first"
-    );
+    let _ = client.request(&Request {
+        config: None,
+        operation: Operation::List,
+    })?;
     let daemon_pid = client.daemon_status().ok().map(|status| status.pid);
     let home = resolve_bridge_home(daemon_pid);
+    let _ = std::fs::create_dir_all(&home);
 
     let state = Arc::new(BridgeState {
         client,
@@ -322,6 +329,7 @@ pub fn run(executable: &Path, verbose: bool) -> Result<()> {
             "euid": euid,
             "transport": TRANSPORT_NAME,
             "endpoint": TRANSPORT_ENDPOINT,
+            "home": state.home.to_string_lossy(),
         }),
     );
 
@@ -440,14 +448,6 @@ fn daemon_request(
     config: Option<Config>,
     operation: Operation,
 ) -> std::result::Result<Response, BridgeError> {
-    if !client.is_available() {
-        return Err(BridgeError {
-            code: "DAEMON_OFFLINE",
-            message: format!(
-                "daemon is not running on {TRANSPORT_NAME} ({TRANSPORT_ENDPOINT}); start kurumidroid daemon first"
-            ),
-        });
-    }
     client
         .request(&Request { config, operation })
         .map_err(BridgeError::internal)

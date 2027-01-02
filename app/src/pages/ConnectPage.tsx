@@ -92,6 +92,19 @@ export function ConnectPage() {
                   icon="Device"
                   mono
                 />
+                <If when={info().data_dir}>
+                  {(dir) => (
+                    <View>
+                      <HorizontalDivider />
+                      <MiuixKeyValueRow
+                        label={tr("dataDir")}
+                        value={dir()}
+                        icon="Folder"
+                        mono
+                      />
+                    </View>
+                  )}
+                </If>
               </Card>
             </View>
 

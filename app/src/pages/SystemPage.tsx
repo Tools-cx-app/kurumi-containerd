@@ -92,6 +92,13 @@ export function SystemPage() {
         />
         <HorizontalDivider />
         <MiuixKeyValueRow
+          label={tr("dataDir")}
+          value={handshake()?.home ?? "—"}
+          icon="Folder"
+          mono
+        />
+        <HorizontalDivider />
+        <MiuixKeyValueRow
           label={tr("rootStatus")}
           value={handshake()?.root_verified ? tr("rootVerified") : tr("rootRequired")}
           icon="SecurityCheck"
