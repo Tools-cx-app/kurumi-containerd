@@ -10,8 +10,8 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
-      - "webui/**"
-      - ".github/workflows/webui.yml"
+      - "app/**"
+      - ".github/workflows/app.yml"
       - ".cargo/**"
       - "android/**"
       - "config.example.json"
@@ -24,8 +24,8 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "xtask/**"
-      - "webui/**"
-      - ".github/workflows/webui.yml"
+      - "app/**"
+      - ".github/workflows/app.yml"
       - ".cargo/**"
       - "android/**"
       - "config.example.json"
@@ -53,28 +53,46 @@ jobs:
           components: rustfmt
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Check WebUI formatting
-        run: cargo fmt --manifest-path webui/Cargo.toml --all -- --check
+      - name: Check native app Rust formatting
+        run: cargo fmt --manifest-path app/ext/kurumidroid-native/Cargo.toml --all -- --check
 
-  webui-clippy:
-    name: Clippy (WebUI)
-    runs-on: ubuntu-latest
+  app-check:
+    name: Native app (Clippy, TypeScript, tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Install Clang for QuickJS bindgen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
           components: clippy
-      - name: Cache WebUI Clippy artifacts
-        uses: Swatinem/rust-cache@v2
+      - name: Install NSH
+        uses: native-shell/setup-nsh@v1
         with:
-          key: webui-clippy
-          workspaces: webui
-          cache-workspace-crates: "true"
-          cache-all-crates: "true"
-          save-if: ${{ github.event_name != 'pull_request' }}
-      - name: Check WebUI
-        run: cargo clippy --manifest-path webui/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+          version: v0.12.0
+      - name: Cache native app Cargo artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            app/target
+            app/ext/kurumidroid-native/target
+          key: ${{ runner.os }}-nsh-app-check-${{ hashFiles('app/ext/kurumidroid-native/Cargo.toml', 'app/nsh.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nsh-app-check-
+      - name: Lint native app Rust bridge
+        run: cargo clippy --manifest-path app/ext/kurumidroid-native/Cargo.toml --all-targets -- -D warnings
+      - name: Typecheck NSH app
+        run: nsh check app
+      - name: Run NSH app unit and headless tests
+        run: nsh test app
 
   clippy:
     name: Clippy (${{ matrix.features }})

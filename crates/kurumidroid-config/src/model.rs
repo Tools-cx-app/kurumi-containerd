@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::{Deserialize, Serialize, de::Error as _};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -23,7 +23,6 @@ pub struct ListenConfig {
     pub port: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
-    pub webui: WebUiConfig,
 }
 
 impl Default for ListenConfig {
@@ -31,54 +30,8 @@ impl Default for ListenConfig {
         Self {
             port: 8080,
             token: None,
-            webui: WebUiConfig::default(),
         }
     }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(default, deny_unknown_fields)]
-pub struct WebUiConfig {
-    pub enable: bool,
-    #[serde(deserialize_with = "webui_url")]
-    pub url: String,
-}
-
-impl Default for WebUiConfig {
-    fn default() -> Self {
-        Self {
-            enable: true,
-            url: String::new(),
-        }
-    }
-}
-
-fn webui_url<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let url = String::deserialize(deserializer)?;
-    if url.is_empty() {
-        return Ok(url);
-    }
-    let parsed = url::Url::parse(&url)
-        .map_err(|_| D::Error::custom("listen.webui.url must be an absolute WebUI archive URL"))?;
-    let loopback = match parsed.host() {
-        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-        Some(url::Host::Domain("localhost")) => true,
-        _ => false,
-    };
-    if !(parsed.scheme() == "https" || parsed.scheme() == "http" && loopback)
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.fragment().is_some()
-    {
-        return Err(D::Error::custom(
-            "listen.webui.url requires HTTPS or loopback HTTP without credentials or a fragment",
-        ));
-    }
-    Ok(url)
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

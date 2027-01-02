@@ -1,10 +1,6 @@
 {
   "listen": {
-    "port": 8080,
-    "webui": {
-      "url": "",
-      "enable": true
-    }
+    "port": 8080
   },
   "containers": [
     {

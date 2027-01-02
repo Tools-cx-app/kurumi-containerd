@@ -26,7 +26,7 @@ use kurumidroid_abi::{
     fs::{OPEN_NOFOLLOW, OPEN_NONBLOCK},
     process::effective_uid,
 };
-use kurumidroid_config::{ConfigEntry, ListenConfig, WebUiConfig};
+use kurumidroid_config::{ConfigEntry, ListenConfig};
 use kurumidroid_daemon::{Client, LogReceivers, Operation, Response as Reply};
 use kurumidroid_error::{ErrorContext as _, ensure};
 use serde_json::{Value, json};
@@ -48,7 +48,6 @@ mod monitor;
 mod services;
 mod tasks;
 mod terminals;
-mod webui;
 
 #[cfg(test)]
 #[path = "../tests/unit/routes.rs"]
@@ -270,7 +269,7 @@ async fn check(State(app): State<App>) -> Result<Json<Value>> {
     .await
 }
 
-fn router(app: App, webui: &WebUiConfig) -> Router {
+fn router(app: App) -> Router {
     let endpoints = Router::new()
         .route("/health", get(async || data(json!({"status":"ok"}))))
         .route(
@@ -310,13 +309,11 @@ fn router(app: App, webui: &WebUiConfig) -> Router {
         .route("/tasks", get(tasks::list))
         .route("/tasks/{id}", get(tasks::detail))
         .route("/tasks/{id}/stream", get(tasks::stream));
-    let frontend = webui::routes(webui, &app.home);
     Router::new()
         .nest("/api/v1", endpoints)
         .layer(DefaultBodyLimit::max(64 * 1024))
         .route_layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
-        .merge(frontend)
 }
 
 struct LimitedListener(TcpListener, Arc<Semaphore>);
@@ -388,7 +385,7 @@ pub fn serve(
         let shutdown = app.shutdown.clone();
         files::cleanup(app.clone());
         let mut stopping = shutdown.subscribe();
-        let routes = router(app, &listen_config.webui);
+        let routes = router(app);
         let server = axum::serve(listener, routes).with_graceful_shutdown(async move {
             let _ = stopping.wait_for(|done| *done).await;
         });

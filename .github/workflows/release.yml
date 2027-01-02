@@ -33,9 +33,11 @@ jobs:
     needs: validate
     uses: ./.github/workflows/qemu.yml
 
-  webui:
+  app:
     needs: validate
-    uses: ./.github/workflows/webui.yml
+    uses: ./.github/workflows/app.yml
+    with:
+      version: ${{ needs.validate.outputs.version }}
 
   build:
     name: Build (${{ matrix.target }})
@@ -165,7 +167,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [validate, build, with-tui, module, webui]
+    needs: [validate, build, with-tui, module, app]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -185,15 +187,18 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
-      - name: Download standalone WebUI
+      - name: Download native app packages
         uses: actions/download-artifact@v8
         with:
-          name: kurumidroid-webui
+          pattern: kurumidroid-app-*
           path: dist
+          merge-multiple: true
       - name: Generate checksums
         working-directory: dist
         run: |
-          test -s "kurumidroid-${{ needs.validate.outputs.version }}-webui.tar.xz"
+          test -s "kurumidroid-${{ needs.validate.outputs.version }}-app-linux-x86_64.tar.gz"
+          test -s "kurumidroid-${{ needs.validate.outputs.version }}-app-linux-x86_64.deb"
+          test -s "kurumidroid-${{ needs.validate.outputs.version }}-app-android-arm64-v8a.apk"
           sha256sum -- kurumidroid-* > SHA256SUMS
           sha256sum --check SHA256SUMS
       - name: Create release

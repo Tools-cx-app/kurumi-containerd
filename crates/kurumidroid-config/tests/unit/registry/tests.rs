@@ -18,8 +18,6 @@ fn editor_preserves_source_identity_and_rejects_stale_changes() {
     let uuid = original["container"]["uuid"].as_str().unwrap();
     let mut document = read_document(&entry.path).unwrap();
     document.listen.token = Some("private".to_owned());
-    document.listen.webui.enable = false;
-    document.listen.webui.url = "https://example.com/v1/webui.tar.xz".to_owned();
     let peer = json!({"container":{"name":"other","unknown":true}});
     document.containers.push(peer.clone());
     write_document(&entry.path, &document).unwrap();
@@ -50,46 +48,17 @@ fn editor_preserves_source_identity_and_rejects_stale_changes() {
 }
 
 #[test]
-fn webui_settings_default_independently_and_validate_download_links() {
-    for listen in [json!({"port": 9090}), json!({"webui": {}})] {
-        let config: ListenConfig = serde_json::from_value(listen).unwrap();
-        assert!(config.webui.enable);
-        assert_eq!(config.webui.url, "");
-    }
-    let disabled: ListenConfig = serde_json::from_value(json!({"webui":{"enable":false}})).unwrap();
-    assert!(!disabled.webui.enable);
-    assert_eq!(disabled.webui.url, "");
-    for url in [
-        "",
-        "https://example.com/webui.tar.xz?version=42",
-        "http://127.0.0.1:8081/ui.tar.xz",
-        "http://[::1]/ui",
-    ] {
-        let config: ListenConfig = serde_json::from_value(json!({"webui":{"url":url}})).unwrap();
-        assert!(config.webui.enable);
-        assert_eq!(config.webui.url, url);
-    }
-    for url in [
-        "/ui/",
-        "//host/",
-        "file:///tmp/ui",
-        "http://example.com/ui",
-        "https://user:pass@example.com/ui",
-        "https://example.com/ui#x",
-    ] {
-        let config = json!({"webui": {"url": url}});
-        assert!(
-            serde_json::from_value::<ListenConfig>(config).is_err(),
-            "{url}"
-        );
-    }
-    for value in [
-        json!({"enabled":true}),
-        json!({"enable":"false"}),
-        json!({"url":null}),
-    ] {
-        assert!(serde_json::from_value::<ListenConfig>(json!({"webui": value})).is_err());
-    }
+fn listen_settings_default_and_reject_unknown_fields() {
+    let default: ListenConfig = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(default.port, 8080);
+    assert_eq!(default.token, None);
+
+    let custom: ListenConfig =
+        serde_json::from_value(json!({"port": 9090, "token": "secret"})).unwrap();
+    assert_eq!(custom.port, 9090);
+    assert_eq!(custom.token.as_deref(), Some("secret"));
+
+    assert!(serde_json::from_value::<ListenConfig>(json!({"unknown": true})).is_err());
 }
 
 #[test]

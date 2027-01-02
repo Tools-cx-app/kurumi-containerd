@@ -1,0 +1,32 @@
+{
+  "name": "Kurumidroid",
+  "id": "com.hutao.kurumidroid",
+  "version": "1.1.1",
+  "build": 1,
+  "nsh": ">=0.12",
+  "rust": "ext/kurumidroid-native",
+  "appearance": "system",
+  "theme": "theme.json",
+  "icon": {
+    "linux": "assets/icon.svg",
+    "android": {
+      "foreground": "assets/icon-foreground.svg",
+      "background": "#14181F",
+      "monochrome": "assets/icon-monochrome.svg"
+    }
+  },
+  "window": {
+    "title": "Kurumidroid",
+    "defaultSize": {
+      "width": 1160,
+      "height": 760
+    },
+    "minSize": {
+      "width": 760,
+      "height": 520
+    }
+  },
+  "android": {
+    "allowBackup": false
+  }
+}

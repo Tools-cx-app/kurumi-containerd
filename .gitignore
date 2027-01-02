@@ -2,6 +2,9 @@
 /dist/
 /kurumidroid.toml
 /var/
+/app/.nsh/
+/app/target/
+/app/ext/*/target/
 
 *.img
 *.log

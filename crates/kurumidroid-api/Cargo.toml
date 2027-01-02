@@ -12,23 +12,19 @@ anyhow.workspace = true
 arc-swap.workspace = true
 axum.workspace = true
 futures-util.workspace = true
-hex.workspace = true
 kurumidroid-abi.workspace = true
 kurumidroid-config = { path = "../kurumidroid-config" }
 kurumidroid-daemon = { path = "../kurumidroid-daemon" }
 kurumidroid-error = { workspace = true, features = ["runtime"] }
 kurumidroid-host.workspace = true
-reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tar.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
-xz2.workspace = true
 
 [dev-dependencies]
 tower.workspace = true
