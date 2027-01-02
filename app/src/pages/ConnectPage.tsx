@@ -60,7 +60,7 @@ export function ConnectPage() {
       </If>
 
       <ScrollArea
-        topInset={isGlass() ? 58 : 0}
+        topInset={isGlass() ? 56 : 0}
         autoInsets={false}
         emitScroll={false}
       >
@@ -68,7 +68,7 @@ export function ConnectPage() {
           class={
             isGlass()
               ? "w-full items-center px-[12px] pb-[24px]"
-              : "w-full items-center px-[12px] pt-[8px] pb-[24px]"
+              : "w-full items-center px-[12px] pt-[6px] pb-[24px]"
           }
         >
           <View class="w-full max-w-[460px] flex-col gap-[12px]">

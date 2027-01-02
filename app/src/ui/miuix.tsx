@@ -31,15 +31,12 @@ export function MiuixPage(props: {
   children?: JSX.Element;
 }) {
   const isGlass = () => themeStyle() === "os4";
-  const isLarge = () => !platform.desktop;
-  const hasSubtitle = () => Boolean(props.subtitle && props.subtitle.trim().length > 0);
   const hideTitle = () =>
     Boolean(props.primary && platform.desktop && isGlass() && !sidebarExpanded());
 
   const topInset = () => {
     if (!isGlass()) return 0;
-    const base = platform.desktop ? 58 : hasSubtitle() ? 128 : 106;
-    return base + (props.bottomHeight ?? 0);
+    return 56 + (props.bottomHeight ?? 0);
   };
 
   const renderBack = () => {
@@ -61,7 +58,7 @@ export function MiuixPage(props: {
         <TopAppBar
           title={props.title}
           subtitle={props.subtitle}
-          large={isLarge()}
+          large={false}
           glass={false}
           hideTitle={hideTitle()}
           navigation={renderBack()}
@@ -82,7 +79,7 @@ export function MiuixPage(props: {
           class={
             isGlass()
               ? "w-full px-[12px] pb-[24px] flex-col gap-[12px]"
-              : "w-full px-[12px] pt-[8px] pb-[24px] flex-col gap-[12px]"
+              : "w-full px-[12px] pt-[6px] pb-[24px] flex-col gap-[12px]"
           }
         >
           {props.children}
@@ -94,7 +91,7 @@ export function MiuixPage(props: {
           <TopAppBar
             title={props.title}
             subtitle={props.subtitle}
-            large={isLarge()}
+            large={false}
             glass={true}
             progressiveBlur={true}
             hideTitle={hideTitle()}
