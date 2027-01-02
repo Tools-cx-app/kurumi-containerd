@@ -62,6 +62,29 @@ fn listen_settings_default_and_reject_unknown_fields() {
 }
 
 #[test]
+fn legacy_webui_settings_are_removed_only_on_the_next_registry_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let original = json!({
+        "listen": {"port": 9090, "token": "secret", "webui": {"enable": true, "url": ""}},
+        "containers": [{"runtime": {}, "container": {"name": "one", "rootfs": "one.rootfs"}}]
+    });
+    let source = original.to_string();
+    fs::write(&path, &source).unwrap();
+
+    assert_eq!(ConfigEntry::list_at(&path).unwrap()[0].name, "one");
+    let listen = ConfigEntry::load_listen_at(&path).unwrap();
+    assert_eq!(listen.port, 9090);
+    assert_eq!(listen.token.as_deref(), Some("secret"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
+    ConfigEntry::prepare_install(&path, Some("two"), false).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["listen"], json!({"port": 9090, "token": "secret"}));
+    assert_eq!(saved["containers"][0], original["containers"][0]);
+}
+
+#[test]
 fn selects_by_container_name_and_rejects_invalid_registries() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.json");
@@ -222,6 +245,8 @@ fn install_accepts_empty_registry_but_preserves_invalid_input() {
         "{}",
         "null",
         "[null]",
+        r#"{"listen":{"webui":{},"unknown":true},"containers":[]}"#,
+        r#"{"webui":{},"containers":[]}"#,
         r#"[{"container":{"name":"one"}},{"container":{"name":"one"}}]"#,
     ] {
         fs::write(&path, source).unwrap();

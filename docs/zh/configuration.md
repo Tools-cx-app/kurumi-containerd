@@ -59,7 +59,11 @@ UUID。请在 rootfs 归档之外单独备份这份 JSON。
 ## HTTP API 监听设置
 
 顶层的 `listen` 描述 daemon 的回环 HTTP API。省略时使用默认值。
-配置 `listen.token` 时，请将配置文件设为仅 root 可读写。`listen` 下的未知字段会被拒绝。
+配置 `listen.token` 时，请将配置文件设为仅 root 可读写。
+
+如果旧版 `config.json` 中有 `listen.webui`，升级时无需手动删除。
+Kurumidroid 读取时会忽略该设置，下次保存登记文件时会将其移除。
+`listen` 下的其他未知字段仍会被拒绝。
 
 | `listen` 字段 | 默认值 | 含义与校验 |
 | --- | --- | --- |

@@ -378,7 +378,7 @@ pub(crate) fn read_install_document(path: &Path, installing: bool) -> Result<Reg
             return Err(error).with_context(|| format!("failed to read config {}", path.display()));
         }
     };
-    let value: serde_json::Value =
+    let mut value: serde_json::Value =
         serde_json::from_str(&source).map_err(|source| ConfigError::Context {
             context: format!("failed to parse JSON config {}", path.display()),
             source: Box::new(source),
@@ -389,6 +389,10 @@ pub(crate) fn read_install_document(path: &Path, installing: bool) -> Result<Reg
             containers,
         },
         serde_json::Value::Object(_) => {
+            // Older versions wrote listen.webui even with default settings.
+            if let Some(serde_json::Value::Object(listen)) = value.get_mut("listen") {
+                listen.remove("webui");
+            }
             let parsed: ParsedRegistryDocument =
                 serde_json::from_value(value).map_err(|source| ConfigError::Context {
                     context: format!("failed to parse JSON config {}", path.display()),

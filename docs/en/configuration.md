@@ -64,8 +64,11 @@ to preserve the full registry and its original UUIDs.
 ## HTTP API listener settings
 
 The top-level `listen` configures the daemon loopback HTTP API. Omitting it uses the defaults.
-Keep the configuration file private to root when setting `listen.token`. Unknown fields under
-`listen` are rejected.
+Keep the configuration file private to root when setting `listen.token`.
+
+If you upgrade from a version that wrote `listen.webui`, you don't need to edit `config.json`.
+Kurumidroid ignores this obsolete setting and removes it the next time it saves the registry.
+Other unknown fields under `listen` are rejected.
 
 | `listen` field | Default | Meaning and validation |
 | --- | --- | --- |
