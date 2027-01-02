@@ -431,7 +431,7 @@ fn select_bridge_location(
     if !running.is_empty() {
         let running_names: HashSet<&str> =
             running.iter().map(|state| state.name.as_str()).collect();
-        let mut best: Option<((usize, bool, usize), (PathBuf, PathBuf))> = None;
+        let mut best = None;
         for (home, registry_path) in &candidates {
             let Ok(entries) = ConfigEntry::list_at(registry_path) else {
                 continue;
@@ -2078,12 +2078,12 @@ fn handle_logs_read(state: &BridgeState, params: Value) -> RpcResult {
     let token = match listen.token {
         Some(token) if !token.is_empty() => token,
         _ => {
-            let raw = if current_endpoint(&state.client) != TRANSPORT_ENDPOINT {
-                std::fs::read_to_string(LEGACY_API_TOKEN_PATH).ok()
-            } else {
+            let raw = if current_endpoint(&state.client) == TRANSPORT_ENDPOINT {
                 kurumidroid_host::logs::api_token_path()
                     .ok()
                     .and_then(|token_path| std::fs::read_to_string(token_path).ok())
+            } else {
+                std::fs::read_to_string(LEGACY_API_TOKEN_PATH).ok()
             };
             let Some(raw) = raw else {
                 return Ok(json!({ "available": false, "lines": [] }));
