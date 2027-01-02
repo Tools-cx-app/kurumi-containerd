@@ -474,10 +474,15 @@ function App() {
     signOut();
   });
 
+  const scopedAppearance = () => {
+    const mode = appearance();
+    return mode === "system" ? undefined : mode;
+  };
+
   return (
     <ThemeScope
       class="w-full h-full flex-1 min-h-0 flex-col"
-      appearance={appearance() === "system" ? undefined : appearance()}
+      appearance={scopedAppearance()}
       themeStyle={themeStyle()}
       monetEnabled={monetEnabled()}
       monetKeyColor={monetKeyColor()}

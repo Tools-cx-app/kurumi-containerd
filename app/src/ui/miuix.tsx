@@ -229,8 +229,8 @@ export function MiuixBanner(props: {
 
   const textClass = () => {
     const tone = props.tone ?? "info";
-    if (tone === "error") return "flex-1 text-error";
-    if (tone === "success") return "flex-1 text-success";
+    if (tone === "error") return "flex-1 text-destructive";
+    if (tone === "success") return "flex-1 text-primary";
     return "flex-1";
   };
 
@@ -258,7 +258,7 @@ export function MiuixBanner(props: {
 
 export function Sparkline(props: {
   values: readonly (number | null)[];
-  colorToken?: "primary" | "success" | "error";
+  colorToken?: "primary" | "chart-1" | "chart-2" | "destructive";
   height?: number;
 }) {
   return (
@@ -266,8 +266,8 @@ export function Sparkline(props: {
       style={{ width: "100%", height: props.height ?? 60 }}
       draw={(cx, { width, height }) => {
         const series = props.values;
-        const stroke = token(props.colorToken ?? "primary");
-        const grid = token("divider-line");
+        const stroke = String(token(props.colorToken ?? "primary"));
+        const grid = String(token("border"));
 
         cx.strokeStyle = grid;
         cx.lineWidth = 1;

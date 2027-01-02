@@ -68,7 +68,7 @@ export function TasksPage() {
                 <If when={item().error}>
                   {(err) => (
                     <View class="px-4 pb-3">
-                      <MiuixText textType="footnote1" class="text-error">
+                      <MiuixText textType="footnote1" class="text-destructive">
                         {err()}
                       </MiuixText>
                     </View>

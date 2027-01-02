@@ -154,7 +154,7 @@ export function OverviewPage() {
                 {formatBytes(latestMemory())}
               </MiuixText>
             </View>
-            <Sparkline values={memoryHistory()} colorToken="success" height={60} />
+            <Sparkline values={memoryHistory()} colorToken="chart-2" height={60} />
           </View>
         </Card>
       </View>
