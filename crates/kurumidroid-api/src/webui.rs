@@ -63,7 +63,7 @@ async fn asset(source: Source, path: &str) -> Response {
             (header::CACHE_CONTROL, "no-cache"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::CONTENT_SECURITY_POLICY,
-                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"),
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"),
         ],
         body,
     ).into_response()
@@ -72,25 +72,22 @@ async fn asset(source: Source, path: &str) -> Response {
 fn content_type(path: &str) -> Option<&'static str> {
     Some(match path {
         "index.html" => "text/html; charset=utf-8",
-        "boot.js"
-        | "files.js"
-        | "terminal.js"
-        | "xterm.mjs"
-        | "addon-fit.mjs"
-        | "pkg-web/kurumidroid_webui.js" => "text/javascript; charset=utf-8",
-        "browser.css" | "xterm.css" => "text/css; charset=utf-8",
-        "pkg-web/kurumidroid_webui_bg.wasm" => "application/wasm",
-        "app/manifest.webmanifest" => "application/manifest+json",
-        "app/favicon.ico" => "image/x-icon",
-        "app/icon-180.png" | "app/icon-192.png" | "app/icon-512.png" => "image/png",
-        _ if path.starts_with("tessera/")
+        "manifest.webmanifest" => "application/manifest+json",
+        "icon.svg" => "image/svg+xml",
+        "favicon.ico" => "image/x-icon",
+        "icon-256.png" | "icon-512.png" => "image/png",
+        _ if path.starts_with("assets/")
             && !path.split('/').any(|part| matches!(part, "" | "." | "..")) =>
         {
             match path.rsplit_once('.')?.1 {
-                "otf" => "font/otf",
-                "ttf" => "font/ttf",
+                "js" | "mjs" => "text/javascript; charset=utf-8",
+                "css" => "text/css; charset=utf-8",
                 "svg" => "image/svg+xml",
-                "LICENSE" => "text/plain; charset=utf-8",
+                "png" => "image/png",
+                "woff2" => "font/woff2",
+                "woff" => "font/woff",
+                "ttf" => "font/ttf",
+                "otf" => "font/otf",
                 _ => return None,
             }
         }

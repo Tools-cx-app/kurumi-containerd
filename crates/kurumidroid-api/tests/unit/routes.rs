@@ -125,7 +125,7 @@ async fn webui_redirect_is_public_but_rest_and_streams_require_authentication() 
     assert_eq!(redirect.status(), StatusCode::PERMANENT_REDIRECT);
     assert_eq!(redirect.headers()[header::LOCATION], "/ui/");
     for uri in [
-        "/ui/pkg-web/kurumidroid_webui.d.ts",
+        "/ui/assets/index.js.map",
         "/ui/private.js",
         "/ui/%2e%2e/Cargo.toml",
     ] {
@@ -150,12 +150,7 @@ async fn disabling_webui_does_not_download_or_disable_authenticated_api_routes()
         url: "https://example.com/disabled.tar.xz".into(),
     };
     let routes = router(app, &webui);
-    for uri in [
-        "/ui",
-        "/ui/",
-        "/ui/boot.js",
-        "/ui/pkg-web/kurumidroid_webui_bg.wasm",
-    ] {
+    for uri in ["/ui", "/ui/", "/ui/icon.svg", "/ui/assets/index.js"] {
         let request = HttpRequest::builder().uri(uri).body(Body::empty()).unwrap();
         let response = routes.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");

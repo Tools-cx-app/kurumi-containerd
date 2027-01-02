@@ -1,0 +1,227 @@
+# Copyright (C) 2026 Tools-cx-app
+# SPDX-License-Identifier: GPL-v3-only
+
+name: Tauri
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ""
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  tauri-linux:
+    name: Tauri Linux (x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Tauri Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            rpm
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: tauri-linux
+          workspaces: webui/src-tauri
+          cache-workspace-crates: "true"
+          cache-all-crates: "true"
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: Install frontend dependencies
+        working-directory: webui
+        run: npm ci
+
+      - name: Build Tauri Linux packages
+        working-directory: webui
+        run: npx tauri build --ci --bundles deb,rpm
+
+      - name: Stage Linux packages
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="${VERSION:-$(jq -r .version webui/src-tauri/tauri.conf.json)}"
+          mapfile -t debs < <(find webui/src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' | sort)
+          mapfile -t rpms < <(find webui/src-tauri/target/release/bundle/rpm -maxdepth 1 -name '*.rpm' | sort)
+          test "${#debs[@]}" -eq 1
+          test "${#rpms[@]}" -eq 1
+          mkdir -p dist/tauri-linux
+          cp "${debs[0]}" "dist/tauri-linux/kurumidroid-${version}-tauri-linux-x86_64.deb"
+          cp "${rpms[0]}" "dist/tauri-linux/kurumidroid-${version}-tauri-linux-x86_64.rpm"
+
+      - name: Upload Tauri Linux artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: kurumidroid-tauri-linux
+          path: dist/tauri-linux/*
+          if-no-files-found: error
+
+  tauri-android:
+    name: Tauri Android (${{ matrix.abi }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            rust_target: aarch64-linux-android
+            tauri_target: aarch64
+          - abi: armeabi-v7a
+            rust_target: armv7-linux-androideabi
+            tauri_target: armv7
+          - abi: x86_64
+            rust_target: x86_64-linux-android
+            tauri_target: x86_64
+          - abi: x86
+            rust_target: i686-linux-android
+            tauri_target: i686
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Configure Android SDK and NDK
+        run: |
+          set -euo pipefail
+          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          test -d "$ndk"
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+          test -x "$sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" "platforms;android-37"
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: tauri-android-${{ matrix.abi }}
+          workspaces: webui/src-tauri
+          cache-workspace-crates: "true"
+          cache-all-crates: "true"
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: Install frontend dependencies
+        working-directory: webui
+        run: npm ci
+
+      - name: Build Tauri Android APK
+        working-directory: webui
+        run: npx tauri android build --ci --apk --split-per-abi --target "${{ matrix.tauri_target }}"
+
+      - name: Sign and stage APK
+        env:
+          VERSION: ${{ inputs.version }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version="${VERSION:-$(jq -r .version webui/src-tauri/tauri.conf.json)}"
+          mapfile -t apks < <(find webui/src-tauri/gen/android/app/build/outputs/apk -path '*/release/*.apk' | sort)
+          test "${#apks[@]}" -eq 1
+          mkdir -p dist/tauri-android
+          output="dist/tauri-android/kurumidroid-${version}-tauri-android-${{ matrix.abi }}.apk"
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          test -x "$apksigner"
+          if [ -n "$KEYSTORE_B64" ]; then
+            keystore="$RUNNER_TEMP/release.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$keystore"
+            ks_pass="$KEYSTORE_PASS"
+            alias="$KEY_ALIAS"
+            key_pass="${KEY_PASS:-$KEYSTORE_PASS}"
+          else
+            keystore="$RUNNER_TEMP/ci-debug.jks"
+            ks_pass="android"
+            alias="androiddebugkey"
+            key_pass="android"
+            keytool -genkeypair -noprompt \
+              -keystore "$keystore" \
+              -storepass "$ks_pass" \
+              -keypass "$key_pass" \
+              -alias "$alias" \
+              -dname "CN=Kurumidroid CI,O=Kurumidroid,C=US" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000
+          fi
+          "$apksigner" sign \
+            --v4-signing-enabled false \
+            --ks "$keystore" \
+            --ks-key-alias "$alias" \
+            --ks-pass "pass:$ks_pass" \
+            --key-pass "pass:$key_pass" \
+            --out "$output" \
+            "${apks[0]}"
+          "$apksigner" verify "$output"
+
+      - name: Upload Tauri Android artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: kurumidroid-tauri-android-${{ matrix.abi }}
+          path: dist/tauri-android/*.apk
+          if-no-files-found: error

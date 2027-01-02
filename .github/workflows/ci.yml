@@ -12,6 +12,7 @@ on:
       - "xtask/**"
       - "webui/**"
       - ".github/workflows/webui.yml"
+      - ".github/workflows/tauri.yml"
       - ".cargo/**"
       - "android/**"
       - ".github/workflows/ci.yml"
@@ -24,6 +25,7 @@ on:
       - "xtask/**"
       - "webui/**"
       - ".github/workflows/webui.yml"
+      - ".github/workflows/tauri.yml"
       - ".cargo/**"
       - "android/**"
       - ".github/workflows/ci.yml"
@@ -39,6 +41,10 @@ env:
 jobs:
   webui:
     uses: ./.github/workflows/webui.yml
+
+  tauri:
+    uses: ./.github/workflows/tauri.yml
+    secrets: inherit
 
   qemu:
     uses: ./.github/workflows/qemu.yml
@@ -228,7 +234,7 @@ jobs:
   artifacts:
     name: Send CI builds to Telegram
     runs-on: ubuntu-latest
-    needs: [android, android-module, linux, with-tui, webui]
+    needs: [android, android-module, linux, with-tui, webui, tauri]
     if: github.event_name != 'pull_request'
     concurrency: telegram-notification-bot
     permissions:
@@ -258,7 +264,7 @@ jobs:
             chmod +x "$binary"
             tar -czf "dist/${directory##*/}.tar.gz" -C "$directory" kurumidroid
           done
-      - name: Send builds, WebUI and Android module to Telegram
+      - name: Send builds, WebUI, Tauri apps and Android module to Telegram
         if: env.TELEGRAM_ENABLED == 'true'
         uses: Tools-cx-app/telegram-upload-bot@master
         with:
@@ -269,3 +275,5 @@ jobs:
             dist/*.tar.gz
             artifacts/kurumidroid-webui/*.tar.xz
             artifacts/kurumidroid-android-module/*.zip
+            artifacts/kurumidroid-tauri-linux/*
+            artifacts/kurumidroid-tauri-android-*/*.apk

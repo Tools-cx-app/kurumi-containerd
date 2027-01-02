@@ -3,13 +3,28 @@
 /kurumidroid.toml
 /var/
 
+/webui/node_modules/
+/webui/dist/
+/webui/src-tauri/target/
+/webui/src-tauri/gen/schemas/
+
 *.img
 *.log
 *.orig
 *.rej
 *.tmp
+*.tsbuildinfo
+*.deb
+*.rpm
+*.AppImage
+*.apk
+*.aab
+*.idsig
+*.jks
+*.keystore
 
 .cache/
+.DS_Store
 __pycache__/
 .idea/
 .vscode/

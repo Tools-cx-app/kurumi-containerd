@@ -6,7 +6,6 @@ mod build;
 mod package;
 #[cfg(target_os = "linux")]
 mod test;
-#[path = "../../webui/bundle.rs"]
 mod webui;
 
 use std::{env, path::Path, process::Command};

@@ -53,28 +53,56 @@ jobs:
           components: rustfmt
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Check WebUI formatting
-        run: cargo fmt --manifest-path webui/Cargo.toml --all -- --check
+      - name: Check WebUI Tauri formatting
+        run: cargo fmt --manifest-path webui/src-tauri/Cargo.toml --all -- --check
 
-  webui-clippy:
-    name: Clippy (WebUI)
+  webui-frontend:
+    name: WebUI (TypeScript & Vite)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - name: Install dependencies
+        working-directory: webui
+        run: npm ci
+      - name: Type-check and build frontend
+        working-directory: webui
+        run: npm run check
+
+  webui-clippy:
+    name: Clippy (WebUI Tauri)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
           components: clippy
-      - name: Cache WebUI Clippy artifacts
+      - name: Install Tauri Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Build WebUI assets
+        working-directory: webui
+        run: npm ci && npm run build
+      - name: Cache WebUI Tauri Clippy artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: webui-clippy
-          workspaces: webui
+          key: webui-tauri-clippy
+          workspaces: webui/src-tauri
           cache-workspace-crates: "true"
           cache-all-crates: "true"
           save-if: ${{ github.event_name != 'pull_request' }}
-      - name: Check WebUI
-        run: cargo clippy --manifest-path webui/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - name: Check WebUI Tauri backend
+        run: cargo clippy --manifest-path webui/src-tauri/Cargo.toml --all-targets -- -D warnings
 
   clippy:
     name: Clippy (${{ matrix.features }})

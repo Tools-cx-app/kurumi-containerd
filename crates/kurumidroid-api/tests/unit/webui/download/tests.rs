@@ -15,39 +15,23 @@ use tokio::{
 use tower::ServiceExt as _;
 use xz2::write::XzEncoder;
 
-use super::*;
 use super::super::routes;
+use super::*;
 
 fn bundle() -> Vec<u8> {
     let mut tar = tar::Builder::new(XzEncoder::new(Vec::new(), 1));
     for path in [
         "index.html",
-        "boot.js",
-        "files.js",
-        "terminal.js",
-        "browser.css",
-        "xterm.css",
-        "xterm.mjs",
-        "addon-fit.mjs",
-        "app/manifest.webmanifest",
-        "app/favicon.ico",
-        "app/icon-180.png",
-        "app/icon-192.png",
-        "app/icon-512.png",
-        "pkg-web/kurumidroid_webui.js",
-        "tessera/fonts/NotoSansSC.otf",
-        "tessera/fonts/FiraMono.ttf",
-        "pkg-web/kurumidroid_webui_bg.wasm",
+        "manifest.webmanifest",
+        "icon.svg",
+        "favicon.ico",
+        "icon-256.png",
+        "icon-512.png",
+        "assets/index-test.js",
+        "assets/index-test.css",
         "private.txt",
     ] {
-        let data: &[u8] = if Path::new(path)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("wasm"))
-        {
-            b"\0asm\x01\0\0\0"
-        } else {
-            path.as_bytes()
-        };
+        let data = path.as_bytes();
         let mut header = tar::Header::new_gnu();
         header.set_size(data.len() as u64);
         header.set_cksum();
@@ -117,21 +101,21 @@ async fn default_webui_serves_the_matching_github_release_from_cache() {
     );
     for uri in [
         "/ui/index.html",
-        "/ui/boot.js",
-        "/ui/files.js",
-        "/ui/terminal.js",
-        "/ui/xterm.mjs",
-        "/ui/addon-fit.mjs",
-        "/ui/xterm.css",
-        "/ui/browser.css",
-        "/ui/app/manifest.webmanifest",
-        "/ui/pkg-web/kurumidroid_webui.js",
+        "/ui/manifest.webmanifest",
+        "/ui/icon.svg",
+        "/ui/favicon.ico",
+        "/ui/icon-256.png",
+        "/ui/icon-512.png",
+        "/ui/assets/index-test.js",
+        "/ui/assets/index-test.css",
     ] {
         assert_eq!(get(uri).await.unwrap().status(), StatusCode::OK, "{uri}");
     }
-    let wasm = get("/ui/pkg-web/kurumidroid_webui_bg.wasm").await.unwrap();
-    assert_eq!(wasm.status(), StatusCode::OK);
-    assert_eq!(wasm.headers()[header::CONTENT_TYPE], "application/wasm");
+    let script = get("/ui/assets/index-test.js").await.unwrap();
+    assert_eq!(
+        script.headers()[header::CONTENT_TYPE],
+        "text/javascript; charset=utf-8"
+    );
     assert_eq!(
         get("/ui/private.txt").await.unwrap().status(),
         StatusCode::NOT_FOUND
@@ -180,8 +164,13 @@ async fn interrupted_response_resumes_after_restart_and_reuses_verified_cache() 
     drop(listener);
     let cached = Remote::new(home.path(), &url);
     assert_eq!(
-        cached.get("boot.js").await.unwrap().unwrap().as_ref(),
-        b"boot.js"
+        cached
+            .get("assets/index-test.js")
+            .await
+            .unwrap()
+            .unwrap()
+            .as_ref(),
+        b"assets/index-test.js"
     );
     assert!(cached.get("private.txt").await.unwrap().is_none());
 }

@@ -83,7 +83,7 @@ pub fn package(args: &PackageArgs) -> Result<()> {
     Ok(())
 }
 
-/// Packages the canvas launcher, browser modules and generated assets for release.
+/// Packages the built Vue 3 + Vite static frontend for release.
 pub fn webui(assets: &Path, release: bool) -> Result<()> {
     let output = workspace().join("dist");
     fs::create_dir_all(&output)?;
@@ -92,29 +92,19 @@ pub fn webui(assets: &Path, release: bool) -> Result<()> {
     let destination = output.join(format!("kurumidroid-{version}-webui{suffix}.tar.xz"));
     let temporary = NamedTempFile::new_in(output)?;
     let mut archive = Builder::new(XzEncoder::new(temporary.reopen()?, 6));
-    for file in crate::webui::BROWSER_FILES {
+    for file in crate::webui::ROOT_FILES {
         append_file(&mut archive, &assets.join(file), file, 0o644)?;
     }
-    archive.append_dir_all("tessera", assets.join("tessera"))?;
-    let project = workspace().join("webui");
-    for (directory, files) in [
-        ("src", &["index.html", "boot.js", "browser.css"][..]),
-        ("src/api", &["files.js", "terminal.js"]),
-        (
-            "vendor/xterm",
-            &[
-                "xterm.mjs",
-                "xterm.css",
-                "xterm-LICENSE",
-                "addon-fit.mjs",
-                "addon-fit-LICENSE",
-            ],
-        ),
-    ] {
-        let source = project.join(directory);
-        for file in files {
-            append_file(&mut archive, &source.join(file), file, 0o644)?;
-        }
+    let mut bundled = fs::read_dir(assets.join("assets"))?
+        .map(|entry| Ok(entry?.path()))
+        .collect::<Result<Vec<_>>>()?;
+    bundled.sort();
+    for path in bundled {
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .context("Non-UTF-8 WebUI asset filename")?;
+        append_file(&mut archive, &path, &format!("assets/{name}"), 0o644)?;
     }
     append_file(&mut archive, &workspace().join("LICENSE"), "LICENSE", 0o644)?;
     archive.into_inner()?.finish()?;

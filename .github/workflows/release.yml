@@ -37,6 +37,13 @@ jobs:
     needs: validate
     uses: ./.github/workflows/webui.yml
 
+  tauri:
+    needs: validate
+    uses: ./.github/workflows/tauri.yml
+    with:
+      version: ${{ needs.validate.outputs.version }}
+    secrets: inherit
+
   build:
     name: Build (${{ matrix.target }})
     needs: qemu
@@ -165,7 +172,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [validate, build, with-tui, module, webui]
+    needs: [validate, build, with-tui, module, webui, tauri]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -190,10 +197,22 @@ jobs:
         with:
           name: kurumidroid-webui
           path: dist
+      - name: Download Tauri packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: kurumidroid-tauri-*
+          path: dist
+          merge-multiple: true
       - name: Generate checksums
         working-directory: dist
         run: |
-          test -s "kurumidroid-${{ needs.validate.outputs.version }}-webui.tar.xz"
+          v="${{ needs.validate.outputs.version }}"
+          test -s "kurumidroid-${v}-webui.tar.xz"
+          test -s "kurumidroid-${v}-tauri-linux-x86_64.deb"
+          test -s "kurumidroid-${v}-tauri-linux-x86_64.rpm"
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            test -s "kurumidroid-${v}-tauri-android-${abi}.apk"
+          done
           sha256sum -- kurumidroid-* > SHA256SUMS
           sha256sum --check SHA256SUMS
       - name: Create release

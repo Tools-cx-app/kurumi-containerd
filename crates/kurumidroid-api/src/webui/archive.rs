@@ -67,33 +67,21 @@ pub(super) fn read(file: &File) -> Result<Files> {
     );
     for path in [
         "index.html",
-        "boot.js",
-        "files.js",
-        "terminal.js",
-        "browser.css",
-        "xterm.css",
-        "xterm.mjs",
-        "addon-fit.mjs",
-        "app/manifest.webmanifest",
-        "app/favicon.ico",
-        "app/icon-180.png",
-        "app/icon-192.png",
-        "app/icon-512.png",
-        "pkg-web/kurumidroid_webui.js",
+        "manifest.webmanifest",
+        "icon.svg",
+        "favicon.ico",
     ] {
         ensure!(files.contains_key(path), "missing WebUI asset {path}");
     }
-    for font in ["/NotoSansSC.otf", "/FiraMono.ttf"] {
-        ensure!(
-            files.keys().any(|path| path.ends_with(font)),
-            "missing WebUI font {font}"
-        );
-    }
     ensure!(
-        files
-            .get("pkg-web/kurumidroid_webui_bg.wasm")
-            .is_some_and(|wasm| wasm.starts_with(b"\0asm\x01\0\0\0")),
-        "invalid WebUI WASM module"
+        files.keys().any(|path| path.starts_with("assets/")
+            && content_type(path) == Some("text/javascript; charset=utf-8")),
+        "missing WebUI script bundle"
+    );
+    ensure!(
+        files.keys().any(|path| path.starts_with("assets/")
+            && content_type(path) == Some("text/css; charset=utf-8")),
+        "missing WebUI stylesheet bundle"
     );
     Ok(files)
 }
